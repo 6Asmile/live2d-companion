@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live2D-Style 角色绑定预览器</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="gl-canvas"></canvas>
+
+    <!-- 顶部工具栏 -->
+    <header class="top-bar">
+      <div class="brand-group">
+        <div class="brand-pill">
+          <span class="brand-dot"></span>
+          <span class="brand-title">Live2D-Style 预览器</span>
+        </div>
+        <div class="fps-pill" id="fps-display">-- FPS</div>
+        <div class="char-switcher" id="char-switcher"></div>
+      </div>
+
+      <div class="toggle-bar">
+        <button class="pill-btn active" id="btn-drag-follow" data-toggle="dragFollow">拖拽跟随</button>
+        <button class="pill-btn active" id="btn-auto-blink" data-toggle="autoBlink">自动眨眼</button>
+        <button class="pill-btn active" id="btn-breathing" data-toggle="breathing">呼吸动画</button>
+        <button class="pill-btn active" id="btn-physics" data-toggle="physics">物理模拟</button>
+        <button class="pill-btn" id="btn-mesh" data-toggle="showMesh">显示网格</button>
+        <button class="pill-btn" id="btn-bg">背景：暗色</button>
+        <button class="pill-btn" id="btn-camera-mode">视角：半身</button>
+        <button class="pill-btn" id="btn-reset-view">重置视角</button>
+      </div>
+    </header>
+
+    <!-- 左侧：表情与动作面板 -->
+    <aside class="left-panel glass-panel">
+      <section class="panel-section">
+        <h3 class="section-title">表情预设</h3>
+        <div class="preset-list" id="expression-list">
+          <button class="preset-btn active" data-expr="normal">通常</button>
+          <button class="preset-btn" data-expr="tsun">傲娇</button>
+          <button class="preset-btn" data-expr="shy">害羞</button>
+          <button class="preset-btn" data-expr="wink">眨眼</button>
+          <button class="preset-btn" data-expr="surprised">惊讶</button>
+          <button class="preset-btn" data-expr="sleepy">晚安</button>
+        </div>
+      </section>
+
+      <section class="panel-section">
+        <h3 class="section-title">动作预设</h3>
+        <div class="preset-list" id="motion-list">
+          <button class="preset-btn" data-motion="nod">点头</button>
+          <button class="preset-btn" data-motion="tilt">歪头</button>
+          <button class="preset-btn" data-motion="talk">说话</button>
+          <button class="preset-btn" data-motion="breeze">微风</button>
+          <button class="preset-btn" data-motion="bounce">弹跳</button>
+        </div>
+      </section>
+
+      <div class="hint-box">
+        左键拖空白处：移动整个人物<br />
+        左键拖衣服：轻拉回弹 / 大力拉可脱离，拖回身体恢复<br />
+        左键拖胸口/头/头发：局部弹性互动<br />
+        右键拖拽：平移视角 / 滚轮：缩放
+      </div>
+    </aside>
+
+    <!-- 右侧：参数控制与图层面板 -->
+    <aside class="right-panel glass-panel">
+      <div class="panel-header">
+        <span class="panel-title">参数控制</span>
+        <button class="mini-btn" id="btn-reset-params">重置</button>
+      </div>
+
+      <div class="panel-scroll">
+        <!-- 头・脸角度 -->
+        <section class="control-group">
+          <h4 class="group-title">头・脸角度 (ANGLE)</h4>
+          <div class="slider-row">
+            <label>脸部 X (左右)</label>
+            <input type="range" id="param-faceX" min="-30" max="30" step="0.1" value="0" />
+            <span class="val" id="val-faceX">0.0</span>
+          </div>
+          <div class="slider-row">
+            <label>脸部 Y (上下)</label>
+            <input type="range" id="param-faceY" min="-30" max="30" step="0.1" value="0" />
+            <span class="val" id="val-faceY">0.0</span>
+          </div>
+          <div class="slider-row">
+            <label>脸部 Z (倾斜)</label>
+            <input type="range" id="param-faceZ" min="-25" max="25" step="0.1" value="0" />
+            <span class="val" id="val-faceZ">0.0</span>
+          </div>
+        </section>
+
+        <!-- 眼・表情 -->
+        <section class="control-group">
+          <h4 class="group-title">眼・表情 (EYES &amp; FACE)</h4>
+          <div class="slider-row">
+            <label>左眼开合</label>
+            <input type="range" id="param-eyeL" min="0" max="1" step="0.01" value="1" />
+            <span class="val" id="val-eyeL">1.00</span>
+          </div>
+          <div class="slider-row">
+            <label>右眼开合</label>
+            <input type="range" id="param-eyeR" min="0" max="1" step="0.01" value="1" />
+            <span class="val" id="val-eyeR">1.00</span>
+          </div>
+          <div class="slider-row">
+            <label>视线 X</label>
+            <input type="range" id="param-gazeX" min="-1" max="1" step="0.01" value="0" />
+            <span class="val" id="val-gazeX">0.00</span>
+          </div>
+          <div class="slider-row">
+            <label>视线 Y</label>
+            <input type="range" id="param-gazeY" min="-1" max="1" step="0.01" value="0" />
+            <span class="val" id="val-gazeY">0.00</span>
+          </div>
+          <div class="slider-row">
+            <label>眉毛表情</label>
+            <input type="range" id="param-brow" min="-1" max="1" step="0.01" value="0" />
+            <span class="val" id="val-brow">0.00</span>
+          </div>
+          <div class="slider-row">
+            <label>嘴巴开合</label>
+            <input type="range" id="param-mouth" min="0" max="1" step="0.01" value="0" />
+            <span class="val" id="val-mouth">0.00</span>
+          </div>
+          <div class="slider-row">
+            <label>害羞红晕</label>
+            <input type="range" id="param-blush" min="0" max="1" step="0.01" value="0.15" />
+            <span class="val" id="val-blush">0.15</span>
+          </div>
+        </section>
+
+        <!-- 身体・物理 -->
+        <section class="control-group">
+          <h4 class="group-title">身体・物理 (BODY &amp; PHYSICS)</h4>
+          <div class="slider-row">
+            <label>身体 X (重心)</label>
+            <input type="range" id="param-bodyX" min="-15" max="15" step="0.1" value="0" />
+            <span class="val" id="val-bodyX">0.0</span>
+          </div>
+          <div class="slider-row">
+            <label>身体 Z (扭转)</label>
+            <input type="range" id="param-bodyZ" min="-15" max="15" step="0.1" value="0" />
+            <span class="val" id="val-bodyZ">0.0</span>
+          </div>
+          <div class="slider-row">
+            <label>呼吸幅度</label>
+            <input type="range" id="param-breath" min="0" max="1" step="0.01" value="0.45" />
+            <span class="val" id="val-breath">0.45</span>
+          </div>
+          <div class="slider-row">
+            <label>总物理强度</label>
+            <input type="range" id="param-physMaster" min="0" max="2" step="0.02" value="1.00" />
+            <span class="val" id="val-physMaster">1.00</span>
+          </div>
+          <div class="slider-row">
+            <label>头发物理</label>
+            <input type="range" id="param-physHair" min="0" max="2" step="0.02" value="1.00" />
+            <span class="val" id="val-physHair">1.00</span>
+          </div>
+          <div class="slider-row">
+            <label>衣服物理</label>
+            <input type="range" id="param-physCloth" min="0" max="2" step="0.02" value="1.00" />
+            <span class="val" id="val-physCloth">1.00</span>
+          </div>
+          <div class="slider-row">
+            <label>胸口物理</label>
+            <input type="range" id="param-physChest" min="0" max="2" step="0.02" value="1.00" />
+            <span class="val" id="val-physChest">1.00</span>
+          </div>
+          <div class="slider-row">
+            <label>风力</label>
+            <input type="range" id="param-wind" min="0" max="1.5" step="0.02" value="0.22" />
+            <span class="val" id="val-wind">0.22</span>
+          </div>
+        </section>
+
+        <!-- 部件图层 -->
+        <section class="control-group">
+          <h4 class="group-title">部件图层 (LAYERS)</h4>
+          <div class="layer-list" id="layer-list"></div>
+        </section>
+      </div>
+    </aside>
+
+    <!-- 互动反馈提示条 -->
+    <div id="interact-badge" class="interact-badge"></div>
+
+    <!-- 加载提示 -->
+    <div id="loading-overlay">
+      <div class="spinner"></div>
+      <div id="loading-text">正在加载角色部件与网格...</div>
+    </div>
+  </div>
+
+  <script src="characters.js?v=8"></script>
+  <script src="engine.js?v=8"></script>
+</body>
+</html>
