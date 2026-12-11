@@ -34,6 +34,7 @@ def main():
     ap.add_argument("--layers-dir", required=True)
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--face-box", default="350,20,670,340", help="x0,y0,x1,y1 crop for face comparison")
+    ap.add_argument("--clothed-base", action="store_true", help="Body base already includes the outfit; label the third panel accordingly")
     args = ap.parse_args()
 
     raw_dir = Path(args.raw_dir)
@@ -46,12 +47,12 @@ def main():
         "01_wings_tail.png", "02_back_hair.png", "03a_clothes_back.png",
         "03b_body_base.png", "03c_clothes_front.png", "04_head_base.png",
         "05_eye_open_L.png", "06_eye_open_R.png", "09_eyebrows.png",
-        "10_mouth_closed.png", "12_front_hair.png",
+        "10_mouth_closed.png", "12a_side_left.png", "12b_side_right.png", "12_front_hair.png",
     ]
     names_undressed = [
         "01_wings_tail.png", "02_back_hair.png", "03b_body_base.png",
         "04_head_base.png", "07_eye_closed_L.png", "08_eye_closed_R.png",
-        "09_eyebrows.png", "11_mouth_open.png", "12_front_hair.png",
+        "09_eyebrows.png", "11_mouth_open.png", "12a_side_left.png", "12b_side_right.png", "12_front_hair.png",
     ]
 
     dressed = composite_rgba([x for x in (load_rgba(lay_dir / n) for n in names_dressed) if x is not None])
@@ -64,7 +65,9 @@ def main():
     grid.paste(dressed.crop(box), (cw, 0))
     grid.paste(undressed.crop(box), (cw * 2, 0))
     grid.save(out_dir / "vs_source.png")
-    print(f"[qc] Saved {out_dir / 'vs_source.png'} (Source | Dressed | Undressed+Blink)")
+    third="Clothed+Blink+OpenMouth" if args.clothed_base else "Undressed+Blink"
+    (out_dir/'panels.txt').write_text(f"Source | Dressed | {third}\n")
+    print(f"[qc] Saved {out_dir / 'vs_source.png'} (Source | Dressed | {third})")
 
 
 if __name__ == "__main__":

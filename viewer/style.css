@@ -423,6 +423,7 @@ input[type="range"]::-webkit-slider-thumb:hover {
 #loading-overlay.hidden {
   opacity: 0;
   pointer-events: none;
+  visibility: hidden;
 }
 
 .spinner {
@@ -441,4 +442,23 @@ input[type="range"]::-webkit-slider-thumb:hover {
 #loading-text {
   font-size: 13px;
   color: var(--text-dim);
+}
+
+.compact-controls {display:none}
+@media(max-width:1000px) {
+  .top-bar {top:10px;left:10px;right:10px;gap:7px}
+  .brand-group {gap:5px;width:100%}
+  .brand-pill {padding:5px 8px;font-size:11px}
+  .char-switcher {max-width:100%;overflow-x:auto;flex-wrap:nowrap;padding-bottom:2px}
+  .pill-btn {font-size:10px;padding:5px 8px}
+  .toggle-bar {gap:4px}
+  .compact-controls {display:inline-flex}
+  .right-panel {display:none;top:145px;bottom:150px;right:10px;width:min(300px,calc(100vw - 20px));z-index:30}
+  body.parameters-open .right-panel {display:flex}
+  .left-panel {top:auto;bottom:10px;left:10px;right:10px;width:auto;padding:10px;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .left-panel .preset-list {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+  .preset-btn {text-align:center;padding:7px 2px;font-size:11px;white-space:nowrap}
+  .section-title {font-size:10px;margin-bottom:7px}
+  .hint-box {display:none}
+  .interact-badge {bottom:140px;font-size:11px;max-width:90vw;white-space:nowrap}
 }

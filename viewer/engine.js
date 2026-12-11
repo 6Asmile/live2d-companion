@@ -430,6 +430,10 @@
 
       this.currentChar = null;
       this.layers = [];
+      this.voice = null;
+      this.voiceEnvelope = null;
+      this.conversation = null;
+      this.conversationGesture = null;
 
       this.initUI();
       this.bindEvents();
@@ -469,6 +473,7 @@
     }
 
     async loadCharacter(charId) {
+      window.dispatchEvent(new Event('avatar-manual-control'));
       const overlay = document.getElementById('loading-overlay');
       const loadText = document.getElementById('loading-text');
       overlay.classList.remove('hidden');
@@ -476,6 +481,13 @@
       const cfg = window.CHARACTERS.find((c) => c.id === charId);
       if (!cfg) return;
       this.currentChar = cfg;
+      if (this.voice) this.voice.pause();
+      this.voice=null;this.voiceEnvelope=null;
+      if (cfg.voice) {
+        this.voice=new Audio(cfg.voice.src);
+        this.voiceEnvelope=await fetch(cfg.voice.envelope).then(r=>{if(!r.ok)throw new Error('语音分析文件载入失败');return r.json();});
+      }
+      document.querySelector('[data-motion="talk"]').textContent=cfg.voice?'语音示范':'口型演示';
 
       for (const l of this.layers) {
         if (l.texture) this.gl.deleteTexture(l.texture);
@@ -505,6 +517,11 @@
         });
       }
       this.layers = loaded;
+      Object.assign(this.params,{physChest:1,physCloth:1,physHair:1,wind:.22},cfg.defaults || {});
+      ['physChest','physCloth','physHair','wind'].forEach(k=>this.syncSliderUI(k,this.params[k]));
+      const hint=document.querySelector('.hint-box');
+      if (!this.defaultHint) this.defaultHint=hint.innerHTML;
+      hint.innerHTML=cfg.interactionHint || this.defaultHint;
 
       this.charPos.x = 0; this.charPos.y = 0;
       this.charPosTarget.x = 0; this.charPosTarget.y = 0;
@@ -586,6 +603,13 @@
     }
 
     initUI() {
+      document.querySelectorAll('.slider-row').forEach(row=>{
+        const input=row.querySelector('input'),label=row.querySelector('label');
+        if(input&&label)label.htmlFor=input.id;
+      });
+      document.getElementById('btn-parameters').addEventListener('click',e=>{
+        const open=document.body.classList.toggle('parameters-open');e.currentTarget.setAttribute('aria-expanded',String(open));
+      });
       document.querySelectorAll('[data-toggle]').forEach((btn) => {
         const key = btn.dataset.toggle;
         btn.addEventListener('click', () => {
@@ -616,6 +640,7 @@
       document.querySelectorAll('#expression-list .preset-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
           document.querySelectorAll('#expression-list .preset-btn').forEach((b) => b.classList.remove('active'));
+          window.dispatchEvent(new Event('avatar-manual-control'));
           btn.classList.add('active');
           const key = btn.dataset.expr;
           this.activeExpr = key;
@@ -634,6 +659,7 @@
         const el = document.getElementById('param-' + key);
         if (!el) return;
         el.addEventListener('input', () => {
+          window.dispatchEvent(new Event('avatar-manual-control'));
           this.params[key] = parseFloat(el.value);
           this.manualOverride.add(key);
           this.updateSliderLabel(key, this.params[key]);
@@ -655,12 +681,33 @@
           bodyX: 0, bodyZ: 0, breath: 0.45,
           physMaster: 1.0, physHair: 1.0, physCloth: 1.0, physChest: 1.0, wind: 0.22,
         });
+        Object.assign(this.params,this.currentChar?.defaults || {});
+        this.motion.name=null;
+        if(this.voice){this.voice.pause();this.voice.currentTime=0;}
+        document.querySelectorAll('#motion-list .preset-btn').forEach(b=>b.classList.remove('active'));
         Object.keys(this.params).forEach((k) => this.syncSliderUI(k, this.params[k]));
       });
     }
 
     triggerMotion(name, btnEl = null) {
+      window.dispatchEvent(new Event('avatar-manual-control'));
+      for (const key of ['faceX','faceY','faceZ','bodyX','bodyZ']) this.manualOverride.delete(key);
+      if (this.voice) {this.voice.pause();this.voice.currentTime=0;}
+      if (name==='stop') {
+        this.motion.name=null;
+        if(this.voice){this.voice.pause();this.voice.currentTime=0;}
+        this.activeExpr='normal';this.exprTarget={...EXPRESSIONS.normal};
+        this.manualOverride.delete('mouth');this.params.mouth=0;
+        document.querySelectorAll('#expression-list .preset-btn').forEach(b=>b.classList.toggle('active',b.dataset.expr==='normal'));
+        document.querySelectorAll('#motion-list .preset-btn').forEach(b=>b.classList.remove('active'));
+        this.showBadge('动作已停止，回到待机',1.2);return;
+      }
       const durations = { nod: 1.4, tilt: 2.0, talk: 3.4, breeze: 3.8, bounce: 1.1 };
+      Object.assign(durations,this.currentChar?.motionDurations || {});
+      if (name==='talk' && this.voice) {
+        this.voice.currentTime=0;this.voice.play().catch(error=>this.showBadge('语音播放失败：'+error.message,3));
+        durations.talk=this.voiceEnvelope.duration;
+      }
       this.motion = { name, t: 0, duration: durations[name] || 1.6 };
       if (name === 'bounce') {
         this.springs.bounceY.v -= 7.2;
@@ -677,6 +724,26 @@
       document.querySelectorAll('#motion-list .preset-btn').forEach((b) => {
         b.classList.toggle('active', b === btnEl || b.dataset.motion === name);
       });
+    }
+
+    setConversation(value) {
+      this.conversationGesture=null;
+      this.motion.name=null;
+      if(this.voice){this.voice.pause();this.voice.currentTime=0;}
+      this.manualOverride.clear();
+      this.conversation=value?{state:value.state,emotion:value.emotion,mouth:0}:null;
+      this.activeExpr=value?'conversation':'normal';
+      this.exprTarget={...EXPRESSIONS.normal};
+      if(value?.pose)for(const key of Object.keys(this.exprTarget)) {
+        const n=value.pose[key];if(Number.isFinite(n))this.exprTarget[key]=clamp(n,key.startsWith('face')?-8:key==='brow'?-1:0,key.startsWith('face')?8:1);
+      }
+      document.querySelectorAll('#expression-list .preset-btn,#motion-list .preset-btn').forEach(b=>b.classList.remove('active'));
+    }
+
+    setConversationMouth(value) {if(this.conversation)this.conversation.mouth=clamp(value,0,1);}
+
+    playConversationGesture(name,intensity=.5) {
+      if(['nod','tilt'].includes(name))this.conversationGesture={name,t:0,duration:1.4,intensity:clamp(intensity,.15,.85)};
     }
 
     // 屏幕坐标 -> 角色归一化坐标 (u, v) ∈ [0,1]x[0,1]
@@ -734,8 +801,8 @@
       }
 
       // 2. 胸口热区优先（含外衣覆盖胸口的角色如女仆装，让轻拖/点胸口始终能触发胸口物理互动！）
-      if (hitLayers.has('body_base') || hitLayers.has('body_clothes') ||
-          (this.currentChar.chestOnClothes && !this.clothState.detached && hitLayers.has('clothes_front'))) {
+      if (!this.currentChar.rigidArmor && (hitLayers.has('body_base') || hitLayers.has('body_clothes') ||
+          (this.currentChar.chestOnClothes && !this.clothState.detached && hitLayers.has('clothes_front')))) {
         const dL = Math.hypot((u - lm.chestL.x) / (lm.chestL.rx * 1.15), (v - lm.chestL.y) / (lm.chestL.ry * 1.15));
         const dR = Math.hypot((u - lm.chestR.x) / (lm.chestR.rx * 1.15), (v - lm.chestR.y) / (lm.chestR.ry * 1.15));
         if (dL < 1.0 || dR < 1.0) return 'chest';
@@ -1139,9 +1206,10 @@
       }
 
       // 轻柔待机微动
-      targetFaceX += Math.sin(this.time * 0.85) * 1.8 + Math.sin(this.time * 0.43) * 1.1;
-      targetFaceZ += Math.sin(this.time * 0.62) * 1.3;
-      targetBodyX += Math.sin(this.time * 0.55) * 1.1;
+      const idleGain=this.currentChar?.idleMotionScale ?? 1;
+      targetFaceX += (Math.sin(this.time * 0.85) * 1.8 + Math.sin(this.time * 0.43) * 1.1)*idleGain;
+      targetFaceZ += Math.sin(this.time * 0.62) * 1.3*idleGain;
+      targetBodyX += Math.sin(this.time * 0.55) * 1.1*idleGain;
 
       // 角色整身拖拽移动时的惯性前倾/滞后（让移动整个人物时头发衣服胸口一起灵动摇摆！）
       const safeDt = Math.min(dt, 1 / 30);
@@ -1158,8 +1226,8 @@
         const p = this.motion.t / this.motion.duration;
         const env = Math.sin(clamp(p, 0, 1) * Math.PI);
         if (this.motion.name === 'nod') {
-          targetFaceY -= Math.sin(p * Math.PI * 4) * 13 * env;
-          targetBodyZ += Math.sin(p * Math.PI * 2) * 2.5 * env;
+          if(this.currentChar?.singleNod)targetFaceY-=14*env*env;
+          else {targetFaceY -= Math.sin(p * Math.PI * 4) * 13 * env;targetBodyZ += Math.sin(p * Math.PI * 2) * 2.5 * env;}
         } else if (this.motion.name === 'tilt') {
           targetFaceZ += 17 * env;
           targetFaceX += 8 * env;
@@ -1168,7 +1236,7 @@
         } else if (this.motion.name === 'talk') {
           const syll = Math.abs(Math.sin(this.motion.t * 9.5)) * 0.55
                      + Math.abs(Math.sin(this.motion.t * 15.2 + 0.7)) * 0.45;
-          motionMouth = clamp(syll * env * 1.15, 0, 1);
+          if (!this.voice) motionMouth = clamp(syll * env * 1.15, 0, 1);
           targetFaceY += Math.sin(this.motion.t * 4.5) * 4.5 * env;
           targetFaceZ += Math.sin(this.motion.t * 2.7) * 5.0 * env;
           targetBodyX += Math.sin(this.motion.t * 2.1) * 3.0 * env;
@@ -1186,6 +1254,18 @@
       }
 
       const followLerp = 1 - Math.exp(-8.5 * dt);
+      if(this.conversation) {
+        const phase=this.conversation.state;
+        if(phase==='thinking'){targetGazeX+=Math.sin(this.time*.8)*.18;targetFaceX+=Math.sin(this.time*.7)*1.2;}
+        if(phase==='speaking'){targetFaceY+=Math.sin(this.time*1.7)*.8;targetFaceZ+=Math.sin(this.time*1.1)*.65;targetBodyZ+=Math.sin(this.time*.8)*.3;}
+        if(phase==='listening'){targetGazeX=0;targetGazeY=0;}
+      }
+      if(this.conversationGesture) {
+        const g=this.conversationGesture;g.t+=dt;const env=Math.sin(Math.min(1,g.t/g.duration)*Math.PI)**2;
+        if(g.name==='nod')targetFaceY-=(5+g.intensity*4)*env;
+        if(g.name==='tilt'){targetFaceZ+=(3+g.intensity*3)*env;targetFaceX+=1.5*env;}
+        if(g.t>=g.duration)this.conversationGesture=null;
+      }
       if (!this.manualOverride.has('faceX')) this.params.faceX = lerp(this.params.faceX, clamp(targetFaceX, -30, 30), followLerp);
       if (!this.manualOverride.has('faceY')) this.params.faceY = lerp(this.params.faceY, clamp(targetFaceY, -30, 30), followLerp);
       if (!this.manualOverride.has('faceZ')) this.params.faceZ = lerp(this.params.faceZ, clamp(targetFaceZ, -25, 25), followLerp);
@@ -1294,6 +1374,9 @@
       }
 
       const eyeSquint = 1.0 - this.react.squint * 0.72;
+      const voicePlaying=this.voice && !this.voice.paused && !this.voice.ended;
+      const audioFrame=voicePlaying?this.voiceEnvelope.frames[Math.floor(this.voice.currentTime*this.voiceEnvelope.rate)]:null;
+      if(this.voice && this.motion.name==='talk')motionMouth=audioFrame?.[0] || 0;
       return {
         time: this.time,
         faceX: this.params.faceX / 30,
@@ -1306,13 +1389,13 @@
         gazeX: this.params.gazeX,
         gazeY: this.params.gazeY,
         brow: clamp(this.params.brow + this.react.surprise * 0.65, -1, 1),
-        mouth: clamp(Math.max(this.params.mouth, motionMouth, this.react.surprise * 0.45), 0, 1),
+        mouth: clamp(this.conversation?this.conversation.mouth:voicePlaying ? (audioFrame?.[0]||0) : Math.max(this.params.mouth, motionMouth, this.react.surprise * 0.45), 0, 1),
         blush: clamp(this.params.blush + this.react.blushBoost, 0, 1),
         breath: breathVal,
         wind: effWind,
         pHair: pMaster * this.params.physHair,
         pCloth: pMaster * this.params.physCloth,
-        pChest: pMaster * this.params.physChest,
+        pChest: this.currentChar?.rigidArmor ? 0 : pMaster * this.params.physChest,
         pMaster,
         bounceY: this.springs.bounceY.x * 0.018,
         pullPart: this.react.activePart,
@@ -1351,8 +1434,8 @@
       const faceRy = lm.faceRy || 0.048;
 
       // 统一头部 3D 球面转角（保证五官永远严丝合缝贴在脸廓内部，绝不飞出！）
-      const yaw = st.faceX * 0.34;
-      const pitch = st.faceY * 0.24;
+      const yaw = st.faceX * (cfg.headYawGain ?? 0.34);
+      const pitch = st.faceY * (cfg.headPitchGain ?? 0.24);
       const cosYaw = Math.cos(yaw);
       const sinYaw = Math.sin(yaw);
       const cosPitch = Math.cos(pitch);
@@ -1361,8 +1444,8 @@
       const sinH = Math.sin(st.faceZ * 0.82 + st.bodyZ * 0.35);
 
       // ★ 精确计算变形后颈部关节 (headPivot) 的实时坐标，让头部与颈部 100% 数学焊死，绝不分离！ ★
-      const neckStandW = smoothstep(0.96, 0.28, headPivotY);
-      const neckTorsoW = smoothstep(0.60, 0.20, headPivotY);
+      const neckStandW = cfg.rigidArmor ? 1 : smoothstep(0.96, 0.28, headPivotY);
+      const neckTorsoW = cfg.rigidArmor ? 1 : smoothstep(0.60, 0.20, headPivotY);
       const neckAngle = st.bodyZ * 0.45 * neckStandW;
       const dxN = (headPivotX - bodyPivotX) * aspect;
       const dyN = headPivotY - bodyPivotY;
@@ -1468,8 +1551,8 @@
 
         } else if (type === 'body_base') {
           // ★ 纯身体底图层：躯干・四肢・胸口物理（拉扯衣服层时本层完全不受衣服拉扯影响！）★
-          const standWeight = smoothstep(0.96, 0.28, y);
-          const torsoWeight = smoothstep(0.60, 0.20, y);
+          const standWeight = cfg.rigidArmor ? 1 : smoothstep(0.96, 0.28, y);
+          const torsoWeight = cfg.rigidArmor ? 1 : smoothstep(0.60, 0.20, y);
           [x, y] = rotPoint(x, y, bodyPivotX, bodyPivotY,
             Math.cos(st.bodyZ * 0.45 * standWeight),
             Math.sin(st.bodyZ * 0.45 * standWeight));
@@ -1480,7 +1563,17 @@
           // 呼吸
           const ribMask = gauss2D(x - lm.chestCenter.x, y - lm.chestCenter.y, 0.14, 0.08);
           y -= st.breath * 0.0055 * torsoWeight;
-          x += (x - lm.chestCenter.x) * st.breath * 0.028 * ribMask;
+          if (!cfg.rigidArmor) x += (x - lm.chestCenter.x) * st.breath * 0.028 * ribMask;
+
+          if (cfg.rigidArmor && uv[idx+1] < lm.collarRimY && Math.abs(uv[idx]-lm.neckCenterX) < lm.neckHalfW*1.5) {
+            const weight=1-smoothstep(lm.chinTip.y-.006,lm.collarRimY,uv[idx+1]);
+            const nrx=(uv[idx]-faceCX)/faceRx,nry=(uv[idx+1]-faceCY)/faceRy;
+            const depth=Math.exp(-.55*(nrx*nrx+nry*nry))*.34;
+            let hx=faceCX+(nrx*cosYaw+depth*sinYaw)*faceRx;
+            let hy=faceCY+(nry*cosPitch-depth*sinPitch)*faceRy;
+            [hx,hy]=rotPoint(hx,hy,headPivotX,headPivotY,cosH,sinH);
+            x=lerp(x,hx+headFollowX,weight);y=lerp(y,hy+headFollowY,weight);
+          }
 
           // 胸口物理 + 胸口部位互动拉扯
           const cL = lm.chestL;
@@ -1749,13 +1842,13 @@
             const pH = st.pHair;
             if (pH > 0) {
               // 顶部呆毛：仅尖端微弹（根部 y >= ahogeMaxY 锁死为 0）
-              if (y < lm.ahogeMaxY) {
+              if (!layer.noAhoge && y < lm.ahogeMaxY) {
                 const ahW = Math.pow(smoothstep(lm.ahogeMaxY, lm.ahogeMinY, y), 1.4);
                 x += clamp(st.s.hairAhoge.x * 0.008 * pH, -0.009, 0.009) * ahW;
                 y += clamp(Math.abs(st.s.hairAhoge.x) * 0.0025 * pH, 0, 0.004) * ahW;
               }
               // 刘海：上部发根 (y <= bangsRootY + 0.048) 100% 焊死在额头上，仅最下端发梢有柔和飘动
-              const lockY = lm.bangsRootY + 0.048;
+              const lockY = (layer.rootY ?? lm.bangsRootY) + 0.048;
               const tipW = Math.pow(smoothstep(lockY, lockY + 0.075, y), 1.6);
               const windFlutter = Math.sin(st.time * (4.2 + st.wind * 2.6) - y * 26.0 + x * 14.0)
                                 * (0.0009 + st.wind * 0.0042) * pH;
@@ -1890,6 +1983,7 @@
 
       const st = this.updateSimulation(dt);
       this.render(st);
+      this.canvas.dataset.pose=JSON.stringify({faceX:this.params.faceX,faceY:this.params.faceY,faceZ:this.params.faceZ,bodyX:this.params.bodyX,bodyZ:this.params.bodyZ,mouth:st.mouth,eyeL:st.eyeL,eyeR:st.eyeR,brow:st.brow,blush:st.blush,motion:this.motion.name||this.conversationGesture?.name||null,character:this.currentChar?.id,conversation:this.conversation?.state||null,emotion:this.conversation?.emotion||null,audioTime:this.voice?.currentTime||0,audioPlaying:Boolean(this.voice&&!this.voice.paused&&!this.voice.ended)});
 
       requestAnimationFrame((t) => this.loop(t));
     }
@@ -1897,5 +1991,7 @@
 
   window.addEventListener('DOMContentLoaded', () => {
     window.__viewer = new Live2DViewer();
+    window.avatar=window.__viewer;
+    window.dispatchEvent(new Event('avatar-ready'));
   });
 })();

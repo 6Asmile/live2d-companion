@@ -3,8 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Live2D-Style 角色绑定预览器</title>
+  <title>亚丝娜 · 互动数字人</title>
   <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="companion.css?v=1" />
 </head>
 <body>
   <div id="app">
@@ -15,7 +16,7 @@
       <div class="brand-group">
         <div class="brand-pill">
           <span class="brand-dot"></span>
-          <span class="brand-title">Live2D-Style 预览器</span>
+          <span class="brand-title">Live2D Companion</span>
         </div>
         <div class="fps-pill" id="fps-display">-- FPS</div>
         <div class="char-switcher" id="char-switcher"></div>
@@ -30,6 +31,8 @@
         <button class="pill-btn" id="btn-bg">背景：暗色</button>
         <button class="pill-btn" id="btn-camera-mode">视角：半身</button>
         <button class="pill-btn" id="btn-reset-view">重置视角</button>
+        <button class="pill-btn compact-controls" id="btn-parameters" aria-expanded="false">参数</button>
+        <button class="pill-btn" id="btn-studio" aria-expanded="false">角色与动作</button>
       </div>
     </header>
 
@@ -52,9 +55,10 @@
         <div class="preset-list" id="motion-list">
           <button class="preset-btn" data-motion="nod">点头</button>
           <button class="preset-btn" data-motion="tilt">歪头</button>
-          <button class="preset-btn" data-motion="talk">说话</button>
+          <button class="preset-btn" data-motion="talk">语音示范</button>
           <button class="preset-btn" data-motion="breeze">微风</button>
           <button class="preset-btn" data-motion="bounce">弹跳</button>
+          <button class="preset-btn" data-motion="stop">停止 / 回正</button>
         </div>
       </section>
 
@@ -187,6 +191,23 @@
       </div>
     </aside>
 
+    <div class="companion-presence"><span class="presence-light"></span><span id="conversation-status">在这里陪你</span><span id="emotion-label">平静</span></div>
+    <section class="companion-chat" id="companion-chat" aria-label="伙伴对话" data-state="idle">
+      <header class="chat-header"><div><h1>今天，想聊些什么？</h1><span id="model-status">正在准备</span></div><button id="open-settings" disabled>连接模型</button></header>
+      <div class="chat-intro"><h2>慢慢说，<br />我在这里。</h2><p id="mode-note">文字、声音，也有回应你的表情。</p></div>
+      <div class="chat-suggestions" aria-label="开始聊天"><button data-prompt="今天的任务终于完成了！">分享一件开心的事</button><button data-prompt="今天有点累，想歇一会儿。">今天有点累</button><button data-prompt="你今天真可爱。">夸夸你</button></div>
+      <div id="chat-messages" class="chat-messages" role="log" aria-label="聊天记录" aria-live="polite" aria-relevant="additions text"></div>
+      <p id="chat-error" class="chat-error" role="alert"></p>
+      <form id="chat-form" class="chat-form"><textarea id="chat-input" aria-label="输入消息" maxlength="2000" placeholder="说说你的想法…" rows="2"></textarea><div class="chat-toolbar"><button type="button" id="voice-toggle" aria-pressed="true">声音：开</button><div><button type="button" id="stop-reply" disabled>停止</button><button class="chat-submit" type="submit">发送</button></div></div></form>
+      <div class="chat-tools"><span id="voice-detail">回复时朗读</span><button id="clear-chat">清空对话</button></div>
+    </section>
+    <dialog id="settings-dialog" aria-labelledby="settings-title"><div class="dialog-heading"><h2 id="settings-title">连接你的模型</h2><button id="close-settings" aria-label="关闭设置">×</button></div><p>设置保存在本机。留空密钥可保留原值，切换接口地址时需要重新填写。</p><form id="model-settings">
+      <label class="settings-field">对话来源<select id="model-provider"><option value="demo">示例模式（无需密钥）</option><option value="openai">OpenAI 兼容接口</option><option value="gemini">Google Gemini API</option><option value="ollama">本机 Ollama</option></select></label>
+      <label class="settings-field" id="base-row">接口地址<input id="model-base" type="url" placeholder="https://api.example.com/v1" autocomplete="off" /></label>
+      <label class="settings-field" id="model-row">模型名称<input id="model-name" placeholder="填写服务提供的模型名称" autocomplete="off" /></label>
+      <div id="key-row"><label class="settings-field">API Key<input id="model-key" type="password" autocomplete="new-password" /></label><label class="key-clear"><input type="checkbox" id="clear-key" />删除已保存的密钥</label></div>
+      <p id="settings-error" class="settings-error" role="alert"></p><button type="submit" class="chat-submit settings-save" id="save-settings">保存设置</button>
+    </form></dialog>
     <!-- 互动反馈提示条 -->
     <div id="interact-badge" class="interact-badge"></div>
 
@@ -198,6 +219,8 @@
   </div>
 
   <script src="characters.js?v=8"></script>
-  <script src="engine.js?v=8"></script>
+  <script src="asuna.js?v=1"></script>
+  <script src="engine.js?v=companion-1"></script>
+  <script type="module" src="companion.mjs?v=1"></script>
 </body>
 </html>

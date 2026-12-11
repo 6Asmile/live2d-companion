@@ -1,0 +1,481 @@
+{
+  "name": "亚丝娜 · 半身精修",
+  "canvasW": 1752,
+  "canvasH": 2336,
+  "anchors": {
+    "eye_left": [
+      0.4406392694063927,
+      0.2645547945205479
+    ],
+    "closed_left": [
+      0.4349315068493151,
+      0.27409875508788356
+    ],
+    "brow_left": [
+      0.4346461187214612,
+      0.2247431506849315
+    ],
+    "eye_right": [
+      0.5610730593607306,
+      0.2641267123287671
+    ],
+    "closed_right": [
+      0.5659315676584077,
+      0.2736699393014693
+    ],
+    "brow_right": [
+      0.569920091324201,
+      0.2247431506849315
+    ],
+    "neck": [
+      0.502283105022831,
+      0.3831335616438356
+    ],
+    "waist": [
+      0.5,
+      0.8047945205479452
+    ],
+    "head": [
+      0.502283105022831,
+      0.2611301369863014
+    ],
+    "mouth": [
+      0.5045662100456622,
+      0.3339041095890411
+    ],
+    "shoulder_left": [
+      0.3481735159817352,
+      0.4366438356164384
+    ],
+    "shoulder_right": [
+      0.6506849315068494,
+      0.4366438356164384
+    ]
+  },
+  "layers": [
+    {
+      "id": "back_left",
+      "label": "后发左",
+      "group": "back",
+      "file": "back_left.png",
+      "bbox": [
+        0.14440639269406394,
+        0.08261986301369863,
+        0.4897260273972603,
+        0.8972602739726028
+      ],
+      "cols": 24,
+      "rows": 28,
+      "default": true
+    },
+    {
+      "id": "back_center",
+      "label": "后发中",
+      "group": "back",
+      "file": "back_center.png",
+      "bbox": [
+        0.4634703196347032,
+        0.0821917808219178,
+        0.541095890410959,
+        0.8972602739726028
+      ],
+      "cols": 24,
+      "rows": 28,
+      "default": true
+    },
+    {
+      "id": "back_right",
+      "label": "后发右",
+      "group": "back",
+      "file": "back_right.png",
+      "bbox": [
+        0.5148401826484018,
+        0.0839041095890411,
+        0.8613013698630136,
+        0.8835616438356164
+      ],
+      "cols": 24,
+      "rows": 28,
+      "default": true
+    },
+    {
+      "id": "neck",
+      "label": "颈部",
+      "group": "neck",
+      "file": "neck.png",
+      "bbox": [
+        0.442351598173516,
+        0.3493150684931507,
+        0.5644977168949772,
+        0.4319349315068493
+      ],
+      "cols": 24,
+      "rows": 28,
+      "default": true
+    },
+    {
+      "id": "torso",
+      "label": "制服与刚性胸甲",
+      "group": "torso",
+      "file": "torso.png",
+      "bbox": [
+        0.204337899543379,
+        0.3617294520547945,
+        0.7939497716894978,
+        1.0
+      ],
+      "cols": 24,
+      "rows": 28,
+      "default": true
+    },
+    {
+      "id": "arm_left",
+      "label": "左臂与袖子",
+      "group": "arm_left",
+      "file": "arm_left.png",
+      "bbox": [
+        0.10616438356164383,
+        0.413527397260274,
+        0.3789954337899543,
+        1.0
+      ],
+      "cols": 24,
+      "rows": 28,
+      "default": true
+    },
+    {
+      "id": "arm_right",
+      "label": "右臂与袖子",
+      "group": "arm_right",
+      "file": "arm_right.png",
+      "bbox": [
+        0.6210045662100456,
+        0.4113869863013699,
+        0.8961187214611872,
+        1.0
+      ],
+      "cols": 24,
+      "rows": 28,
+      "default": true
+    },
+    {
+      "id": "shoulder_left",
+      "label": "左肩饰",
+      "group": "arm_left",
+      "file": "shoulder_left.png",
+      "bbox": [
+        0.22488584474885845,
+        0.4049657534246575,
+        0.4212328767123288,
+        0.670804794520548
+      ],
+      "cols": 24,
+      "rows": 28,
+      "default": true
+    },
+    {
+      "id": "shoulder_right",
+      "label": "右肩饰",
+      "group": "arm_right",
+      "file": "shoulder_right.png",
+      "bbox": [
+        0.5844748858447488,
+        0.4071061643835616,
+        0.7802511415525114,
+        0.6712328767123288
+      ],
+      "cols": 24,
+      "rows": 28,
+      "default": true
+    },
+    {
+      "id": "face",
+      "label": "脸部皮肤",
+      "group": "head",
+      "file": "face.png",
+      "bbox": [
+        0.3613013698630137,
+        0.1134417808219178,
+        0.6421232876712328,
+        0.3762842465753425
+      ],
+      "cols": 24,
+      "rows": 28,
+      "default": true
+    },
+    {
+      "id": "eye_left_sclera",
+      "label": "left sclera",
+      "group": "eye_left",
+      "file": "eye_left_sclera.png",
+      "bbox": [
+        0.4052511415525114,
+        0.24272260273972604,
+        0.4714611872146119,
+        0.2868150684931507
+      ],
+      "cols": 24,
+      "rows": 28,
+      "default": true
+    },
+    {
+      "id": "eye_left_iris",
+      "label": "left iris",
+      "group": "eye_left",
+      "file": "eye_left_iris.png",
+      "bbox": [
+        0.4166666666666667,
+        0.2418664383561644,
+        0.4651826484018265,
+        0.2868150684931507
+      ],
+      "cols": 24,
+      "rows": 28,
+      "default": true
+    },
+    {
+      "id": "eye_left_lash",
+      "label": "left lash",
+      "group": "eye_left",
+      "file": "eye_left_lash.png",
+      "bbox": [
+        0.3938356164383562,
+        0.2401541095890411,
+        0.4731735159817352,
+        0.2709760273972603
+      ],
+      "cols": 24,
+      "rows": 28,
+      "default": true
+    },
+    {
+      "id": "eye_left_closed",
+      "label": "left 闭眼",
+      "group": "eye_left",
+      "file": "eye_left_closed.png",
+      "bbox": [
+        0.3955479452054795,
+        0.2611301369863014,
+        0.4731735159817352,
+        0.2842465753424658
+      ],
+      "cols": 24,
+      "rows": 28,
+      "default": false
+    },
+    {
+      "id": "brow_left",
+      "label": "left 眉毛",
+      "group": "head",
+      "file": "brow_left.png",
+      "bbox": [
+        0.3915525114155251,
+        0.2183219178082192,
+        0.4754566210045662,
+        0.2358732876712329
+      ],
+      "cols": 24,
+      "rows": 28,
+      "default": true
+    },
+    {
+      "id": "eye_right_sclera",
+      "label": "right sclera",
+      "group": "eye_right",
+      "file": "eye_right_sclera.png",
+      "bbox": [
+        0.5308219178082192,
+        0.2422945205479452,
+        0.601027397260274,
+        0.2863869863013699
+      ],
+      "cols": 24,
+      "rows": 28,
+      "default": true
+    },
+    {
+      "id": "eye_right_iris",
+      "label": "right iris",
+      "group": "eye_right",
+      "file": "eye_right_iris.png",
+      "bbox": [
+        0.5371004566210046,
+        0.24143835616438356,
+        0.5856164383561644,
+        0.285958904109589
+      ],
+      "cols": 24,
+      "rows": 28,
+      "default": true
+    },
+    {
+      "id": "eye_right_lash",
+      "label": "right lash",
+      "group": "eye_right",
+      "file": "eye_right_lash.png",
+      "bbox": [
+        0.5279680365296804,
+        0.23929794520547945,
+        0.6078767123287672,
+        0.2705479452054795
+      ],
+      "cols": 24,
+      "rows": 28,
+      "default": true
+    },
+    {
+      "id": "eye_right_closed",
+      "label": "right 闭眼",
+      "group": "eye_right",
+      "file": "eye_right_closed.png",
+      "bbox": [
+        0.5273972602739726,
+        0.24529109589041095,
+        0.6061643835616438,
+        0.2838184931506849
+      ],
+      "cols": 24,
+      "rows": 28,
+      "default": false
+    },
+    {
+      "id": "brow_right",
+      "label": "right 眉毛",
+      "group": "head",
+      "file": "brow_right.png",
+      "bbox": [
+        0.5222602739726028,
+        0.21746575342465754,
+        0.6084474885844748,
+        0.23501712328767124
+      ],
+      "cols": 24,
+      "rows": 28,
+      "default": true
+    },
+    {
+      "id": "mouth_closed",
+      "label": "闭嘴",
+      "group": "mouth",
+      "file": "mouth_closed.png",
+      "bbox": [
+        0.4731735159817352,
+        0.3253424657534247,
+        0.533675799086758,
+        0.3377568493150685
+      ],
+      "cols": 24,
+      "rows": 28,
+      "default": true
+    },
+    {
+      "id": "mouth_a",
+      "label": "口型 A",
+      "group": "mouth",
+      "file": "mouth_a.png",
+      "bbox": [
+        0.4714611872146119,
+        0.3193493150684932,
+        0.533675799086758,
+        0.3578767123287671
+      ],
+      "cols": 24,
+      "rows": 28,
+      "default": false
+    },
+    {
+      "id": "mouth_o",
+      "label": "口型 O",
+      "group": "mouth",
+      "file": "mouth_o.png",
+      "bbox": [
+        0.4817351598173516,
+        0.319777397260274,
+        0.5234018264840182,
+        0.3565924657534247
+      ],
+      "cols": 24,
+      "rows": 28,
+      "default": false
+    },
+    {
+      "id": "mouth_e",
+      "label": "口型 E",
+      "group": "mouth",
+      "file": "mouth_e.png",
+      "bbox": [
+        0.4714611872146119,
+        0.3210616438356164,
+        0.5353881278538812,
+        0.3544520547945205
+      ],
+      "cols": 24,
+      "rows": 28,
+      "default": false
+    },
+    {
+      "id": "side_left",
+      "label": "前侧发束left",
+      "group": "side_left",
+      "file": "side_left.png",
+      "bbox": [
+        0.3013698630136986,
+        0.22773972602739725,
+        0.4240867579908676,
+        0.6712328767123288
+      ],
+      "cols": 24,
+      "rows": 28,
+      "default": true
+    },
+    {
+      "id": "side_right",
+      "label": "前侧发束right",
+      "group": "side_right",
+      "file": "side_right.png",
+      "bbox": [
+        0.5656392694063926,
+        0.22773972602739725,
+        0.6695205479452054,
+        0.6725171232876712
+      ],
+      "cols": 24,
+      "rows": 28,
+      "default": true
+    },
+    {
+      "id": "bangs",
+      "label": "头顶与刘海",
+      "group": "bangs",
+      "file": "bangs.png",
+      "bbox": [
+        0.3019406392694064,
+        0.0821917808219178,
+        0.6757990867579908,
+        0.3150684931506849
+      ],
+      "cols": 24,
+      "rows": 28,
+      "default": true
+    }
+  ],
+  "camera": {
+    "zoom": 1.2,
+    "panX": 0,
+    "panY": -0.17
+  },
+  "blushUV": {
+    "left": [
+      0.2825203252032521,
+      0.6677524429967426
+    ],
+    "right": [
+      0.7113821138211384,
+      0.6677524429967426
+    ],
+    "radius": [
+      0.15,
+      0.075
+    ]
+  }
+}

@@ -1,85 +1,112 @@
-# Live2D-Style AI Auto-Rigging & WebGL2 Viewer (Agent Kit)
+<div align="center">
 
-[中文说明](#中文说明) | [English](#english)
+# Live2D Companion
 
----
+**让角色跟着对话一起回应。**
 
-## 中文说明
+从一句文字开始，让表情、声音和动作成为同一次回应。
 
-一套面向 **AI Agent（Antigravity / Claude Code / Cursor / Codex）** 打造的开源 **单图自动拆层绑定 + WebGL2 Live2D 风格实时互动预览器** 工作流套件。
+![Python](https://img.shields.io/badge/Python-3.10%2B-8aafc7?style=flat-square)
+![WebGL2](https://img.shields.io/badge/Renderer-WebGL2-ce8cac?style=flat-square)
+[![License](https://img.shields.io/badge/Code-MIT-cac0db?style=flat-square)](LICENSE)
 
-输入任意一张二次元角色立绘，AI Agent 即可自动完成：**2:3 纯黑画布标准化 → 6–7 张部件底图拆分 → 梯度互相关 0 像素漂移对齐 → 13–14 层透明网格自动抠图 → 实时物理互动预览**。
+[快速开始](#快速开始) · [模型接入](docs/models.md) · [角色制作](docs/characters.md) · [参与开发](docs/development.md)
 
-### 内置 5 位完整演示角色
-打开 `viewer/` 即可直接体验以下 5 位已精修绑定的内置角色：
-- **GPT小姐**（白龙娘：龙翼、龙尾、长白发、飘逸长裙）
-- **大肥鱼**（蓝鲸女仆：鲸耳鳍、鲸尾、女仆围裙）
-- **gemini小姐**（星空猫娘：异色瞳、露腰星空装、猫尾、漂浮双星）
-- **千问小姐**（蓝发国风：贝雷帽、中式立领礼服、折扇、绣包）
-- **claude大小姐**（橘发少女：雏菊发饰、复古高领荷叶长裙、捧书动作）
+<img src="docs/assets/conversation-preview.jpg" width="1000" alt="Live2D Companion：角色与对话界面" />
 
-### 核心特性
-- **WebGL2 实时网格变形与二阶弹簧物理**：头发（前发/后发）、衣服（双袖/裙摆/披帛）、胸口独立弹性物理与风力模拟。
-- **衣身分离与可脱卸恢复交互**：轻拉衣服仅衣物弹性跟随（身体纹丝不动）；拉出阈值后外衣可脱离身体自由停放，拖回身体附近自动磁吸恢复穿戴。
-- **3D 球面锁脸投影 & 颈部枢轴焊接**：大幅转头（`±30°`）五官与前发刘海绝不飞出脸廓，拖拽躯干时头部与脖颈绝不断裂。
-- **Agent 原生 Skill + 0 漂移自动配准 CLI**：内置 `.agents/skills/live2d-auto-rig/SKILL.md` 与 `scripts/auto_rig.py`，自动消除 AI 出图自带的水平/垂直漂移、保护原图锐利下颌线稿，并附带 `scripts/inspect_alignment.py` 视觉质检工具。
+</div>
 
-### 快速预览内置 5 角色（零依赖）
+<details open>
+<summary><b>目录</b></summary>
+
+- [Live2D Companion 是什么？](#live2d-companion-是什么)
+- [快速开始](#快速开始)
+- [让回应更自然](#让回应更自然)
+- [工作方式](#工作方式)
+- [换一个角色](#换一个角色)
+- [下一步](#下一步)
+- [致谢与许可](#致谢与许可)
+
+</details>
+
+## Live2D Companion 是什么？
+
+Live2D Companion 是一个可以连接大语言模型的二维角色对话项目。角色会在你输入时倾听，在等待回复时思考，随每句话的语气调整表情，并在说话时配合口型和轻微动作。
+
+你可以接入 DeepSeek、OpenAI 或其他兼容 Chat Completions 的服务，也可以使用本机 Ollama。没有密钥时，内置互动示例可以先体验声音、表情和动作之间的配合。
+
+项目采用 WebGL2 网格变形，提供从分层立绘到网页角色的制作入口。当前渲染格式为 Live2D 风格绑定，不包含 Cubism 模型导出或 VTube Studio 适配。
+
+## 快速开始
+
+准备 Python 3.10+ 和支持 WebGL2 的浏览器，然后运行：
 
 ```bash
-cd viewer
-python -m http.server 8765
-# 浏览器打开 http://127.0.0.1:8765
+git clone https://github.com/6Asmile/live2d-companion.git
+cd live2d-companion
+python3 scripts/serve_asuna.py
 ```
 
-### 让你的 AI Agent 自动绑定新角色
+浏览器会打开 **http://127.0.0.1:8935/**。在 macOS 上，也可以直接双击 `启动亚丝娜.command`。预览与对话服务只使用 Python 标准库，无需先安装 Node.js 或图像处理依赖。
 
-1. 安装 Python 图像处理依赖：
-```bash
-pip install -r requirements.txt
-```
-2. （可选）如果 Agent 需要调用外部生图 API，参考 `.env.example` 配置环境变量 `IMAGE_API_BASE_URL`、`IMAGE_API_KEY`、`IMAGE_API_MODEL`（或直接使用 Agent 自带的生图工具）。
-3. 把你的角色立绘放到项目目录，然后直接对 Agent 说：
-> 「请按 `.agents/skills/live2d-auto-rig/SKILL.md` 的流程，把 `my_char.png` 做成可交互角色加入 `viewer/`，做完跑视觉对齐检查并在浏览器打开预览。」
+先试试“分享一件开心的事”“今天有点累”或“夸夸你”。示例模式使用预设回复，并在界面持续标明。要开始真实对话，点击 **连接模型**，填写接口地址、模型名称和 API Key。
 
-### 目录结构
+模型设置保存在本机的 `.local/config.json`，不会写入浏览器存储或进入 Git。具体配置见 [模型接入](docs/models.md)。
 
-```text
-live2d-agent-kit/
-├── .agents/skills/live2d-auto-rig/SKILL.md   # Agent 自动发现的标准技能指南
-├── SKILL.md                                  # 根目录 Agent 快速入口
-├── scripts/
-│   ├── auto_rig.py                           # prep / generate / build 三段式 CLI 引擎
-│   └── inspect_alignment.py                  # 原图 vs 成图 vs 眨眼脱衣三联质检图生成器
-├── viewer/                                   # 零构建纯前端 WebGL2 互动预览器
-│   ├── index.html
-│   ├── style.css
-│   ├── engine.js
-│   ├── characters.js                         # 角色注册表（内置 5 角色）
-│   └── assets/<char_id>/layers/*.png         # 最终分层透明贴图
-├── requirements.txt
-├── .env.example
-└── LICENSE (MIT)
-```
+## 让回应更自然
 
----
+### 表情跟着语意走
 
-## English
+一段回答可以从开心转为好奇，也可以始终保持关切。模型为每句话给出情绪与强度，对话导演将它们转换为眼睛、眉毛、红晕和头部姿态的目标值，再平滑地过渡到画面中。
 
-An **Agent-Ready open-source workflow & WebGL2 Live2D-style interactive mesh rig viewer** designed for AI coding agents (Antigravity, Claude Code, Cursor, Codex).
+### 动作留有停顿
 
-Drop any single anime character illustration into the repo and let your AI Agent automatically handle 2:3 normalization, 6–7 part-plate editing, 0-pixel-drift gradient-correlation alignment, 13–14 RGBA layer extraction, visual QC, and live WebGL2 preview with hair/clothes/chest physics and detachable outer outfits.
+点头与歪头用于强调语气，动作之间保留冷却时间。角色不会每说一句话就重复摇头，回复结束后也会逐渐回到自然待机。手动表情、动作和参数控制仍可从 **角色与动作**、**参数** 面板打开。
 
-### Quick Start
-```bash
-# 1. Preview the 5 built-in demo characters immediately
-cd viewer && python -m http.server 8765
+### 声音与口型同一节拍
 
-# 2. Install CLI dependencies for rigging new characters
-pip install -r requirements.txt
+macOS 下使用系统语音生成音频，口型按实际播放进度读取音量包络。其他环境可回退到浏览器语音，并使用音节边界估算口型。关闭声音后仍保留表情与动作。
+
+### 随时打断，接着聊
+
+点击停止，或直接发送下一条消息，当前语音与动作队列会一起结束。对话保留当前会话的短期上下文，清空后即可重新开始。
+
+<div align="center">
+  <img src="docs/assets/conversation-demo.gif" width="880" alt="内置示例对话：开心、好奇与关切的连续变化" />
+</div>
+
+## 工作方式
+
+```mermaid
+flowchart LR
+    U[你的消息] --> C[本机对话服务]
+    C <--> M[你配置的语言模型]
+    M --> R[分句回复与情绪]
+    R --> D[对话导演]
+    R --> T[语音生成]
+    T --> A[音频播放与口型]
+    D --> V[WebGL2 角色]
+    A --> V
+    S[停止或新消息] --> D
+    S --> A
 ```
 
-See [`.agents/skills/live2d-auto-rig/SKILL.md`](./.agents/skills/live2d-auto-rig/SKILL.md) for the full automated Agent SOP and CLI commands.
+对话导演负责行为节奏，渲染器负责平滑变形与头发物理，语音播放器负责播放时间与口型。三者通过小范围接口协作，可以分别替换模型服务、音色或角色，而无需重写整套交互。实现与接口说明见 [开发指南](docs/development.md)。
 
-## License
-MIT License — free for personal and commercial use.
+## 换一个角色
+
+项目自带亚丝娜分层示例，以及上游套件的五个演示角色。亚丝娜的母图、27 个部件与分层 PSD 保存在 `source/asuna_refined/`；运行时使用统一画布上的 13 张透明素材和程序化红晕。
+
+你可以调整角色的五官坐标、发根、物理强度和镜头，也可以使用原有拆层工具制作新角色。亚丝娜示例保留制服与胸甲，并采用刚性服装处理。素材结构与制作步骤见 [角色制作](docs/characters.md)。
+
+## 下一步
+
+我们希望继续缩短“听到一句话”和“看到回应”之间的距离：支持流式回复与分句语音、可替换的 TTS 音色，以及语音输入。Cubism 模型适配作为独立渲染后端推进。
+
+欢迎通过 Issue 讨论角色表现，或提交模型、语音与角色适配。参与方式见 [开发指南](docs/development.md)。
+
+## 致谢与许可
+
+角色渲染与拆层工作流基于 [dongpen-max/live2d-agent-kit](https://github.com/dongpen-max/live2d-agent-kit)，部分亚丝娜素材处理沿用 [fanhhh1103/nano-banana-3-live2d-rig](https://github.com/fanhhh1103/nano-banana-3-live2d-rig) 的制作流程。
+
+代码采用 [MIT License](LICENSE)，保留上游署名。示例角色素材的来源与说明见 [ASSETS.md](ASSETS.md)。
