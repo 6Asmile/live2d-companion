@@ -62,11 +62,27 @@ class CompanionTests(unittest.TestCase):
         with urllib.request.urlopen(req) as r:
             return json.load(r)
 
+    def test_voice_preview_uses_only_system_speech(self):
+        with patch.object(api,'synthesize',return_value={'source':'system'}) as mock:
+            data=self.request('/api/voice-preview',{'speechProvider':'realtime','voiceId':''})
+            self.assertEqual(data['source'],'system')
+            self.assertNotIn('练一段舞', mock.call_args.args[0])
+            self.assertEqual(mock.call_args.args[1],{'speechProvider':'system','voiceId':''})
+            self.assertEqual(Provider.requests,[])
+
     def test_key_is_local_and_not_returned_and_does_not_follow_new_destination(self):
         config = {'provider': 'openai', 'baseUrl': 'http://127.0.0.1:1234/v1', 'model': 'fixture', 'apiKey': 'fixture-not-a-real-key'}
         result = self.request('/api/config', config);self.assertTrue(result['hasKey']);self.assertNotIn('apiKey', result)
         result = self.request('/api/config');self.assertNotIn('fixture-not-a-real-key', json.dumps(result))
-        self.assertEqual(api.CONFIG_PATH.stat().st_mode & 0o777, 0o600)
+        if sys.platform == 'win32':
+            import subprocess
+            acl = subprocess.check_output(['icacls', str(api.CONFIG_PATH)])
+            self.assertNotIn(b'(I)', acl)
+            self.assertEqual(acl.count(b'(F)'), 1)
+            owner = subprocess.check_output(['icacls', str(api.CONFIG_PATH), '/findsid', '*S-1-3-4'])
+            self.assertIn(api.CONFIG_PATH.name.encode(), owner)
+        else:
+            self.assertEqual(api.CONFIG_PATH.stat().st_mode & 0o777, 0o600)
         retained = api.validate_config(config|{'apiKey': ''}, api.load_config());self.assertEqual(retained['apiKey'], config['apiKey'])
         moved = api.validate_config(config|{'baseUrl': 'https://different.example/v1', 'apiKey': ''}, api.load_config());self.assertEqual(moved['apiKey'], '')
 

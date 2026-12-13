@@ -1,6 +1,7 @@
 """Local conversation and speech endpoints. Credentials never enter the viewer."""
 import array
 import base64
+import http.client
 import json
 import math
 import os
@@ -16,35 +17,61 @@ import urllib.parse
 import urllib.request
 import wave
 
+from model_health import OPENAI, ServiceError, check_visible, http_failure, open_service, transport_failure
+from companion_voice import capability, synthesize, voice_options, validate_voice
+
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_PATH = Path(os.environ.get('COMPANION_CONFIG', ROOT/'.local/config.json'))
 CONFIG_LOCK = threading.Lock()
+# Optional read-only full-body profile. Never write to the sibling deployment.
+LINKED_PROFILE = None
 TTS_LIMIT = threading.BoundedSemaphore(2)
+GESTURE_NAMES = 'none|nod|tilt|wave|peace|heart|thumb|ok|point|present|promise|salute|cheer|hand_to_heart|open_arms|thinking|braid|smile|stretch|bow|sleeve|breath|hip|shift|step|tap|forward|heel|knee|walk|backstep|ankle|shoe'
+GESTURES = set(GESTURE_NAMES.split('|'))
 EMOTIONS = {'neutral', 'happy', 'caring', 'sad', 'curious', 'surprised', 'shy'}
 SYSTEM = '''你是一个温柔、自然、有边界的中文数字人伙伴。先认真回应用户，避免机械附和，不自称真人。
 通常回复 1-3 句，除非用户要求详细；沿用对话上下文。每句话的情绪来自当前回复的含义。
-只输出 JSON：{"segments":[{"text":"自然的口语句子","emotion":"neutral|happy|caring|sad|curious|surprised|shy","gesture":"none|nod|tilt","intensity":0.5}]}。
-最多 6 段。多数段落 gesture 为 none；赞许可 nod，好奇可 tilt；不要每句话都做动作。
+只输出 JSON：{"segments":[{"text":"自然的口语句子","emotion":"neutral|happy|caring|sad|curious|surprised|shy","gesture":"''' + GESTURE_NAMES + '''","intensity":0.5}]}。
+最多 6 段。多数段落 gesture 为 none；赞许可 nod，好奇可 tilt。问候可 wave，解释可 present，道谢可 hand_to_heart，庆祝可 open_arms。不要每句话都做动作。如果对方明确请你演示动作，在第一段用相应的动作。比心 heart、比耶 peace、点赞 thumb、拢头发 braid、整理袖口 sleeve、原地走 walk、踮脚 heel、屈膝抬脚 knee、侧迈 step。
 安慰时用 caring，不能兴高采烈；意外才用 surprised。不要把这些字段或动作指令念出来。'''
 
 
 def load_config():
     with CONFIG_LOCK:
-        if CONFIG_PATH.exists():
-            return json.loads(CONFIG_PATH.read_text())
+        local = json.loads(CONFIG_PATH.read_text(encoding='utf-8')) if CONFIG_PATH.is_file() else None
+        if LINKED_PROFILE and (local is None or local.get('linkedKey')):
+            try:
+                source = json.loads(LINKED_PROFILE.read_text(encoding='utf-8'))
+                if (source.get('provider')=='openai' and source.get('baseUrl')=='https://api.openai.com/v1'
+                        and source.get('apiKey') and LINKED_PROFILE.resolve()!=CONFIG_PATH.resolve()):
+                    if local is None:
+                        local = {k:source[k] for k in ('provider','baseUrl','model')}
+                        local.update(speechProvider='system',voiceId='',linkedKey=True)
+                    if local['provider']==source['provider'] and local['baseUrl']==source['baseUrl']:
+                        local['apiKey']=source['apiKey']
+            except (OSError, ValueError, AttributeError, KeyError, TypeError):
+                pass
+        if local is not None:
+            return local
     return {'provider': 'demo', 'baseUrl': 'https://api.openai.com/v1', 'model': '', 'apiKey': ''}
 
 
 def validate_config(data, previous):
     provider = data.get('provider', 'demo')
-    if provider not in {'demo', 'openai', 'gemini', 'ollama'}:
+    if not isinstance(provider, str) or provider not in {'demo', 'openai', 'gemini', 'ollama'}:
         raise ValueError('请选择支持的模型接口。')
     base = str(data.get('baseUrl', '')).strip().rstrip('/')
     if provider == 'gemini':
         base = 'https://generativelanguage.googleapis.com/v1beta'
     if provider == 'ollama' and not base:
         base = 'http://127.0.0.1:11434/v1'
-    parsed = urllib.parse.urlparse(base)
+    try:
+        parsed = urllib.parse.urlparse(base)
+        parsed.port  # Reject malformed port strings before constructing a request.
+    except ValueError:
+        raise ValueError('接口的主机或端口格式不正确。') from None
+    if any(ord(c) <= 32 or ord(c) == 127 for c in base):
+        raise ValueError('接口地址中不能包含空格或控制字符。')
     if provider != 'demo' and (parsed.scheme not in {'http', 'https'} or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment):
         raise ValueError('接口地址应为完整的 http(s) URL，不要在地址中填写密钥。')
     model = str(data.get('model', '')).strip()[:160]
@@ -52,38 +79,64 @@ def validate_config(data, previous):
         raise ValueError('请填写接口实际提供的模型名称。')
     # A retained key may only be used with the same provider AND destination.
     same = provider == previous.get('provider') and base == previous.get('baseUrl')
-    key = str(data.get('apiKey', '')).strip()
+    value = data.get('apiKey', '')
+    if not isinstance(value, str):
+        raise ValueError('密钥必须是文本。')
+    key = value.strip()
     if not key and same and not data.get('clearKey'):
         key = previous.get('apiKey', '')
     if data.get('clearKey'):
         key = ''
+    if not isinstance(key, str) or not re.fullmatch(r'[!-~]*', key):
+        raise ValueError('密钥包含空格、换行或非英文符号，请重新粘贴。')
     if len(key) > 4096:
         raise ValueError('密钥过长。')
     if provider == 'gemini' and not key:
         raise ValueError('请填写 Gemini API Key。')
-    return {'provider': provider, 'baseUrl': base, 'model': model, 'apiKey': key}
+    return {'provider': provider, 'baseUrl': base, 'model': model, 'apiKey': key,
+            **validate_voice(data, previous if same else {}, provider, base)}
 
 
 def save_config(data):
-    config = validate_config(data, load_config())
+    previous = load_config()
+    config = validate_config(data, previous)
+    disk = dict(config)
+    if (previous.get('linkedKey') and not data.get('apiKey','').strip() and not data.get('clearKey')
+            and config['provider']==previous['provider'] and config['baseUrl']==previous['baseUrl']
+            and previous.get('apiKey')):
+        disk['linkedKey'] = True
+        disk['apiKey'] = ''
     with CONFIG_LOCK:
         CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         fd, tmp = tempfile.mkstemp(dir=CONFIG_PATH.parent)
         try:
-            os.fchmod(fd, 0o600)
-            with os.fdopen(fd, 'w') as f:
-                json.dump(config, f, ensure_ascii=False)
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                if os.name == 'nt':
+                    # Windows mode bits cannot express a private file. Protect
+                    # the empty temporary file via OWNER RIGHTS before writing.
+                    icacls = Path(os.environ['SystemRoot']) / 'System32' / 'icacls.exe'
+                    subprocess.run([str(icacls), tmp, '/inheritance:r', '/grant:r',
+                                    '*S-1-3-4:(F)'], check=True, capture_output=True,
+                                   creationflags=subprocess.CREATE_NO_WINDOW)
+                else:
+                    os.fchmod(f.fileno(), 0o600)
+                json.dump(disk, f, ensure_ascii=False)
             os.replace(tmp, CONFIG_PATH)
         finally:
             if os.path.exists(tmp):
                 os.unlink(tmp)
+    if disk.get('linkedKey'):
+        config['linkedKey'] = True
     return config
 
 
 def public_config(config):
-    return {k: v for k, v in config.items() if k != 'apiKey'} | {
+    return {k: config.get(k, '') for k in ('provider', 'baseUrl', 'model')} | {
         'hasKey': bool(config.get('apiKey')), 'configured': config.get('provider') != 'demo',
-        'systemSpeech': sys.platform == 'darwin' and bool(shutil.which('say') and shutil.which('afconvert')),
+        'systemSpeech': capability(), 'voices': voice_options(),
+        'speechProvider': config.get('speechProvider', 'system'),
+        'voiceId': config.get('voiceId', ''),
+        'linkedKey': bool(config.get('linkedKey') and config.get('apiKey')),
     }
 
 
@@ -115,7 +168,7 @@ def normalize_reply(value):
         if not text:
             continue
         emotion = segment.get('emotion')
-        if emotion not in EMOTIONS:
+        if not isinstance(emotion, str) or emotion not in EMOTIONS:
             emotion = infer_emotion(text)
         try:
             intensity = float(segment.get('intensity', .5))
@@ -124,7 +177,7 @@ def normalize_reply(value):
         except (ValueError, TypeError):
             intensity = .5
         gesture = segment.get('gesture', 'none')
-        result.append({'text': text, 'emotion': emotion, 'gesture': gesture if gesture in {'none', 'nod', 'tilt'} else 'none', 'intensity': max(.15, min(.85, intensity))})
+        result.append({'text': text, 'emotion': emotion, 'gesture': gesture if isinstance(gesture, str) and gesture in GESTURES else 'none', 'intensity': max(.15, min(.85, intensity))})
         budget -= len(text)
         if budget <= 0:
             break
@@ -133,18 +186,59 @@ def normalize_reply(value):
     return {'segments': result, 'text': ''.join(s['text'] for s in result)}
 
 
+# Short direct requests work offline. Never interpret code or URLs as poses.
+EXAMPLES = (
+    (r'比个?心|送个?心', 'heart', '这颗心送给你。'),
+    (r'点个?赞|竖起?大拇指', 'thumb', '给你一个大大的赞！'),
+    (r'比个?[耶叶Vv]|剪刀手', 'peace', '三、二、一，耶！'),
+    (r'拉[钩勾]', 'promise', '来，拉钩，说好了。'),
+    (r'挥挥?手|招招?手|打个?招呼', 'wave', '嗨，在这里！'),
+    (r'敬个?礼', 'salute', '收到！'),
+    (r'加加?油|打打?气', 'cheer', '加油，我给你鼓劲。'),
+    (r'整理袖[口子]|捋袖[口子]', 'sleeve', '袖口有点歪，我理一下。'),
+    (r'拢拢?头发|理理?头发', 'braid', '我把这缕头发捋到旁边。'),
+    (r'伸个?懒腰', 'stretch', '一起伸个懒腰吧。'),
+    (r'踮[一下起踮]*脚', 'heel', '我踮起脚让你看看。'),
+    (r'抬抬?[腿脚]|屈膝', 'knee', '一只脚站稳，另一边轻轻抬起来。'),
+    (r'原地[走踏]|走两步', 'walk', '一、二，一、二。'),
+    (r'侧迈|往旁边[走迈]', 'step', '往旁边挪一步。'),
+    (r'叉个?腰', 'hip', '这样站着，还挺精神的吧。'),
+    (r'转转?脚踝|脚踝绕环', 'ankle', '脚踝慢慢转一圈，再转一圈。'),
+    (r'退一步|后撤', 'backstep', '给你让一点位置。'),
+    (r'鞠个?躬|欠身', 'bow', '谢谢你来看我。'),
+    (r'做个?没问题|比个?没问题|没问题手势|^没问题[！!。]?$|比个?[oO][kK]', 'ok', '没问题！'),
+    (r'指向一旁|指一下旁边|往旁边指', 'point', '看那边。'),
+    (r'请看|做个?介绍手势|展示一下', 'present', '请看这里。'),
+    (r'抚心|把手放在心口', 'hand_to_heart', '嗯，放在心上了。'),
+    (r'展开双臂|张开双臂|张开手臂', 'open_arms', '给你一个大大的拥抱。'),
+    (r'思考|想一想|想一会', 'thinking', '嗯，让我想想。'),
+    (r'掩笑|捂嘴笑|偷笑', 'smile', '被你逗笑了。'),
+    (r'深呼吸|深吸一口气', 'breath', '慢慢吸气，再慢慢呼出来。'),
+    (r'换重心|换个重心|挪挪重心', 'shift', '换一边站一会儿。'),
+    (r'脚尖轻点|点点脚尖|点脚尖', 'tap', '轻轻点两下，再来一下。'),
+    (r'向前迈步|往前[走迈]|上前一步', 'forward', '我往前迈一步。'),
+    (r'看[看一]*鞋尖|低头看鞋', 'shoe', '看看鞋尖有没有沾上灰。'),
+)
+
+
 def demo_reply(message):
     """Explicitly labeled choreography samples; these are not model responses."""
+    cue = next(((motion, text) for regex, motion, text in EXAMPLES if re.search(regex, message)), None)
+    if cue and len(message) <= 36 and not re.search(r'不要|不用|不想|别|不能|不会|请勿|怎么|难过|不开心|不需要|不准|不许|禁止|不可以|停止', message):
+        reply = normalize_reply({'segments': [{'text': cue[1], 'emotion': 'happy', 'gesture': cue[0], 'intensity': .65}]})
+        return reply | {'mode': 'demo', 'requested': True}
     if re.search(r'累|难过|伤心|不开心|失败|压力', message):
         rows = [('听起来今天真的很累。', 'caring', 'none'), ('先缓一缓吧，我陪你慢慢说。', 'caring', 'nod')]
     elif re.search(r'可爱|漂亮|喜欢你|夸', message):
-        rows = [('谢谢你这么说，我有一点不好意思。', 'shy', 'none'), ('能让你开心，我也很高兴。', 'happy', 'nod')]
+        rows = [('谢谢你这么说，我有一点不好意思。', 'shy', 'hand_to_heart'), ('能让你开心，我也很高兴。', 'happy', 'nod')]
     elif re.search(r'成功|开心|完成|好消息|通过', message):
-        rows = [('太好了，替你开心！', 'happy', 'nod'), ('最让你有成就感的是哪一部分呢？', 'curious', 'tilt')]
+        rows = [('太好了，替你开心！', 'happy', 'open_arms'), ('最让你有成就感的是哪一部分呢？', 'curious', 'tilt')]
+    elif re.search(r'介绍|解释|讲讲|举个例|怎么做', message):
+        rows = [('可以和我聊聊今天的事，也可以让我挥挥手、比个心。', 'happy', 'present'), ('想从哪里开始呢？', 'curious', 'tilt')]
     elif re.search(r'惊|竟然|没想到', message):
         rows = [('真的吗？这还真让人意外。', 'surprised', 'none'), ('后来怎么样了？', 'curious', 'tilt')]
     else:
-        rows = [('你好，很高兴见到你。', 'happy', 'nod'), ('想聊聊今天发生的事吗？', 'curious', 'tilt')]
+        rows = [('你好，很高兴见到你。', 'happy', 'wave'), ('想聊聊今天发生的事吗？', 'curious', 'tilt')]
     reply = normalize_reply({'segments': [{'text': t, 'emotion': e, 'gesture': g, 'intensity': .6} for t, e, g in rows]})
     return reply | {'mode': 'demo'}
 
@@ -152,6 +246,9 @@ def demo_reply(message):
 def model_reply(config, history, message):
     if config['provider'] == 'demo':
         return demo_reply(message)
+    official = config['provider'] == 'openai' and config['baseUrl'] == OPENAI
+    if official and not config.get('apiKey'):
+        raise ServiceError('未读到官方密钥。请检查原版配置，或在“连接模型”中重新关联。', 'missing_key')
     messages = [{'role': 'system', 'content': SYSTEM}]
     for item in history[-12:]:
         if isinstance(item, dict) and item.get('role') in {'user', 'assistant'} and isinstance(item.get('content'), str):
@@ -167,9 +264,13 @@ def model_reply(config, history, message):
         if config.get('apiKey'):
             headers['Authorization'] = 'Bearer '+config['apiKey']
         payload = {'model': config['model'], 'messages': messages, 'stream': False}
+        # Short spoken replies use the model's low-latency chat mode.
+        # Leave alternative endpoints and other models' contracts alone.
+        if official and config['model'] == 'gpt-6-luna':
+            payload['reasoning_effort'] = 'none'
     request = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers, method='POST')
     try:
-        with urllib.request.urlopen(request, timeout=50) as response:
+        with open_service(request, timeout=50) as response:
             body = response.read(2_000_001)
         if len(body) > 2_000_000:
             raise ValueError('模型回复过大，请缩短问题。')
@@ -180,10 +281,10 @@ def model_reply(config, history, message):
             content = data['choices'][0]['message']['content']
         return normalize_reply(content) | {'mode': 'model'}
     except urllib.error.HTTPError as error:
-        raise ValueError(f'模型服务返回 HTTP {error.code}，请检查接口地址、模型名称和密钥。') from None
-    except (urllib.error.URLError, TimeoutError):
-        raise ValueError('暂时无法连接模型服务，请检查网络和接口地址后重试。') from None
-    except (KeyError, IndexError, TypeError, json.JSONDecodeError):
+        raise http_failure(error) from None
+    except (OSError, http.client.HTTPException) as error:
+        raise transport_failure(error) from None
+    except (KeyError, IndexError, TypeError, AttributeError, UnicodeError, json.JSONDecodeError):
         raise ValueError('模型服务没有返回可用的回复，请检查接口是否兼容。') from None
 
 
@@ -241,6 +342,28 @@ class CompanionAPI:
                 raise ValueError('请求格式不正确。')
             if self.path == '/api/config':
                 self.api_json(public_config(save_config(data)));return
+            if self.path == '/api/model-check':
+                self.api_json(check_visible(validate_config(data, load_config())));return
+            if self.path == '/api/model-test':
+                if data.get('confirm') is not True:
+                    raise ValueError('请先确认发送测试消息。')
+                config = validate_config(data, load_config())
+                if config['provider'] == 'demo':
+                    raise ValueError('请先选择对话模型。')
+                reply = model_reply(config, [], '你好，请只说一句简短的中文问候。')
+                if (reply.get('mode') != 'model' or not reply.get('segments') or
+                        not re.search(r'[\u3400-\u9fff]', reply.get('text', ''))):
+                    raise ValueError('模型返回了数据，但没有按要求给出中文问候。请检查对话模型。')
+                self.api_json({'state': 'answered', 'detail': '已收到模型回复。', 'preview': reply['text'][:70]});return
+            if self.path == '/api/voice-preview':
+                # Audition only a local voice. Never inherit a possibly paid
+                # provider, destination or credential from the stored config.
+                voice_id = data.get('voiceId', '')
+                if voice_id and voice_id not in voice_options()['system']:
+                    raise ValueError('此本机音色不可用，请重新选择。')
+                voice = {'speechProvider': 'system', 'voiceId': voice_id}
+                self.api_json(synthesize('你好，很高兴见到你。今天过得怎么样？', voice, system_speech))
+                return
             text = data.get('text', '')
             if not isinstance(text, str) or not text.strip() or len(text) > 2000:
                 raise ValueError('请输入 1–2000 字的内容。')
@@ -252,9 +375,13 @@ class CompanionAPI:
             if self.path == '/api/tts':
                 if len(text) > 350:
                     raise ValueError('每段语音最多 350 字。')
-                self.api_json(system_speech(text));return
+                self.api_json(synthesize(text, load_config(), system_speech));return
             self.api_json({'error': '接口不存在。'}, 404)
-        except (ValueError, json.JSONDecodeError) as error:
+        except ServiceError as error:
+            self.api_json(error.response(), 400)
+        except (UnicodeError, json.JSONDecodeError):
+            self.api_json({'error': '请求格式或编码不正确。'}, 400)
+        except ValueError as error:
             self.api_json({'error': str(error)}, 400)
         except (BrokenPipeError, ConnectionResetError):
             pass

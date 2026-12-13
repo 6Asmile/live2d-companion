@@ -1,0 +1,101 @@
+/* Shared seam controls for fitted fabric, a jacket, and the rigid tunic.
+ * Coordinates use the stage's 1024 x 1536 upper-body artboard. A garment
+ * follows the same resting shoulder as its sleeve. Cloth does not feed
+ * motion into the skeleton or into the next garment.
+ */
+((root)=>{
+  'use strict';
+  const {clamp,fade}=typeof module==='object'?require('./motion.js'):root.DailyMotion;
+  const sideIds=['L','R'];
+  const seam=()=>({x:0,y:0,dragX:0,dragY:0,weight:0});
+  const toward=(x,target,dt,rate)=>x+(target-x)*-Math.expm1(-dt*rate);
+  // Evaluate the underdamped response over dt. One held edge moves with
+  // the hand, the unstitched ruffle catches up and swings past neutral.
+  // All state advances here, never while rendering the mesh or a picking pass.
+  class Border {
+    constructor(contact){
+      this.id=contact.layerId;this.u=contact.u;this.v=contact.v;
+      this.x=this.y=this.vx=this.vy=this.pullX=this.pullY=0;
+    }
+    advance(c,dt,softness,reach){
+      const satin=this.id==='satin_skirt';
+      const dx=clamp((c?.dx||0)*1180*reach,-165,165);
+      const dy=clamp((c?.dy||0)*776*reach,-80,89);
+      const limit=Math.max(1,Math.hypot(dx/137,dy/87));
+      this.pullX=dx*(c?.weight||0)/limit;
+      this.pullY=dy*(c?.weight||0)/limit;
+      const w=(satin?16.4:13.6)/Math.sqrt(softness),d=w*(satin?.49:.62);
+      const freq=Math.sqrt(w*w-d*d),t=Math.max(0,dt);
+      const k=Math.exp(-d*t),co=Math.cos(freq*t),si=Math.sin(freq*t)/freq;
+      const a=this.x-this.pullX,b=this.y-this.pullY;
+      this.x=this.pullX+k*((co+d*si)*a+si*this.vx);
+      this.y=this.pullY+k*((co+d*si)*b+si*this.vy);
+      this.vx=k*((co-d*si)*this.vx-w*w*si*a);
+      this.vy=k*((co-d*si)*this.vy-w*w*si*b);
+      // Limit only the *difference*. This preserves the grip at the press
+      // site even if a mouse reverses direction in a single simulation tick.
+      this.lagX=clamp(this.x-this.pullX,-73,73);
+      this.lagY=clamp(this.y-this.pullY,-50,50);
+      return c||Math.hypot(this.x,this.y,this.vx/w,this.vy/w)>.025;
+    }
+  }
+  class Tailoring{
+    constructor(){
+      this.L=seam();this.R=seam();this.border=null;
+      this.stretch=0;this.softness=0;this.pressure=0;
+    }
+    step(s,st,dt){
+      const k=s.settings?.softness||1,c=st.contact;
+      const flexible=s.viewer.rigOptions?.cloth!==false&&s.viewer.toggles?.physics!==false;
+      const cloth=flexible?clamp((st.pCloth||0)*3,0,1.2):0;
+      this.softness=cloth*k;
+      const id=s.gear.lower+'_skirt';
+      if(!flexible||s.baseOnly||s.jump||!s.byId[id]?.silk||s.hiddenParts?.has(id)){
+        this.border=null;
+      }else{
+        const pull=c?.layerId===id&&c.part==='hem'&&Number.isFinite(c.u+c.v)?c:null;
+        if(pull&&pull.phase!=='release'&&this.source!==pull){
+          this.border=new Border(pull);this.source=pull;
+        }
+        if(this.border&&(this.border.id!==id||
+           !this.border.advance(pull,dt,k,s.settings?.drag||1)))this.border=null;
+      }
+      if(!this.border)this.source=null;
+      // Spread a tug from the shoulder yoke to the waist. The entire
+      // garment bears the load, including the loose folds at the sides.
+      const touch=c?.part==='armor'||c?.part==='waist'?c.weight||0:0;
+      this.pressure=toward(this.pressure,touch,dt,28);
+      this.stretch=clamp(st.breathAnchor||0,-1,1)*.018;
+      for(const id of sideIds){
+        const a=s.arms[id],b=this[id],p=s.body(a.art.shoulder);
+        b.x=clamp(a.S[0]-p[0],-16,16);
+        b.y=clamp(a.S[1]-p[1],-37,8);
+        b.weight=toward(b.weight,-b.y,dt,16/k);
+        const dir=id==='L'?-1:1;
+        const lead=touch*(.76+.24*dir*clamp(((c?.grabU??.5)-.5)*7,-1,1));
+        b.dragX=toward(b.dragX,lead*clamp((c?.dx||0)*116,-14,14),dt,19/k);
+        b.dragY=toward(b.dragY,lead*clamp((c?.dy||0)*121,-16,16),dt,20/k);
+      }
+    }
+    vertex(l,u,v,out,k){
+      const side=u-.5,d=Math.abs(side),b=side<0?this.L:this.R;
+      if(v<.394||v>.726||d>.278)return;
+      const base=l.part==='base_core'||l.part==='collar_bridge',plate=l.id==='body_base';
+      const cap=fade((d-.047)/.11)*fade((v-.399)/.048)*fade((.612-v)/.135);
+      // Attach the outer seam, then decay toward the placket and belt.
+      // Do not drag the metal plate or stretch the calibration grid.
+      const tension=fade((v-.411)/.073)*fade((.722-v)/.107);
+      const flex=base||plate?0:this.softness*(l.part==='training_top'?.57:.95);
+      const fold=tension*fade((d-.06)/.085)*(b.weight+b.y*.35);
+      const x=side*this.stretch*tension;
+      out[k]+=cap*b.x*(plate?.10:.78)/1024 + x*(plate?.12:1);
+      out[k+1]+=cap*b.y*(plate?.10:.80)/1536;
+      if(flex>0){
+        const wrinkling=Math.sin(75*v+9*d);
+        out[k]+=flex*(tension*b.dragX+Math.sign(side)*fold*.086*wrinkling)/1024;
+        out[k+1]+=flex*(tension*(b.dragY+this.pressure*4)-fold*(.25+.072*wrinkling))/1536;
+      }
+    }
+  }
+  if(typeof module==='object')module.exports=Tailoring;else root.DailyTailoring=Tailoring;
+})(globalThis);

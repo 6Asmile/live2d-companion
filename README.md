@@ -1,112 +1,45 @@
-<div align="center">
+# Live2D Companion · 日常版
 
-# Live2D Companion
+**0.6.0 · 双手、脚步、分层换装与语音对话**
 
-**让角色跟着对话一起回应。**
+轻点手掌，她会挥手。拖着手腕抬高，手肘会弯，手指和袖口会晚一点跟上。横向拉腰带时，人物先侧身，再换重心，最后迈步跟过来。
 
-从一句文字开始，让表情、声音和动作成为同一次回应。
+![同一套关节下的琥珀花庭、月下鸢尾、杏仁奶霜、丁香微星、珍珠蔷薇、青瓷玉兰](docs/assets/daily-preview.png)
 
-![Python](https://img.shields.io/badge/Python-3.10%2B-8aafc7?style=flat-square)
-![WebGL2](https://img.shields.io/badge/Renderer-WebGL2-ce8cac?style=flat-square)
-[![License](https://img.shields.io/badge/Code-MIT-cac0db?style=flat-square)](LICENSE)
-
-[快速开始](#快速开始) · [模型接入](docs/models.md) · [角色制作](docs/characters.md) · [参与开发](docs/development.md)
-
-<img src="docs/assets/conversation-preview.jpg" width="1000" alt="Live2D Companion：角色与对话界面" />
-
-</div>
-
-<details open>
-<summary><b>目录</b></summary>
-
-- [Live2D Companion 是什么？](#live2d-companion-是什么)
-- [快速开始](#快速开始)
-- [让回应更自然](#让回应更自然)
-- [工作方式](#工作方式)
-- [换一个角色](#换一个角色)
-- [下一步](#下一步)
-- [致谢与许可](#致谢与许可)
-
-</details>
-
-## Live2D Companion 是什么？
-
-Live2D Companion 是一个可以连接大语言模型的二维角色对话项目。角色会在你输入时倾听，在等待回复时思考，随每句话的语气调整表情，并在说话时配合口型和轻微动作。
-
-你可以接入 DeepSeek、OpenAI 或其他兼容 Chat Completions 的服务，也可以使用本机 Ollama。没有密钥时，内置互动示例可以先体验声音、表情和动作之间的配合。
-
-项目采用 WebGL2 网格变形，提供从分层立绘到网页角色的制作入口。当前渲染格式为 Live2D 风格绑定，不包含 Cubism 模型导出或 VTube Studio 适配。
+[操作与验收](docs/daily.md) · [替换衣片](docs/daily.md#制作自己的衣片) · [模型与语音](docs/models.md) · [开发说明](docs/development.md) · [素材来源](ASSETS.md)
 
 ## 快速开始
 
-准备 Python 3.10+ 和支持 WebGL2 的浏览器，然后运行：
+需要 Python 3.10 或更新版本，以及支持 WebGL2 的浏览器。解压整个项目，Windows 双击 `start-viewer.cmd`，也可以在项目目录运行
 
 ```bash
-git clone https://github.com/6Asmile/live2d-companion.git
-cd live2d-companion
-python3 scripts/serve_asuna.py
+python -B scripts/serve_asuna.py
 ```
 
-浏览器会打开 **http://127.0.0.1:8935/**。在 macOS 上，也可以直接双击 `启动亚丝娜.command`。预览与对话服务只使用 Python 标准库，无需先安装 Node.js 或图像处理依赖。
+浏览器会打开 [本机日常版](http://127.0.0.1:8937/)。使用时保留服务窗口，结束时按 Ctrl+C。在 macOS 上可使用 `python3` 或 `启动亚丝娜.command`。只看角色、试动作、换装和使用本机示例都不需要模型、Flow 或 Node.js。GPT 在线朗读有一项[可选依赖](docs/models.md#选择声音)。
 
-先试试“分享一件开心的事”“今天有点累”或“夸夸你”。示例模式使用预设回复，并在界面持续标明。要开始真实对话，点击 **连接模型**，填写接口地址、模型名称和 API Key。
+## 先试这几处
 
-模型设置保存在本机的 `.local/config.json`，不会写入浏览器存储或进入 Git。具体配置见 [模型接入](docs/models.md)。
+服务启动后可打开 [晴空运动 · 全身](http://127.0.0.1:8937/?look=sport&view=full)、[珍珠蔷薇 · 衣装](http://127.0.0.1:8937/?look=satin&view=fabric) 或 [青瓷玉兰 · 衣装](http://127.0.0.1:8937/?look=jade&view=fabric)。这些链接只临时试穿一次，刷新恢复先前的搭配。在衣橱手动选择预设或分件才会保存新搭配。
 
-## 让回应更自然
+| 位置 | 操作与观察 |
+| --- | --- |
+| 手掌与肩肘 | 在动作里选角色右侧，切换到手部镜头，点加油，再到日常里点拢头发。角色右手在画面左侧。回到全身后拖手腕绕过头顶，肩关节会在活动边界停住。 |
+| 膝盖与脚踝 | 点脚步，按 1.45 倍速试换重心、向前迈步、后撤一步。按住鞋子向上拖，再看另一侧的支撑脚。 |
+| 衣橱 | 依次选晴空运动、训练服和校准服，打开关节引导。拖动运动短裤一侧的裤脚，观察外层与内衬。点分件搭配，单独选上衣、衣袖、下装、大腿、膝部、小腿和鞋子。 |
+| 手感 | 试试自然侧垂、手背向前和掌心向前。轻按脸颊或前臂，调整按压回弹。空白处拖动平移，滚轮缩放，底部回转箭头恢复全身站姿。 |
+| 对话 | 在本机示例里输入“整理袖口”“比个心”或“转转脚踝”。使用个人模型时，发送聊天或启用云语音会调用相应的服务。 |
 
-### 表情跟着语意走
+左侧有动作、衣橱、表情、手感和参数。点二级卡片打开详情，用返回或 Esc 逐层退出。手机上先点 **角色工具**。想看更大的画面可以点 **收起对话**。可以直接打开 [沉浸视图](http://127.0.0.1:8937/?focus=1)。
 
-一段回答可以从开心转为好奇，也可以始终保持关切。模型为每句话给出情绪与强度，对话导演将它们转换为眼睛、眉毛、红晕和头部姿态的目标值，再平滑地过渡到画面中。
+## 分层方式
 
-### 动作留有停顿
+亚丝娜采用 Live2D 风格的 **2.5D** 绑定。WebGL2 绘制透明图层和可变形网格。脸和发束有局部深度，手脚以三维关节点求解，再按投影缩短和遮挡顺序绘制。前臂、手、衣袖、大腿、膝、小腿、脚掌、袜子和鞋可以分层查看。肩膀有角度上限，单张正面原画的可用视角有限。此版本不提供背面漫游或 Cubism 的 `.moc3` 文件。
 
-点头与歪头用于强调语气，动作之间保留冷却时间。角色不会每说一句话就重复摇头，回复结束后也会逐渐回到自然待机。手动表情、动作和参数控制仍可从 **角色与动作**、**参数** 面板打开。
-
-### 声音与口型同一节拍
-
-macOS 下使用系统语音生成音频，口型按实际播放进度读取音量包络。其他环境可回退到浏览器语音，并使用音节边界估算口型。关闭声音后仍保留表情与动作。
-
-### 随时打断，接着聊
-
-点击停止，或直接发送下一条消息，当前语音与动作队列会一起结束。对话保留当前会话的短期上下文，清空后即可重新开始。
-
-<div align="center">
-  <img src="docs/assets/conversation-demo.gif" width="880" alt="内置示例对话：开心、好奇与关切的连续变化" />
-</div>
-
-## 工作方式
-
-```mermaid
-flowchart LR
-    U[你的消息] --> C[本机对话服务]
-    C <--> M[你配置的语言模型]
-    M --> R[分句回复与情绪]
-    R --> D[对话导演]
-    R --> T[语音生成]
-    T --> A[音频播放与口型]
-    D --> V[WebGL2 角色]
-    A --> V
-    S[停止或新消息] --> D
-    S --> A
-```
-
-对话导演负责行为节奏，渲染器负责平滑变形与头发物理，语音播放器负责播放时间与口型。三者通过小范围接口协作，可以分别替换模型服务、音色或角色，而无需重写整套交互。实现与接口说明见 [开发指南](docs/development.md)。
-
-## 换一个角色
-
-项目自带亚丝娜分层示例，以及上游套件的五个演示角色。亚丝娜的母图、27 个部件与分层 PSD 保存在 `source/asuna_refined/`；运行时使用统一画布上的 13 张透明素材和程序化红晕。
-
-你可以调整角色的五官坐标、发根、物理强度和镜头，也可以使用原有拆层工具制作新角色。亚丝娜示例保留制服与胸甲，并采用刚性服装处理。素材结构与制作步骤见 [角色制作](docs/characters.md)。
-
-## 下一步
-
-我们希望继续缩短“听到一句话”和“看到回应”之间的距离：支持流式回复与分句语音、可替换的 TTS 音色，以及语音输入。Cubism 模型适配作为独立渲染后端推进。
-
-欢迎通过 Issue 讨论角色表现，或提交模型、语音与角色适配。参与方式见 [开发指南](docs/development.md)。
+[分层 PSD](source/asuna_daily/Daily-Layers.psd) 供看层和对位。[透明衣片模板](viewer/assets/asuna/daily/patterns.zip) 供实际导入。日常版默认角色使用全身绑定，其余五个上游示例角色保留原绑定。本版关闭舞蹈入口，排练动作数据和文档仅供旧版对照。日常版压缩包未附舞蹈音轨。3D 样机单独保存。
 
 ## 致谢与许可
 
-角色渲染与拆层工作流基于 [dongpen-max/live2d-agent-kit](https://github.com/dongpen-max/live2d-agent-kit)，部分亚丝娜素材处理沿用 [fanhhh1103/nano-banana-3-live2d-rig](https://github.com/fanhhh1103/nano-banana-3-live2d-rig) 的制作流程。
+项目沿用 [6Asmile/live2d-companion](https://github.com/6Asmile/live2d-companion) 的对话和角色工程。角色渲染与拆层工作流基于 [dongpen-max/live2d-agent-kit](https://github.com/dongpen-max/live2d-agent-kit)，部分素材处理沿用 [fanhhh1103/nano-banana-3-live2d-rig](https://github.com/fanhhh1103/nano-banana-3-live2d-rig) 的流程。
 
-代码采用 [MIT License](LICENSE)，保留上游署名。示例角色素材的来源与说明见 [ASSETS.md](ASSETS.md)。
+代码使用 [MIT License](LICENSE)，保留上游署名。角色、参考图和生成素材的来源及使用范围见 [ASSETS.md](ASSETS.md)。

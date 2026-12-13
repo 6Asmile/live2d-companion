@@ -11,19 +11,35 @@ const MOODS = {
   shy:{eyeL:.87,eyeR:.9,brow:.25,mouth:0,blush:.83,faceX:3,faceY:-3.5,faceZ:-3.5},
 };
 
+// Extra offsets from the shared brow baseline. Positive tilt raises the
+// inner end. Smile curves the corners without changing the audio envelope.
+const DETAILS = {
+  neutral:   [0, 0, 0, 0, 0, 0, 0],
+  happy:     [.08, .08, -.18, -.18, .50, .50, .85],
+  caring:    [.04, .05, .58, .58, -.09, -.09, .22],
+  sad:       [-.08, -.08, .82, .82, -.38, -.38, -.72],
+  curious:   [.50, -.29, -.40, .34, .74, .12, .09],
+  surprised: [.14, .14, .08, .08, .86, .86, -.12],
+  shy:       [-.22, .06, .41, .38, .18, .30, .47]
+};
+const CHANNELS=['browLiftL','browLiftR','browTiltL','browTiltR','browArchL','browArchR','smile'];
+
 export function poseFor(state, emotion='neutral', intensity=.5) {
   const mood=MOODS[emotion]||NEUTRAL, amount=clamp(intensity,.15,.85), pose={};
   for(const key of Object.keys(NEUTRAL))pose[key]=NEUTRAL[key]+(mood[key]-NEUTRAL[key])*amount;
-  if(state==='thinking'){pose.eyeL=.89;pose.eyeR=.89;pose.faceZ=-2.3;pose.brow=.2;}
+  const details=DETAILS[EMOTIONS.includes(emotion)?emotion:'neutral'];
+  CHANNELS.forEach((key,i)=>{pose[key]=details[i]*amount;});
+  if(state==='thinking'){pose.browLiftL=.23;pose.browArchR=.1;pose.eyeL=.89;pose.eyeR=.89;pose.faceZ=-2.3;pose.brow=.2;}
   if(state==='listening'){pose.faceX=0;pose.faceY=-1;pose.faceZ=1;pose.eyeL=.98;pose.eyeR=.98;}
   return pose;
 }
 
+export const GESTURES=Object.freeze(['nod','tilt','wave','peace','heart','thumb','ok','point','present','promise','salute','cheer','hand_to_heart','open_arms','thinking','braid','smile','stretch','bow','sleeve','breath','hip','shift','step','tap','forward','heel','knee','walk','backstep','ankle','shoe']);
 export function normalizeSegments(input) {
   if(!Array.isArray(input))return [];
   return input.slice(0,6).filter(s=>s&&typeof s.text==='string'&&s.text.trim()).map(s=>({
     text:s.text.trim().slice(0,350),emotion:EMOTIONS.includes(s.emotion)?s.emotion:'neutral',
-    gesture:['nod','tilt'].includes(s.gesture)?s.gesture:'none',intensity:clamp(Number(s.intensity??.5),.15,.85),
+    gesture:GESTURES.includes(s.gesture)?s.gesture:'none',intensity:clamp(Number(s.intensity??.5),.15,.85),
   }));
 }
 
@@ -33,6 +49,7 @@ export class ConversationDirector {
     this.lastGesture=-Infinity;this.lastGestureName='';this.lastSame=-Infinity;this.settleAt=Infinity;
   }
   transition(state, emotion=this.emotion, intensity=this.intensity) {
+    this.settleAt=Infinity;
     this.state=state;this.emotion=EMOTIONS.includes(emotion)?emotion:'neutral';this.intensity=clamp(intensity,.15,.85);
     this.rig.setConversation({state,emotion:this.emotion,intensity:this.intensity,pose:poseFor(state,this.emotion,this.intensity)});
     if(state!=='speaking')this.rig.setConversationMouth(0);
@@ -40,15 +57,30 @@ export class ConversationDirector {
   beginSegment(segment) {
     this.settleAt=Infinity;this.transition('speaking',segment.emotion,segment.intensity);
     const now=this.clock(), same=segment.gesture===this.lastGestureName;
-    if(segment.gesture!=='none'&&now-this.lastGesture>=4500&&(!same||now-this.lastSame>=8000)) {
-      this.rig.playConversationGesture(segment.gesture,segment.intensity);this.lastGesture=now;this.lastSame=now;this.lastGestureName=segment.gesture;
+    if(segment.gesture!=='none'&&(segment.requested||(now-this.lastGesture>=4500&&(!same||now-this.lastSame>=8000)))) {
+      const seconds=segment.duration??Math.max(.9,(segment.text?.length||18)*.06);
+      this.rig.playConversationGesture(segment.gesture,segment.intensity,clamp(seconds*.88,.66,1.4),segment.emphasisDelay||0);
+      this.lastGesture=now;this.lastSame=now;this.lastGestureName=segment.gesture;
     }
   }
-  mouth(value){if(this.state==='speaking')this.rig.setConversationMouth(clamp(Number(value),0,1));}
+  mouth(value,shape=0){
+    if(this.state==='speaking')this.rig.setConversationMouth(clamp(Number(value),0,1),
+      Number.isFinite(shape)?clamp(shape,-1,1):0);
+  }
   finish(){this.transition('idle',this.emotion,this.intensity*.65);this.settleAt=this.clock()+3500;}
   tick(){if(this.clock()>=this.settleAt){this.settleAt=Infinity;this.transition('idle','neutral',.5);}}
   interrupt({release=false}={}) {
-    this.settleAt=Infinity;this.transition('idle','neutral',.5);
-    if(release)this.rig.setConversation(null);
+    if (!release) {
+      this.transition('idle','neutral',.5);
+      return;
+    }
+    // Avoid transitioning through a fresh pose on every slider input. It
+    // would take all manual axes back from the user before setting one axis.
+    this.settleAt=Infinity;
+    this.state='idle';
+    this.emotion='neutral';
+    this.intensity=.5;
+    this.rig.setConversationMouth(0);
+    this.rig.setConversation(null);
   }
 }

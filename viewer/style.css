@@ -46,6 +46,7 @@ html, body {
 }
 
 #gl-canvas {
+  touch-action: none;
   display: block;
   width: 100%;
   height: 100%;
@@ -462,3 +463,6 @@ input[type="range"]::-webkit-slider-thumb:hover {
   .hint-box {display:none}
   .interact-badge {bottom:140px;font-size:11px;max-width:90vw;white-space:nowrap}
 }
+
+#vowel-row[hidden]{display:none}
+#vowel{grid-column:2/-1;color:inherit;background:#292334;border:1px solid #625673;border-radius:6px;padding:5px;font:inherit}
