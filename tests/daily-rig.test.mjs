@@ -31,13 +31,13 @@ const enforce=(s,trace)=>{
 };
 test('registered sheets, exact pixel hashes, both palms and all cut patterns',()=>{
   assert.deepEqual(DailyArt,require('../source/asuna_daily/bindings.json'));
-  assert.equal(Object.keys(parts).length,88);
+  assert.equal(Object.keys(parts).length,101);
   for(const [key,entry] of Object.entries(parts)){
     const bytes=readFileSync(new URL('../viewer/assets/asuna/daily/'+key+'.png',import.meta.url));
     assert.equal(createHash('sha256').update(bytes).digest('hex'),entry.hash,key);
     assert.equal(bytes.readUInt32BE(16),entry.w);assert.equal(bytes.readUInt32BE(20),entry.h);
   }
-  assert.equal(Object.keys(DailyPatterns).length,68);
+  assert.equal(Object.keys(DailyPatterns).length,78);
   const s=figure('knight');
   for(const [key,m] of Object.entries(DailyPatterns)){
     assert.ok([...s.viewer.layers,...s.extras].some(l=>l.src===m.src),key);
@@ -240,7 +240,7 @@ test('independent body, clothes and equipment passes exist for every full combin
     }
     combinations++;
   }
-  assert.equal(combinations,117600);
+  assert.equal(combinations,162624);
 });
 test('wear presets persist without changing bones; malformed files and paths never become URLs',()=>{
   const s=figure('sailor');

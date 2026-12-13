@@ -8,7 +8,7 @@ Object.assign(globalThis,{
   matchMedia:()=>({matches:false}),document:{body:{dataset:{}},querySelectorAll:()=>[]},
   localStorage:{getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)},
   ArmRig:load('arm-rig'),LegRig:load('leg-rig'),DailyMotion:load('daily/motion'),
-  DailyDigits:load('daily/digits'),DailyTailoring:load('daily/tailoring'),DailyPressure:load('daily/pressure'),ArmControl:load('daily/arm-control'),DailyGait:load('daily/locomotion')
+  DailyPerformance:load('daily/performance'),DailyDigits:load('daily/digits'),DailyTailoring:load('daily/tailoring'),DailyPressure:load('daily/pressure'),ArmControl:load('daily/arm-control'),DailyGait:load('daily/locomotion')
 });
 for(const file of ['asuna','assets/asuna/stage/parts','assets/asuna/daily/bindings','assets/asuna/daily/patterns',
    'daily/footwear','daily/forms','daily/wardrobe','stage-rig'])load(file);

@@ -14,6 +14,12 @@
 - `viewer/assets/asuna/stage/score.json` 是两套新编单人练习数据，动作解算见 `viewer/stage-motion.js`。`scripts/rhythm.js` 生成两种速度的练习伴奏。预设名称标示风格来源，未附电影片段、原曲、原唱或他人的舞蹈录屏。
 - `viewer/assets/asuna/stage/audio/` 中的中文开场和收尾采用 Windows Microsoft Yaoyao 本机合成。语音来源及文本见 `playlist.json`。本地选择的伴奏和个人录音只在浏览器页面内使用。
 
+## 0.7.0 日常版
+
+月白服装、饰物和参考实现来自 [Live2D Forge](https://github.com/pengx17/live2d-forge/tree/67091bb85f9906e5092a591d4e84464489303b4c)。作者 Peng Xiao，项目采用 [MIT 许可](source/asuna_daily/forge/LICENSE)。[原始层清单](source/asuna_daily/forge/layers.json) 记录原始包与每层的校验值。只复用原创演示角色 Celeste 的衣料、缎带及首饰图层。离线提取命令为 `node scripts/import_forge.cjs 本地模型包路径`。不需要外部角色、配音或联网运行时。
+
+[EvoLink 示例库](https://github.com/EvoLinkAI/Awesome-Nano-Banana-3-usecases-library) 与[分层和光照示例](https://evolink.ai/nano-banana-3-prompts) 用于了解设计方法。本地绘制与材质估计见[日常光影](docs/lighting.md)。
+
 ## 0.6.0 日常版
 
 新图板位于 [source/asuna_daily/atelier](source/asuna_daily/atelier/)。本轮使用 ImageGen 按现有角色的画风与用户提供的穿搭参考生成分离素材，每张 PNG 对应一个同名 TXT，记录制作提示词。

@@ -49,6 +49,7 @@
       const flexible=s.viewer.rigOptions?.cloth!==false&&s.viewer.toggles?.physics!==false;
       const cloth=flexible?clamp((st.pCloth||0)*3,0,1.2):0;
       this.softness=cloth*k;
+      this.performance=s.performance;
       const id=s.gear.lower+'_skirt';
       if(!flexible||s.baseOnly||s.jump||!s.byId[id]?.silk||s.hiddenParts?.has(id)){
         this.border=null;
@@ -85,15 +86,17 @@
       // Attach the outer seam, then decay toward the placket and belt.
       // Do not drag the metal plate or stretch the calibration grid.
       const tension=fade((v-.411)/.073)*fade((.722-v)/.107);
+      if(!plate&&l.part!=='base_core')this.performance?.offset(u,v,out,k);
       const flex=base||plate?0:this.softness*(l.part==='training_top'?.57:.95);
       const fold=tension*fade((d-.06)/.085)*(b.weight+b.y*.35);
       const x=side*this.stretch*tension;
       out[k]+=cap*b.x*(plate?.10:.78)/1024 + x*(plate?.12:1);
       out[k+1]+=cap*b.y*(plate?.10:.80)/1536;
       if(flex>0){
+        const pull=l.sewn?fade((v*1536-666)/91)*.13:1;
         const wrinkling=Math.sin(75*v+9*d);
-        out[k]+=flex*(tension*b.dragX+Math.sign(side)*fold*.086*wrinkling)/1024;
-        out[k+1]+=flex*(tension*(b.dragY+this.pressure*4)-fold*(.25+.072*wrinkling))/1536;
+        out[k]+=flex*(pull*tension*b.dragX+Math.sign(side)*fold*.086*wrinkling)/1024;
+        out[k+1]+=flex*(pull*tension*(b.dragY+this.pressure*4)-fold*(.25+.072*wrinkling))/1536;
       }
     }
   }

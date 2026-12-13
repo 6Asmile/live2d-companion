@@ -84,16 +84,17 @@
       const p=this.active;
       if(!p||!p.force)return;
       const hit=layer.id===p.layer,part=layer.part;
+      const sewn=layer.sewn&&p.bone==='cloth'&&p.layer?.startsWith('celeste_');
       // Compress lining and skin under the contacted sleeve or stocking
       // together. Do not move the hair in front of an arm, or the far arm.
       const under=layer.side===p.side&&({
         fore:'base_lower',upper:'base_upper',thigh:'base_thigh',shin:'base_shin'
       })[p.bone]===part&&part!=null;
-      if(!hit&&!under)return;
+      if(!hit&&!under&&!sewn)return;
       const {deformedPos:out}=layer.mesh;
       const [rx,ry,travel]=p.params;
       let cx=p.x,cy=p.y;
-      if(hit){
+      if(hit||sewn){
         const {indices,weights}=p.source.pin;
         cx=cy=0;
         for(let i=0;i<3;i++){
@@ -108,7 +109,7 @@
       const strength=p.force*(firm?.28:1);
       const inward=p.side==='L'?1:-1;
       const normal=face?inward:fabric?.12*inward:clamp(-p.offset/(rx*.55),-1,1);
-      const amount=travel*strength,ca=p.ca,sa=p.sa;
+      const amount=travel*strength*(sewn?.62:1),ca=p.ca,sa=p.sa;
       if(hit)layer.pressure=[cx,cy,min(rx,ry),strength];
       let peak=0;
       for(let k=0;k<out.length;k+=2){
@@ -121,6 +122,10 @@
         // follows these points, including its ink lines and occlusion edge.
         let du=amount*((normal*.74-u*1.19)*bell+.24*ring*u);
         let dv=amount*((face?-.34:fabric?.52:.19)*bell+.37*v*bell);
+        if(sewn){
+          const mobile=fade((layer.mesh.baseUV[k+1]*1536-667)/84);
+          du*=mobile;dv*=mobile;
+        }
         if(face){
           const edge=fade((abs(out[k]-.5)-.015)/.037);
           du*=.26+.74*edge;dv*=.51+.49*edge;

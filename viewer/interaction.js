@@ -149,6 +149,7 @@
     const face=head(c.part), stroke=c.phase==='stroke'||c.kind==='stroke';
     const dragging=c.phase==='drag'||c.kind==='drag';
     if(face&&dragging)return neutral;
+    if(c.onPanel)return neutral;
     const a=c.weight, sign=c.side==='L'?-1:1;
     const o={...neutral};
     const pulse=1-.32*clamp((c.elapsed-.14)/.23,0,1);

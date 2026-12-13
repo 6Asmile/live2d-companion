@@ -68,6 +68,7 @@
     for(const b of all('#daily-list [data-gesture]'))b.hidden=catalog[b.dataset.gesture].group!==id;
     $('daily-guidance').textContent=hints[id];
     $('daily-list').dataset.group=id;
+    $('daily-acting').hidden=id!=='body';
   };
   all('#stage-actions button[data-group]').forEach(b=>b.onclick=()=>setGroup(b.dataset.group));
   const path='assets/asuna/daily/',icons={wave:'open',present:'offer',point:'point',salute:'flat',cheer:'pep'};
@@ -107,7 +108,7 @@
   window.addEventListener('avatar-loaded',()=>{
     const s=stage();if(!s?.daily)return;
     const query=new URLSearchParams(location.search);
-    sync(false);dressed(s.gear);DailyFitting.restore(s,query.get('look'));
+    sync(false);dressed(s.gear);window.DailyFittingTask=DailyFitting.restore(s,query.get('look')||(query.get('studio')==='1'?'silk':null));
     const focus=query.get('focus');
     if(!window.__dailyLoaded&&(focus==='1'||(focus!=='0'&&matchMedia('(max-width:680px)').matches)))DailyView.focus(true);
     window.__dailyLoaded=true;

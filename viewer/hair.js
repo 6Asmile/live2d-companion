@@ -39,6 +39,7 @@
       const n=this.path.length;
       this.arc=new Float64Array(n);
       this.links=[];
+      this.wave=new Float64Array(4);
       for(let j=0;j<n;j++){
         const [u,v]=this.path[j], [x,y]=this.path[Math.max(0,j-1)];
         const dx=(u-x)*aspect,dy=v-y;
@@ -77,7 +78,8 @@
           const centerT=clamp((v-.15)/.69,0,1);
           const inward=mix(.002,.014,smooth(.339,.414,v));
           const shoulder=smooth(.403,.447,v)*(1-smooth(.51,.605,v));
-          this.vertices.push({j,t,arc,w,seam,centerT,inward,shoulder,lateral:clamp(lateral,-.03,.03)});
+          const q=clamp(arc/this.length,0,1)*3;
+          this.vertices.push({j,t,arc,w,seam,centerT,inward,shoulder,node:Math.min(2,q|0),phase:q-Math.min(2,q|0),lateral:clamp(lateral,-.03,.03)});
         }
       }
       this.reset();
@@ -86,7 +88,7 @@
     reset(){
       for(const q of this.links)q.theta=q.speed=q.x=q.y=q.twist=0;
       this.pullX=this.pullY=this.vx=this.vy=this.grip=0;
-      this.near=0;this.contact=null;this.curve?.fill(0);
+      this.near=0;this.contact=null;this.curve?.fill(0);this.wave.fill(0);
       this.sweep=0;this.trail=0;this.tv=0;
       this.released=false;
       this.strokeU=.493;
@@ -168,6 +170,20 @@
       }
     }
 
+    // Four progressively slower transport nodes feed a travelling bend into
+    // the existing length-constrained guides. Adjacent lag is signed, so
+    // a reversing head creates an S while a held pose becomes motionless.
+    relay(h,velocity,speed,enabled){
+      const p=this.wave;
+      if(!enabled||this.fringe){p.fill(0);return;}
+      const delay=(this.back?.057:.042)*Math.sqrt(this.flex)/this.rate;
+      let drive=.024*Math.tanh(velocity*4.5)*speed;
+      for(let j=0;j<4;j++){
+        const previous=p[j];
+        p[j]+=(drive-p[j])*-Math.expm1(-h/(delay*(1+j*.18)));
+        drive=previous;
+      }
+    }
     advance(h,drive,roll,wind){
       const c=this.contact;
       const w=this.omega, gravity=.23;
@@ -287,7 +303,7 @@
         const hit=c && (g.fringe?c.part==='crown':
           g.side?c.part==='sideHair' && c.side===(g.side<0?'L':'R'):
           c.part==='backHair' && c.layerId===g.id);
-        g.extended=Boolean(st.daily);
+        g.extended=Boolean(st.daily);g.rate=this.follow;
         g.loose=this.soft;g.sensitivity=st.daily?.drag||1;g.flex=st.daily?.softness||1;
         g.setContact(hit?c:null);
         if(g.extended&&g.side){
@@ -324,7 +340,11 @@
           const direction=g.side||(g.id==='back_left'?-1:1);
           const gain=g.back?.66:g.fringe?.72:1;
           const input=(gain*drive+direction*lift)*(g.extended&&this.soft?1.3*g.flex:1);
-          g.advance(h,input*(this.soft&&g.side?1.65:1),roll,wind);
+          const acting=st.articulation??1;
+          const relay=clamp((st.wave??1)*acting,0,1.5);
+          g.relay(h,-this.vx+direction*this.vy*.27+(g.side?g.vx*.16:0),relay,
+            g.extended&&this.soft&&st.pHair>0&&relay>0);
+          g.advance(h,input*(this.soft&&g.side?1.65:1)*acting,roll,wind);
           if(this.soft){
             const list=this.strands[g.id];
             if(list)for(let k=0;k<list.length;k++){
@@ -372,6 +392,13 @@
         y=mix(tail.y*b.centerT*gain+center.pullY*shared,y,b.seam);
       }
       if(g.extended&&!g.fringe){
+        if(this.soft&&gain>0){
+          const wave=mix(g.wave[b.node],g.wave[b.node+1],b.phase);
+          const travel=wave-g.wave[0]*.78;
+          const free=smooth(.12,1,b.arc/g.length);
+          x+=travel*free*gain*(g.back?1.74:2.12)*b.seam;
+          y-=Math.abs(travel)*free*gain*.21*b.seam;
+        }
         const f=clamp((b.arc-g.grip)/Math.max(.05,g.length-g.grip),0,1);
         const near=smooth(.017,Math.max(.105,g.grip),b.arc);
         const fall=near*(1-.29*f)*b.seam;

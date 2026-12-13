@@ -5,6 +5,9 @@ const {createCanvas,loadImage}=dev('@napi-rs/canvas');
 const psd=dev('ag-psd');psd.initializeCanvas(createCanvas);
 const [, ,dir,out]=process.argv,read=file=>path.join(dir,file);
 const names={
+  celeste_top:'月白吊带',celeste_bow:'缎面领结',celeste_necklace:'蓝宝石项链',celeste_skirt:'藏蓝织纹裙',
+  celeste_left:'左前襟',celeste_right:'右前襟',celeste_upperL:'针织上袖',celeste_upperR:'落肩上袖',
+  celeste_lowerL:'针织下袖',celeste_lowerR:'针织下袖',celeste_earL:'右耳坠',celeste_earR:'左耳坠',celeste_spray:'花簪',
   thigh:'护腿 · 大腿',shin:'护腿 · 小腿',knee:'膝甲',sock_navy:'长袜',sock_crew:'短袜',sock_thigh:'长裤 · 大腿',
   sock_tights:'长裤 · 小腿',boot_thigh:'大腿甲',base_thigh:'身体 · 大腿',base_shin:'身体 · 小腿',
   base_knee:'身体 · 膝盖',base_foot:'身体 · 脚',base_upper:'身体 · 上臂',base_lower:'身体 · 前臂',
@@ -37,6 +40,7 @@ function label(q){
   return side+l+'  ['+q.id+']';
 }
 function category(q){
+  if(q.slot==='jewel'||q.part==='celeste_necklace')return '发饰与珠宝';
   if(q.id.startsWith('tail_'))return '后摆';
   if(q.slot==='liner'||q.part==='cover')return '贴身内衬';
   if(['thigh','shin','knee','shoe'].includes(q.slot))return q.side==='L'?'右腿与鞋':'左腿与鞋';

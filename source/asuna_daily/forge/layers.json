@@ -1,0 +1,116 @@
+{
+  "author": "Peng Xiao / Live2D Forge",
+  "url": "https://live2d-forge.pages.dev/stage/oc_celeste.k2d",
+  "sha256": "a97c0ba0f6e4c746d11fd527dab717783a7c9a42b44d87f9a66e07327012c267",
+  "ref": "67091bb85f9906e5092a591d4e84464489303b4c",
+  "layers": {
+    "necklace": {
+      "id": 4,
+      "name": "accessory_2",
+      "x": 955,
+      "y": 621,
+      "w": 213,
+      "h": 170,
+      "sha256": "24597b886150610c238d8105c7fd13ac8156af4ab416541f9fcbadcad15a2818"
+    },
+    "camisole": {
+      "id": 6,
+      "name": "topwear_base",
+      "x": 805,
+      "y": 635,
+      "w": 501,
+      "h": 631,
+      "sha256": "e9bb2fc1640229cbdd75c3a955d3175b8d0c0ff66bb2d340dd0272556a621b1c"
+    },
+    "detail": {
+      "id": 7,
+      "name": "topwear_front_detail",
+      "x": 804,
+      "y": 679,
+      "w": 501,
+      "h": 587,
+      "sha256": "f006a86b26da5512b070818f2301d8e6e90b4985c11bf0dea6c142fe5814fa8e"
+    },
+    "bow": {
+      "id": 8,
+      "name": "topwear_front_detail_bow",
+      "x": 1033,
+      "y": 853,
+      "w": 146,
+      "h": 149,
+      "sha256": "127dd25a6f312db14c85c4e0920d9f6d7ceb07b2a363732a2301046eb0d1be44"
+    },
+    "skirt": {
+      "id": 9,
+      "name": "lower_garment_base",
+      "x": 481,
+      "y": 1229,
+      "w": 908,
+      "h": 819,
+      "sha256": "261ec112be613befee0d547781fa410154bfcc82b830e3d1d4dcfa88e634f98a"
+    },
+    "left": {
+      "id": 11,
+      "name": "sleeve_outer_viewer_left",
+      "x": 453,
+      "y": 610,
+      "w": 440,
+      "h": 1129,
+      "sha256": "4f686ad206366ad6f15f5fe5636c63bee1e94ac39285e297a879e5ee34d1f89d"
+    },
+    "right": {
+      "id": 12,
+      "name": "sleeve_outer_viewer_right",
+      "x": 1273,
+      "y": 794,
+      "w": 219,
+      "h": 969,
+      "sha256": "2b2af74d46ceca9e085ddf44d9b6208d6651ff05083c91c0add29e1a9e2151b5"
+    },
+    "placket": {
+      "id": 13,
+      "name": "cardigan_front_plackets",
+      "x": 1218,
+      "y": 978,
+      "w": 137,
+      "h": 800,
+      "sha256": "c6ee54dd82a1ff31f88980adfeaae827ed276cd6f666acc41d50479643c7d6ea"
+    },
+    "earL": {
+      "id": 44,
+      "name": "accessory_1",
+      "x": 910,
+      "y": 431,
+      "w": 36,
+      "h": 81,
+      "sha256": "9fe0f58d42f904f45bbdcb044bcf75b0456b96122452221da80a239c367455b9"
+    },
+    "earR": {
+      "id": 45,
+      "name": "accessory_3",
+      "x": 1158,
+      "y": 438,
+      "w": 41,
+      "h": 85,
+      "sha256": "e2bda3b5248ee3761e30ea3e1264164ad96e0423530ed5cd4611f21624b05c03"
+    },
+    "flower": {
+      "id": 46,
+      "name": "headwear_base",
+      "x": 1133,
+      "y": 175,
+      "w": 204,
+      "h": 178,
+      "sha256": "d9e4ed414ff5898af1bb991d78f5bd168c3430c9097a4cd7b6cfa7fa0901219b"
+    },
+    "spray": {
+      "id": 47,
+      "name": "headwear_detail_front",
+      "x": 1133,
+      "y": 174,
+      "w": 204,
+      "h": 192,
+      "sha256": "72897470e4e12012393687d2e987cea4f7e39703f881ee1b8349b053e82827be"
+    }
+  }
+}

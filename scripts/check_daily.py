@@ -158,7 +158,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--port', type=int, default=8937)
     ap.add_argument('--out', type=Path, default=ROOT/'work'/'daily-check')
-    ap.add_argument('--only', choices=('pointer', 'layout', 'fitting', 'voice', 'surfaces', 'continuity', 'drawer', 'recovery', 'fabric', 'palms', 'pressure', 'all'), default='all')
+    ap.add_argument('--only', choices=('pointer', 'layout', 'fitting', 'voice', 'surfaces', 'continuity', 'drawer', 'recovery', 'fabric', 'palms', 'pressure', 'lighting', 'all'), default='all')
     args = ap.parse_args()
     os.environ['DAILY_QA_PORT'] = str(args.port)
     out = args.out.resolve()
@@ -173,7 +173,7 @@ def main():
               args=['--mute-audio', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required',
                     '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'])
         try:
-            for case in ('fitting', 'pointer', 'voice', 'layout', 'surfaces', 'continuity', 'drawer', 'recovery', 'fabric', 'palms', 'pressure'):
+            for case in ('fitting', 'pointer', 'voice', 'layout', 'surfaces', 'continuity', 'drawer', 'recovery', 'fabric', 'palms', 'pressure', 'lighting'):
                 if args.only not in ('all', case):
                     continue
                 if case == 'fitting':
@@ -183,6 +183,9 @@ def main():
                     report['fitting'] = 'ok'
                 elif case == 'pointer':
                     report[case] = pointer_checks(browser, out)
+                elif case == 'lighting':
+                    import lighting
+                    report[case] = lighting.check(browser, out)
                 elif case == 'pressure':
                     import pressure
                     report[case] = pressure.check(browser, out)

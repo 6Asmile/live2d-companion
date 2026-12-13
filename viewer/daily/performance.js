@@ -1,0 +1,165 @@
+/* Daily stage secondary motion. Values are in artboard pixels or radians.
+ * Physics is advanced once per simulation tick, independent of draw count,
+ * resolution, layers, and off-screen PSD export passes. */
+((root)=>{
+  'use strict';
+  const {clamp,fade}=typeof module==='object'?require('./motion.js'):root.DailyMotion;
+  const {sin,cos,exp,hypot}=Math;
+  class Spring {
+    constructor(){this.reset();}
+    reset(){this.x=this.v=0;this.crossed=false;}
+    // Analytic integration for a piecewise constant target. Suppress the
+    // second, tiny crossing after release to avoid a persistent tremor.
+    step(target,w,z,t,settle=false){
+      const prev=this.x,d=w*z,b=w*Math.sqrt(1-z*z),k=exp(-d*t),c=cos(b*t),s=sin(b*t)/b;
+      const a=prev-target;
+      this.x=target+k*((c+d*s)*a+s*this.v);
+      this.v=k*((c-d*s)*this.v-w*w*s*a);
+      if(!settle)this.crossed=false;
+      else if(Math.abs(this.x)+Math.abs(this.v)/w<.0001)this.reset();
+      else if(prev*this.x<0){
+        if(this.crossed)this.reset();else this.crossed=true;
+      }
+      return this.x;
+    }
+  }
+  // Anchor to the same two triangles used by the renderer and picker.
+  function follow(layer,x,y,out){
+    const {cols,rows,deformedPos:v}=layer.mesh;
+    const [l,t,r,b]=layer.bbox;
+    const u=clamp((x/1024-l)/(r-l),0,.999999)*cols,w=clamp((y/1536-t)/(b-t),0,.999999)*rows;
+    const i=u|0,j=w|0,s=u-i,f=w-j;
+    const a=(j*(cols+1)+i)*2,c=a+(cols+1)*2;
+    for(let n=0;n<=1;n++){
+      const px=s+f<=1?v[a+n]*(1-s-f)+v[a+n+2]*s+v[c+n]*f:
+        v[c+n+2]*(s+f-1)+v[a+n+2]*(1-f)+v[c+n]*(1-s);
+      out[n]=px*(n?1536:1024);
+    }
+    return out;
+  }
+  class DailyPerformance {
+    constructor(){
+      this.profile='lively';this.jewels=null;this.light='original';this.ink=true;this.lux=1;this.labels=false;
+      this.intensity=1;this.wave=1;this.breath=1;this.metal=1;
+      this.rx=new Spring();this.ry=new Spring();
+      this.ear=[new Spring(),new Spring()];this.prev=null;this.shift=new Float32Array(2);
+      this.x=this.y=this.expand=this.bend=0;
+      this.air=0;this.cue=null;this.phase=0;this.tone=1;
+      this.delivery={x:0,y:0,z:0,bx:0,bz:0,gx:0,gy:0,breath:0,dx:0,dy:0};
+    }
+    reset(){
+      this.rx.reset();this.ry.reset();this.ear.forEach(e=>e.reset());this.prev=null;this.cue=null;
+      this.x=this.y=this.expand=this.bend=this.air=0;
+    }
+    play(id){
+      this.cue={id,elapsed:0,duration:id==='turn'?4.05:id==='posture'?3.54:2.64};
+    }
+    direct(s,dt){
+      const out=this.delivery;
+      out.x=out.y=out.z=out.bx=out.bz=out.gx=out.gy=out.breath=out.dx=out.dy=0;
+      const v=s.viewer,t=Math.max(0,dt);
+      this.tone+=((this.profile==='calm'?.61:1)-this.tone)*-Math.expm1(-t*7.5);
+      this.phase+=t*(.88+.12*this.tone);
+      if(v.contact&&v.contact.phase!=='release')this.cue=null;
+      const cue=this.cue;
+      if(!cue){
+        // Short ballistic eye motion is independent of the slow head drift.
+        if(!s.quiet&&s.settings.idle&&!s.action&&!v.contact&&!v.pointer?.leftDown&&
+            !v.conversation&&!v.motion?.name&&v.rigOptions?.gaze!==false){
+          const cycle=this.phase/3.73,seed=Math.floor(cycle),a=cycle-seed;
+          const f=fade((a-.21)/.016)*fade((.326-a)/.036);
+          out.gx=this.tone*f*.095*sin(8.77*seed+1.34);
+          out.gy=this.tone*f*.052*cos(6.91*seed);
+        }
+        return out;
+      }
+      cue.elapsed+=t*(.74+.26*this.tone);
+      const q=clamp(cue.elapsed/cue.duration);
+      const arc=sin(Math.PI*q)**2,roll=sin(Math.PI*2*q);
+      const impulse=(a,b)=>fade((q-a)/(b-a));
+      const scale=.58+.42*this.tone;
+      if(cue.id==='turn'){
+        out.x=26*scale*(impulse(0,.18)-2*impulse(.32,.65)+impulse(.8,1));
+        out.y=5.9*arc;out.z=-out.x*.085;out.bx=out.x*.106;
+        out.gx=out.x/98;
+      }else if(cue.id==='posture'){
+        out.bz=scale*roll*3.5*fade(arc*3);
+        out.bx=-out.bz*.56;out.x=-out.bz*1.83;
+        out.z=scale*arc*5.2;out.y=arc*3;out.breath=arc*.56;
+        out.gx=scale*(impulse(.07,.09)-impulse(.304,.332))*.27;
+      }else if(cue.id==='volume'){
+        // Pull and let go using exactly the dynamics of the physical grip.
+        out.dx=.78*impulse(.038,.213)*(1-impulse(.33,.36));
+        out.dy=-.92*impulse(.031,.21)*(1-impulse(.33,.36));
+        out.breath=.48*arc;
+      }else if(cue.id==='hair'||cue.id==='jewels'){
+        const a=impulse(.02,.215)-1.85*impulse(.24,.43)+.85*impulse(.475,.75);
+        out.x=scale*a*19;out.z=-scale*a*(cue.id==='hair'?8.2:12);
+        out.bz=scale*a*2.15;out.gx=scale*a*.32;out.y=arc*2;
+      }
+      if(q>=1)this.cue=null;
+      return out;
+    }
+    step(s,st,dt){
+      const elegant=this.profile==='calm',c=st.contact;
+      const active=s.viewer.toggles?.physics!==false&&s.viewer.rigOptions?.cloth!==false;
+      const k=active?clamp((st.pCloth||0)*3,0,1)*this.intensity:0;
+      const drag=(s.settings.drag||1)*(elegant?.76:1);
+      const grip=active&&c&&(c.part==='armor'||c.part==='waist')&&c.phase!=='release';
+      const demo=active&&!grip&&this.cue?.id==='volume';
+      const weight=grip?clamp(c.weight||0,0,1)*(c.part==='waist'?.45:1):0;
+      const dx=demo?this.delivery.dx:grip?Math.tanh((c.dx||0)*8*drag)*weight:0;
+      const dy=demo?this.delivery.dy:grip?Math.tanh((c.dy||0)*8*drag)*weight:0;
+      const t=Math.min(Math.max(dt,0),.1),ready=this.prev!==null;
+      const angle=(st.faceX||0)*.67+(st.faceZ||0)*.90+(st.bodyZ||0)*.42+(st.bodyX||0)*.1;
+      const speed=ready&&t>0?clamp((angle-this.prev)/t,-3.7,3.7):0;
+      this.prev=angle;
+      st.articulation=this.tone;st.wave=this.wave;
+      const gentle=elegant?.72:1,omega=(elegant?18:20)/Math.sqrt(s.settings.softness||1);
+      if(!active)this.rx.reset(),this.ry.reset();
+      const held=grip||(demo&&Math.abs(dy)>.01);
+      const sway=this.rx.step(dx*22,held?32:omega,held?.91:elegant?.73:.60,t,!held);
+      const rise=this.ry.step(dy*17,held?31:omega*.96,held?.92:elegant?.73:.60,t,!held);
+      const breath=clamp(st.breathAnchor||0,-1,1)*this.breath*gentle;
+      this.air+=(breath-this.air)*-Math.expm1(-t*12);
+      this.x=k*(sway+clamp((st.bodyX||0)*6,-5,5)*gentle);
+      this.y=k*(rise-this.air*10);
+      this.expand=k*(this.air*.026-Math.abs(rise)*.00088);
+      this.bend=k*clamp((st.bodyZ||0)*.09,-.024,.024);
+      for(let i=0;i<2;i++){
+        if(s.viewer.toggles?.physics===false)this.ear[i].reset();
+        else this.ear[i].step(-speed*gentle*(i?.18:.16)-(st.faceZ||0)*.16,13+i*.75,elegant?.68:.49,t);
+      }
+    }
+    // Shared deformation field for skin, satin, seam, tie and knit. Keep
+    // the clavicle and waistband fixed. The two sides never oscillate apart.
+    offset(u,v,out,i){
+      const t=fade((v*1536-667)/108)*fade((1090-v*1536)/170);
+      if(!t)return;
+      const x=u*1024-512;
+      out[i]+=t*(this.x+x*this.expand-(v*1536-828)*this.bend)/1024;
+      out[i+1]+=t*(this.y+x*this.bend)/1536;
+    }
+    accessory(stage,gl,l,st){
+      const flower=l.jewel==='spray',right=l.jewel==='earR',dir=right?1:-1;
+      const parent=stage.viewer.layers.find(q=>q.id===(flower?'front_hair':'head_base'));
+      if(!parent?.visible){l.opacity=0;return;}
+      const a=follow(parent,flower?636:514+dir*116,flower?339:right?494:495,this.shift);
+      const turn=(st.faceX||0)*dir;
+      const rot=flower?-.26+st.faceZ*.8:clamp(this.ear[+right].x,-.56,.56)+dir*.065;
+      const cs=cos(rot),sn=sin(rot),w=flower?93:24,h=flower?87:56;
+      const {baseUV:uv,deformedPos:v,posBuf}=l.mesh;
+      l.opacity=flower?1-fade(((st.faceX||0)-.73)/.52)*.43:1-fade((turn-.27)/.50);
+      l.clipFace=!flower;
+      for(let j=0;j<uv.length;j+=2){
+        const x=(uv[j]-.5)*w*(flower?1-.14*Math.max(0,st.faceX):1);
+        const y=(uv[j+1]-(flower?.52:.106))*h;
+        v[j]=(a[0]+cs*x-sn*y)/1024;v[j+1]=(a[1]+sn*x+cs*y)/1536;
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER,posBuf);gl.bufferSubData(gl.ARRAY_BUFFER,0,v);
+    }
+  }
+  DailyPerformance.Spring=Spring;DailyPerformance.follow=follow;
+  if(typeof module==='object')module.exports=DailyPerformance;
+  else root.DailyPerformance=DailyPerformance;
+})(globalThis);

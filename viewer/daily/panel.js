@@ -1,0 +1,253 @@
+/* Extra controls live in the normal daily drawer and operate directly on
+ * the current rig. No second scene, camera reset, or forced wardrobe switch. */
+((root)=>{
+  'use strict';
+  const $=id=>document.getElementById(id),dock=$('stage-actions'),app=$('app');
+  const all=q=>[...dock.querySelectorAll(q)];
+  const active=()=>root.avatar?.stage?.performance;
+  const key='companion.daily.lighting.v1',query=new URLSearchParams(location.search);
+  const defaults={light:'original',profile:'lively',ink:true,jewels:null,wave:1,intensity:1,lux:1};
+  const lamps={original:'原画',dusk:'暮光',candle:'烛火',moon:'月夜提灯'};
+  const maps={normal:'法线显示表面朝向。转动手臂可观察袖子的朝向变化。',
+    depth:'灰度显示局部起伏，越亮的部分越靠前。',
+    material:'红色表示金属感，绿色表示粗糙度，蓝色表示光滑度。',
+    albedo:'查看绘制的底色和原有明暗。'};
+  const tips={hair:'轻拨耳边的长发，观察发梢跟随。',posture:'试试轻触脸颊或来回摸头。',
+    volume:'拖住衣服前襟再松手。拉腰带可以带动脚步。',
+    turn:'横向拖脸转头，上下拖动试试抬头和低头。',
+    speech:'正在播放本地语音。再点一次可停止。',
+    jewels:'耳坠跟着转头摆动。首饰可在衣橱开关。'};
+  const instruction='点击演示，也可以直接拖动角色。';
+  const prefs={...defaults};
+  const own=(o,x)=>typeof x==='string'&&Object.hasOwn(o,x);
+  const tunes=all('[data-tune]');
+  try{
+    const record=JSON.parse(localStorage.getItem(key)||'{}');
+    if(own(lamps,record.light))prefs.light=record.light;
+    if(record.profile==='calm')prefs.profile='calm';
+    for(const k of ['ink','jewels'])if(typeof record[k]==='boolean')prefs[k]=record[k];
+    for(const i of tunes){
+      const k=i.dataset.tune;
+      if(Number.isFinite(record[k])&&record[k]>=0&&record[k]<=Number(i.max)/100)prefs[k]=record[k];
+    }
+  }catch{}
+  let choice='',preview=null,ownsSpeech=null,first=true,next=0,tipTimer=0;
+  function mark(group,value){
+    for(const b of all('[data-'+group+']'))b.setAttribute('aria-pressed',String(b.dataset[group]===value));
+  }
+  function dressed(){
+    const s=root.avatar?.stage;
+    return s&&!s.baseOnly&&(s.performance.jewels??s.gear.top==='celeste');
+  }
+  function sync(save=false){
+    const p=active();
+    if(!p){delete app.dataset.light;return;}
+    if(save){
+      try{localStorage.setItem(key,JSON.stringify(prefs));}catch{}
+    }
+    mark('style',p.profile);mark('lamp',p.light);
+    app.dataset.light=own(lamps,p.light)?p.light:'map';
+    $('daily-ink').checked=p.ink;
+    $('daily-jewels').checked=!!dressed();
+    $('mark-points').textContent=p.labels?'隐藏标注':'显示标注';
+    $('mark-points').setAttribute('aria-pressed',String(p.labels));
+    for(const i of tunes){
+      i.value=Math.round(p[i.dataset.tune]*100);
+      i.nextElementSibling.textContent=i.value+'%';
+      i.style.setProperty('--pct',Number(i.value)/Number(i.max)*100+'%');
+      if(i.dataset.tune==='lux')i.disabled=p.light==='original'||!own(lamps,p.light);
+    }
+  }
+  const clearCue=()=>{
+    if(!choice)return;
+    choice='';mark('cue',choice);
+    if(preview){
+      if(active()===preview.p)preview.p.jewels=preview.saved;
+      preview=null;sync();
+    }
+  };
+  function note(text,delay=3800){
+    clearTimeout(tipTimer);
+    $('acting-hint').textContent=text||instruction;
+    if(text)tipTimer=setTimeout(()=>note(''),delay);
+  }
+  function stop(){
+    const p=active(),v=root.avatar;
+    if(p)p.cue=null;
+    if(ownsSpeech&&v?.voice===ownsSpeech){
+      ownsSpeech.pause();ownsSpeech.currentTime=0;
+      if(v.motion.name==='talk')v.motion.name=null;
+      v.articulation.reset();
+    }
+    if(v?.stage?.action?.source==='sample')v.stage.stopGesture();
+    ownsSpeech=null;clearCue();
+    note('');
+  }
+  function finished(){
+    const v=root.avatar,p=active();
+    if(!p||!choice)return;
+    if(choice==='speech'&&ownsSpeech&&v.voice===ownsSpeech&&v.motion?.name==='talk'&&!ownsSpeech.ended)return;
+    if(!p.cue){ownsSpeech=null;clearCue();}
+  }
+  function lamp(id){
+    if(!active()||!own(lamps,id))return;
+    active().light=prefs.light=id;
+    sync(true);
+  }
+  function endMap(){
+    const p=active();
+    if(p&&own(maps,p.light)){
+      p.light=prefs.light;
+      $('map-note').textContent='选择一项，在当前角色上检查贴图。';
+      sync();
+    }
+  }
+  function play(id){
+    const v=root.avatar,s=v?.stage,p=s?.performance;
+    if(!p)return;
+    const last=choice;stop();
+    if(last===id)return;
+    if(id==='light'){
+      const modes=Object.keys(lamps);
+      lamp(modes[(modes.indexOf(prefs.light)+1)%modes.length]);
+      note('光照已切换到'+lamps[prefs.light]+'，在「光影」中可以调节强度。');
+      return;
+    }
+    if(id==='speech'){
+      if(v.conversation?.state==='speaking'){note('正在播放对话，结束后可以试听。');return;}
+      ownsSpeech=v.voice;
+      v.triggerMotion('talk');
+      if(!ownsSpeech){note('未载入本地语音。');return;}
+    }else{
+      if(id==='jewels'&&!dressed()){
+        if(s.baseOnly){note('请先在衣橱退出版型检查。');return;}
+        preview={p,saved:p.jewels};p.jewels=true;sync();
+      }
+      if(id==='posture')s.gesture('breath',s.settings.side,'sample');
+      p.play(id);
+    }
+    choice=id;mark('cue',id);note(tips[id],id==='speech'?6500:3900);
+  }
+  function updateTune(i){
+    const p=active(),k=i.dataset.tune;if(!p)return;
+    p[k]=prefs[k]=Number(i.value)/100;
+    sync(true);
+  }
+  for(const input of tunes)input.oninput=()=>updateTune(input);
+  $('daily-jewels').onchange=e=>{
+    if(!active())return;
+    preview=null;active().jewels=prefs.jewels=e.target.checked;sync(true);
+  };
+  $('daily-ink').onchange=e=>{
+    if(!active())return;
+    active().ink=prefs.ink=e.target.checked;sync(true);
+  };
+  $('light-reset').onclick=()=>{
+    const p=active();if(!p)return;
+    p.lux=prefs.lux=1;p.ink=prefs.ink=true;lamp('original');
+  };
+  $('daily-defaults').addEventListener('click',()=>{
+    const p=active();if(!p)return;
+    for(const k of ['wave','intensity','profile'])p[k]=prefs[k]=defaults[k];
+    sync(true);
+  });
+  $('end-map').onclick=endMap;
+  $('end-cue').onclick=stop;
+  for(const id of ['daily-reset','stop-gesture'])$(id).addEventListener('click',stop);
+  $('to-daily-body').onclick=()=>{
+    DailyDrawer.select('actions');$('daily-actions').querySelector('[data-group=body]').click();
+    $('drawer-scroll').scrollTop=0;
+  };
+  dock.addEventListener('click',e=>{
+    const b=e.target.closest('button');if(!b)return;
+    const data=b.dataset,p=active();if(!p)return;
+    if(data.style){
+      p.profile=prefs.profile=data.style;
+      sync(true);
+    }
+    if(data.lamp){
+      if(own(maps,data.lamp)){
+        if(p.light===data.lamp)endMap();
+        else {p.light=data.lamp;$('map-note').textContent=maps[p.light];sync();}
+      }else lamp(data.lamp);
+    }
+    if(data.cue)play(data.cue);
+    if(data.gesture||data.motion)stop();
+    if(data.group)$('drawer-scroll').scrollTop=0;
+  });
+  root.addEventListener('daily-dressed',()=>{if(active()){clearCue();sync();}});
+  root.addEventListener('avatar-loaded',()=>{
+    const old=choice;choice='';preview=ownsSpeech=null;
+    if(old)mark('cue','');
+    const v=root.avatar,p=active();
+    if(p)Object.assign(p,prefs);
+    setLabels(false);note('');sync();
+    if(first&&p){
+      first=false;
+      // Compatibility for links from the early preview: open only the
+      // ordinary daily drawer, with all its input and chat state intact.
+      if(own(lamps,query.get('light'))){p.light=query.get('light');sync();}
+      if(query.get('panel')==='lighting'||query.get('studio')==='1')DailyDrawer.select('lighting');
+      if(query.get('panel')==='body')$('to-daily-body').click();
+    }
+  });
+  for(const id of ['base-only','fit-check'])$(id).addEventListener('change',()=>sync());
+  // Optional in-canvas landmarks. Layout follows the actual canvas rather
+  // than the window, even when the chat is collapsed or the dock is folded.
+  const svg=$('daily-points');
+  const node=(tag,parent=svg)=>{
+    const el=document.createElementNS('http://www.w3.org/2000/svg',tag);parent.appendChild(el);return el;
+  };
+  const marks=['发束','肩颈','前襟','颌线','口型','耳坠','材质'].map((label,j)=>{
+    const group=node('g'),line=node('path',group),dot=node('circle',group),text=node('text',group);
+    dot.setAttribute('r',3.8);text.textContent='0'+(j+1)+'  '+label;
+    text.setAttribute('text-anchor',j<3?'start':'end');
+    return {group,line,dot,text,at:new Float32Array(2)};
+  });
+  function box(){
+    const v=root.avatar;if(!v?.stage?.performance.labels)return;
+    const b=v.canvas.getBoundingClientRect();
+    Object.assign(svg.style,{left:b.left+'px',top:b.top+'px',width:b.width+'px',height:b.height+'px'});
+    next=0;
+  }
+  const observer=new ResizeObserver(box);observer.observe($('gl-canvas'));
+  function setLabels(on){
+    if(active())active().labels=on;
+    svg.classList.toggle('marked',on);box();sync();
+  }
+  $('mark-points').onclick=()=>setLabels(!active().labels);
+  function trace(v,st){
+    if(st.time<next&&next-st.time<1)return;
+    next=st.time+.029;
+    const {canvas,stage:s,cam}=v,q=s.byId;
+    const w=canvas.clientWidth,h=canvas.clientHeight,z=cam.zoom*h/1536;
+    const ox=w/2+(v.charPos.x+cam.x)*h+(s.shift[0]-512)*z;
+    const oy=h/2-(v.charPos.y+cam.y)*h+(s.shift[1]-768)*z;
+    const face=v.layers.find(l=>l.id==='head_base');
+    const hair=v.layers.find(l=>l.id==='front_side_L');
+    const top=q[s.gear.top+'_top']||v.layers.find(l=>l.id==='body_base');
+    const samples=[[hair,386,565],[q.collar_bridge,367,670],[top,469,770],[face,580,555],
+      [face,536,526],[face,633,492],[top,640,975]];
+    const nudge=choice?1:.82;
+    for(let j=0;j<marks.length;j++){
+      const {group,line,dot,text,at}=marks[j],r=j>=3;
+      const [layer,x,y]=samples[j];
+      const on=layer?.visible!==false&&(j!==5||dressed())&&(j!==2&&j!==6||!s.baseOnly);
+      if(!on||!layer){group.style.display='none';continue;}
+      DailyPerformance.follow(layer,x,y,at);
+      const tx=Math.round(ox+at[0]*z),ty=Math.round(oy+at[1]*z);
+      const end=r?w-13:13,side=r?-1:1;
+      const ey=Math.round(Math.max(74,Math.min(h-89,ty+[ -44,0,68,61,0,-59,41 ][j])));
+      if(!Number.isFinite(tx+ty)||ty<7||ty>=h-6||Math.abs(tx-end)<86||tx<34||tx>w-34){
+        group.style.display='none';continue;
+      }
+      group.style.display='';
+      group.style.opacity=String(v.pointer.leftDown?.15:choice&&keys[j]!==choice?.29:nudge);
+      line.setAttribute('d','M'+end+' '+ey+'h'+side*66+'L'+tx+' '+ty);
+      dot.setAttribute('cx',tx);dot.setAttribute('cy',ty);
+      text.setAttribute('x',end);text.setAttribute('y',ey-6);
+    }
+  }
+  const keys=['hair','posture','volume','turn','speech','jewels','light'];
+  root.DailyPanel={trace,endMap,finished};
+})(globalThis);

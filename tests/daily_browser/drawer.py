@@ -38,7 +38,7 @@ def check(browser):
             p.wait_for_timeout(215)
             state=p.evaluate(LAYOUT)
             assert not state['overflow'] and state['clickable'] and not state['conflict'], (w,state)
-            assert len(state['activePages'])==int(bool(panel)) and state['navCount']==5, (w,state)
+            assert len(state['activePages'])==int(bool(panel)) and state['navCount']==6, (w,state)
             assert not panel or state['activePages']==[panel],(panel,state)
             assert all(abs(a-b)<1.1 for a,b in zip(state['backing'],state['canvas'])),(w,state)
             return state

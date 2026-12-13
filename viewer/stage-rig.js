@@ -134,6 +134,7 @@
       if(this.daily){
         this.locomotion=new DailyGait.Locomotion();
         if(root.DailyPressure)this.pressure=new root.DailyPressure();
+        if(root.DailyPerformance)this.performance=new root.DailyPerformance();
         if(root.DailyTailoring)this.tailoring=new root.DailyTailoring();
         this.settings={side:'L',hold:false,tempo:1,drag:1,softness:1};
         this.gear=DailyWardrobe.read();
@@ -189,7 +190,10 @@
     press(c){
       const limb=['hand','wrist','elbow','upper','shoulder','forearm','sleeve'];
       if((this.daily?limb:['hand','wrist']).includes(c.part))this.arms[c.side]?.press(c);
-      this.locomotion?.press(c);
+      // The outfit's upper panel has a local, clavicle-pinned drag. The
+      // waist and belt still transfer weight and initiate a follow step.
+      c.onPanel=c.part==='armor'&&this.byId[c.layerId]?.sewn===true;
+      if(!c.onPanel)this.locomotion?.press(c);
       this.pressure?.press(this,c);
       if(this.daily&&['shoe','hand','wrist'].includes(c.part)){
         // Grip is anchored in bone space. A new shoe angle or palm cel
@@ -205,7 +209,7 @@
       for(const a of Object.values(this.arms))a.release();
       this.locomotion?.release(c,cancel);
       this.pressure?.release(c,cancel);
-      if(cancel||!c)return;
+      if(cancel||!c||c.onPanel)return;
       if(this.daily&&c.kind==='hold'&&this.viewer.rigOptions.touch){
         const hold={hand:'promise',wrist:'thumb',shoulder:'stretch',shoe:'ankle',knee:'knee',shin:'backstep',
                     belt:'hip',waist:'hip',sideHair:'braid',cheek:'smile',armor:'breath'};
@@ -340,6 +344,7 @@
         c.liveU=(root[0]+x*cos(angle)+y*sin(angle))/1024;
         c.liveV=(root[1]+y*cos(angle)-x*sin(angle))/1536;
       }
+      this.performance?.step(this,st,dt);
       this.tailoring?.step(this,st,dt);
       this.pressure?.step(this,dt);
       st.arms=this.arms;st.daily=this.settings;
@@ -440,6 +445,7 @@
       gl.bindBuffer(gl.ARRAY_BUFFER,mesh.posBuf);gl.bufferSubData(gl.ARRAY_BUFFER,0,dest);
     }
     deform(gl,l,st){
+      if(l.slot==='jewel')return this.performance.accessory(this,gl,l,st);
       if(l.slot==='bodice')return this.viewer.deformGarment(l,st);
       if(l.slot==='wisp')return this.wisp(gl,l,st);
       const {baseUV:uv,deformedPos:out,posBuf}=l.mesh,{slot,side,meta}=l;
@@ -464,7 +470,7 @@
           m=frame(this.body(AsunaStageParts.joints['tail_'+side]),-this.legs.lean,0,1);break;
       }
       if(l.mirror)sx*=l.mirror;
-      if(this.daily&&!this.baseOnly&&!this.hiddenParts?.has('arm_'+(side==='L'?'left':'right'))&&l.part==='base_lower'&&['sport','knight','sailor','iris','amber'].includes(this.gear.sleeves))sx*=.79;
+      if(this.daily&&!this.baseOnly&&!this.hiddenParts?.has('arm_'+(side==='L'?'left':'right'))&&l.part==='base_lower'&&['sport','knight','sailor','iris','amber','celeste'].includes(this.gear.sleeves))sx*=.79;
       if(this.daily&&!this.baseOnly&&l.part==='base_shin'&&this.gear.socks!=='crew'&&!this.hiddenParts?.has(this.gear.socks==='knight'?'shin_'+side:'sock_'+this.gear.socks+'_'+side))sx*=this.gear.socks==='knight'?.79:.94;
       if(this.daily&&!this.baseOnly&&l.part==='base_thigh'&&this.legwear.thigh==='tights'&&!this.hiddenParts?.has('sock_thigh_L'))sx*=.91;
       if(this.daily&&!this.baseOnly&&!this.hiddenParts?.has('knee_L')&&l.part==='base_knee'&&this.legwear.knee==='knight')sx*=.81;
@@ -663,7 +669,7 @@
                 x+=loose*hem.lagX;
                 y+=loose*hem.lagY;
               }
-              if(!satin){
+              if(l.part==='jade_skirt'){
                 // The jade tassel is part of the embroidery drawing. Ease
                 // its distal strands without moving the knot or waistband.
                 const t=fade((v-.18)/.41)*fade((.74-v)/.15);

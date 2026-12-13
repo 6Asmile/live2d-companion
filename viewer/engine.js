@@ -89,6 +89,7 @@
   uniform vec4 u_textureRect;
   uniform vec4 u_faceFrame;
   uniform vec2 u_faceLight;
+  ${window.DailyLight.chunk}
   out vec4 outColor;
   void main() {
     if (u_poseMix.x + u_poseMix.y == 0.0 &&
@@ -202,7 +203,7 @@
         vec3 bloom=vec3(.018,-.008,-.003)*u_skinContact*falloff*max(u_pressure.w,0.0);
         tex.rgb=clamp(tex.rgb*(1.0+relief*response)+bloom*tex.a,vec3(0.0),vec3(tex.a));
       }
-      outColor = vec4(tex.rgb * u_opacity, a);
+      outColor = vec4(finishSurface(tex.rgb,tex.a) * u_opacity, a);
     }
   }`;
 
@@ -506,7 +507,7 @@
       this.wireProg = createProgram(this.gl, VERT_SRC, WIRE_FRAG_SRC);
       this.uniforms={};
       for(const name of ['resolution','camOffset','camZoom','charAspect','opacity','clipUV',
-          'maskThreshold','textureRect','tex','cast','shadow','faceFrame','faceLight','pressure','skinContact','sheen','turnTex','flexTex','poseMix','thread','edgeA','edgeB','edgeC']){
+          'maskThreshold','textureRect','tex','cast','shadow','faceFrame','faceLight','pressure','skinContact','sheen','turnTex','flexTex','poseMix','thread','edgeA','edgeB','edgeC',...DailyLight.uniforms]){
         this.uniforms[name]=this.gl.getUniformLocation(this.texProg,'u_'+name);
       }
 
@@ -777,9 +778,10 @@
         if(!r.ok)throw new Error('语音分析文件载入失败');
         return r.json();
       }):null;
-      let images,voiceData;
+      let images,voiceData,relief;
       try {
-        [images,voiceData]=await Promise.all([Promise.all(sources),envelope]);
+        [images,voiceData,relief]=await Promise.all([Promise.all(sources),envelope,
+          useStage&&!this.relief?loadImage('assets/asuna/daily/relief.png',()=>ticket===this.loadTicket):null]);
       } catch(error) {
         if(ticket===this.loadTicket){
           overlay.classList.add('hidden');
@@ -797,6 +799,7 @@
         gl.deleteVertexArray(l.mesh.vao);
         for(const name of ['posBuf','uvBuf','triEbo','wireEbo'])gl.deleteBuffer(l.mesh[name]);
       }
+      if(relief)this.relief=DailyLight.upload(gl,relief);
       this.currentChar=cfg;
       this.hairRig=cfg.headRig&&cfg.garmentRig?new HairRig(cfg):null;
       this.garmentRig=cfg.garmentRig?new GarmentRig(cfg):null;
@@ -1142,7 +1145,7 @@
       const painted=this.stage?.drawList||this.layers;
       for(let i=painted.length-1;i>=0;--i){
         const l=painted[i], b=l.bounds;
-        if(!l.visible || l.opacity<.05 || !l.alphaMap || l.procedural)continue;
+        if(l.slot==='jewel'||!l.visible || l.opacity<.05 || !l.alphaMap || l.procedural)continue;
         if(!l.slot&&!['body_base','neck','head_base','front_hair','back_hair'].includes(l.deformType))continue;
         if(b&&(u<b[0]||v<b[1]||u>b[2]||v>b[3]))continue;
         const point=HeadRig.pick(l.mesh,u,v,pin);
@@ -1447,7 +1450,7 @@
               }
               c.claimAxes(this.manualOverride);
               p.headDrag.move(e.clientX-c.downX,e.clientY-c.downY,e.timeStamp);
-            }else if(['armor','waist','belt'].includes(c.part)){
+            }else if(!c.onPanel&&['armor','waist','belt'].includes(c.part)){
               this.react.bodyZ=clamp(c.dx*52,-12,12);
               this.react.faceX=clamp(c.dx*40,-14,14);
               this.react.faceY=clamp(-c.dy*40,-12,12);
@@ -1749,7 +1752,9 @@
       }
 
       // 轻柔待机微动
-      const idleGain=(this.currentChar?.idleMotionScale ?? 1) * (this.stage?.quiet?.14:.65);
+      const director=this.stage?.performance;
+      const live=director?.direct(this.stage,dt);
+      const idleGain=(this.currentChar?.idleMotionScale ?? 1) * (this.stage?.quiet?.14:.65)*(director?.tone??1);
       targetFaceX += (Math.sin(this.time * 0.85) * 1.8 + Math.sin(this.time * 0.43) * 1.1)*idleGain;
       targetFaceZ += Math.sin(this.time * 0.62) * 1.3*idleGain;
       targetBodyX += Math.sin(this.time * 0.55) * 1.1*idleGain;
@@ -1883,6 +1888,11 @@
         targetGazeX=targetGazeX*(1-follow)+feedback.gx;
         targetGazeY=targetGazeY*(1-follow)+feedback.gy;
       }
+      if(live&&!this.pointer.leftDown){
+        targetFaceX+=live.x;targetFaceY+=live.y;targetFaceZ+=live.z;
+        targetBodyX+=live.bx;targetBodyZ+=live.bz;
+        targetGazeX+=live.gx;targetGazeY+=live.gy;
+      }
       if(!dynamic)this.bodyMotion.coast=null;
       this.bodyMotion.head(this.params,this.manualOverride,
         clamp(targetFaceX,-30,30),clamp(targetFaceY,-30,30),dt);
@@ -1922,7 +1932,8 @@
 
       const breathPhase = this.toggles.breathing
         ? (dynamic ? AvatarMotion.breath(this.time) : Math.sin(this.time * 1.95)) : 0;
-      const breathVal = breathPhase * this.params.breath;
+      const breathVal = breathPhase * this.params.breath*(director?.tone??1)
+        +(this.toggles.breathing?live?.breath||0:0);
 
       // 物理弹簧子步解算
       const subSteps = Math.max(1,Math.ceil(safeDt*120));
@@ -2008,8 +2019,8 @@
       const audioFrame=voicePlaying?this.voiceEnvelope.frames[Math.floor(this.voice.currentTime*this.voiceEnvelope.rate)]:null;
       if(this.voice && this.motion.name==='talk')motionMouth=audioFrame?.[0] || 0;
       const narration=this.performancePlayer?.narration;
-      const mouth=clamp(narration ? narration.open : this.conversation ? this.conversation.mouth :
-        voicePlaying ? (audioFrame?.[0]||0) : Math.max(this.params.mouth,motionMouth,this.react.surprise*.45),0,1);
+      const mouth=clamp(narration ? narration.open : voicePlaying ? (audioFrame?.[0]||0) :
+        this.conversation ? this.conversation.mouth : Math.max(this.params.mouth,motionMouth,this.react.surprise*.45),0,1);
       const speechRig=this.currentChar?.speechRig;
       const speaking=Boolean(speechRig && this.rigOptions.speech && !this.manualOverride.has('mouth') &&
         (narration || voicePlaying || this.conversation?.state==='speaking'));
@@ -2595,8 +2606,11 @@
               const arch=Math.min(1,t*t);
               const q=(y-frame[1]+arch*frame[4])/frame[3];
               x=lips.x+t*lips.rx*lips.width;
+              // Upper lip stays pinned relative to the nose. Lower lip,
+              // tongue and chin open below it using the recorded envelope.
+              const pivot=(1-lips.height)*lips.ry*.23;
               y=m.y+((lips.y-m.y)+q*lips.ry-arch*lips.bend)*lips.height
-                +st.jawOpen*.00125;
+                +st.jawOpen*.00125-pivot*st.lipOpen+.00093*st.jawOpen*smoothstep(-.5,.89,q);
             }else{
               const openS = lerp(0.28, 1.12, st.mouth);
               y = m.y + (y - m.y) * openS;
@@ -2682,6 +2696,11 @@
         out[idx + 1] = y;
         if(lock && this.rigOptions.hair){
           this.hairRig.deform(layer,st,i,uv[idx],uv[idx+1],out,idx);
+          if(layer.side&&this.stage?.gear?.top==='celeste'&&!this.stage.baseOnly){
+            // The side locks lie over the outer shoulder of the open collar.
+            const spread=smoothstep(.309,.44,uv[idx+1])*(1-.77*smoothstep(.51,.665,uv[idx+1]));
+            out[idx]+=(layer.side==='L'?-.043:.043)*spread;
+          }
           x=out[idx];y=out[idx+1];
         }else if(material){
           this.garmentRig.deform(layer,st,i,uv[idx],uv[idx+1],out,idx);
@@ -2703,6 +2722,7 @@
     // =========================================================
     bindSurface(layer){
       const gl=this.gl, u=this.uniforms;
+      DailyLight.surface(this,layer);
       gl.uniform1f(u.maskThreshold,layer.deformType==='eye_sclera' ? .32 : 0);
       const r=layer.cropped?layer.bbox:null;
       if(r)gl.uniform4f(u.textureRect,r[0],r[1],r[2]-r[0],r[3]-r[1]);
@@ -2774,6 +2794,7 @@
       gl.uniform1i(uniform.edgeB,4);
       gl.uniform1i(uniform.edgeC,5);
       gl.uniform2f(uniform.faceLight,0,0);
+      DailyLight.frame(this,st);
 
       if (this.currentChar.headRig) {
         st.head ||= HeadRig.pose(this.currentChar,st,this.rigOptions);
@@ -2869,6 +2890,7 @@
       if(rawDt>.24){
         this.bodyMotion.vx=this.bodyMotion.vy=0;
         this.bodyMotion.coast=null;
+        this.stage?.performance?.reset();
         this.hairRig?.reset();
         this.garmentRig?.reset();
         Object.values(this.springs).forEach(s=>s.reset());
@@ -2889,6 +2911,10 @@
 
       const st = this.updateSimulation(dt);
       this.render(st);
+      if(this.stage?.performance){
+        DailyPanel.finished();
+        if(this.stage.performance.labels)DailyPanel.trace(this,st);
+      }
       this.canvas.dataset.pose=JSON.stringify({faceX:this.params.faceX,faceY:this.params.faceY,faceZ:this.params.faceZ,bodyX:this.params.bodyX,bodyZ:this.params.bodyZ,mouth:st.mouth,eyeL:st.eyeL,eyeR:st.eyeR,brow:st.brow,blush:st.blush,motion:this.stage?.action?.name||this.motion.name||this.conversationGesture?.name||null,character:this.currentChar?.id,conversation:this.conversation?.state||null,emotion:this.conversation?.emotion||null,audioTime:this.voice?.currentTime||0,audioPlaying:Boolean(this.voice&&!this.voice.paused&&!this.voice.ended)});
 
       requestAnimationFrame((t) => this.loop(t));

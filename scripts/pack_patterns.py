@@ -33,6 +33,9 @@ def groups():
     yield '运动', 'daily', 'shoes', 'trainer', 'trainer_front trainer_side'
     yield '长裤', 'daily', 'thigh', 'tights', 'sock_thigh'
     yield '长裤', 'daily', 'socks', 'tights', 'sock_tights'
+    yield '月白', 'daily', 'top', 'celeste', 'celeste_top celeste_bow celeste_necklace'
+    yield '月白', 'daily', 'sleeves', 'celeste', 'celeste_left celeste_right celeste_upperL celeste_lowerL celeste_upperR celeste_lowerR'
+    yield '月白', 'daily', 'lower', 'celeste', 'celeste_skirt'
     yield '训练', 'daily', 'top', 'training', 'training_top'
     yield '训练', 'daily', 'lower', 'training', 'practice_shorts'
     for family, style in (('琥珀', 'amber'), ('鸢尾', 'iris'), ('杏仁', 'pearl'), ('丁香', 'lilac'),
