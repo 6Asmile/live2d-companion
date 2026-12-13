@@ -7,3 +7,29 @@
 亚丝娜（Asuna / 结城明日奈）为《刀剑神域》中的角色，角色设计及相关视觉权利归原权利人。代码的 MIT 许可不改变角色素材的权利归属。
 
 `docs/assets/` 展示本项目实际运行画面，动图为内置示例对话。本仓库未包含此前下载的 Cubism SDK、Core、Java 工具链或官方示例模型。
+
+## 全身排练版
+
+- `source/asuna_stage/` 的两张透明图集基于已有角色资料和用户提供的参考，用图像生成工具补绘。双手手势由六组图形分左右注册。下装素材包括裙褶、长摆、腿和靴子。原始上身继续来自 `source/asuna_refined/`。生成的 PSD 供对齐和修图使用。
+- `viewer/assets/asuna/stage/score.json` 是两套新编单人练习数据，动作解算见 `viewer/stage-motion.js`。`scripts/rhythm.js` 生成两种速度的练习伴奏。预设名称标示风格来源，未附电影片段、原曲、原唱或他人的舞蹈录屏。
+- `viewer/assets/asuna/stage/audio/` 中的中文开场和收尾采用 Windows Microsoft Yaoyao 本机合成。语音来源及文本见 `playlist.json`。本地选择的伴奏和个人录音只在浏览器页面内使用。
+
+## 0.6.0 日常版
+
+新图板位于 [source/asuna_daily/atelier](source/asuna_daily/atelier/)。本轮使用 ImageGen 按现有角色的画风与用户提供的穿搭参考生成分离素材，每张 PNG 对应一个同名 TXT，记录制作提示词。
+
+| 图板 | 用途 |
+| --- | --- |
+| Hands、Gestures | 侧垂、手背、掌心、掩笑、拢头发与加油时的拳面 |
+| Amber、Iris | 琥珀花庭、月下鸢尾的上衣、上下袖和裙片 |
+| Daywear | 杏仁奶霜、丁香微星的内搭上下装 |
+| Lace、Shoes | 三种蕾丝边袜子和三种鞋的多角度图 |
+| Satine、Porcelain | 珍珠蔷薇和青瓷玉兰的领片、腰褶、提花和裙摆 |
+
+图集登记见 `scripts/atelier.cjs`，与 `scripts/daily-art.cjs` 一起重建部件。前一版素材保留在原目录，0.6 的 `docs/assets/daily-preview.png` 展示六套新增造型。0.6 日常版压缩包剔除了旧排练的音轨与伴奏脚本。
+
+## 0.5.0 日常版
+
+源图来自本项目原有角色图集和用户给出的参考。`source/asuna_daily/` 的 `hands.jpg`、`signs.jpg`、`sailor.jpg`、`sport.jpg`、`boots.jpg` 是在用户已登录的 Google Flow 工作区用 Nano Banana 3 制作的五张 2496 × 1664 图板。`prompts.json` 记录生成说明与校验信息。`bindings.json` 描述取材、缩放、镜像和关节锚点。程序运行只读取本地素材。
+
+`scripts/daily-art.cjs` 负责图板抠取、装配、带运动打底的身体网格贴图、袜子和内衬。`scripts/sample-outfit.cjs` 在学院模板上制作格纹、嵌花与金色装饰。`Daily-Layers.psd` 是日常版 WebGL2 逐层渲染的像素层文件，`docs/assets/daily-preview.png` 是同一角色六种状态的实际渲染。`scripts/training-art.cjs` 绘制训练背心、短裤、校准服和内衬。0.5 沿用已有五张图板，以本地分层、绑定和程序绘制补全版型。上游软件署名和示例角色的权利归属保持不变。分享或公开使用角色素材前请核对相应授权。

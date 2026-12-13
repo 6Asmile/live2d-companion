@@ -1,0 +1,10 @@
+{
+  "name": "companion-stage-art-tools",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Optional offline export of the character art, PSD layers and rig manifest",
+  "dependencies": {
+    "@napi-rs/canvas": "1.2.1",
+    "ag-psd": "34.2.6"
+  }
+}

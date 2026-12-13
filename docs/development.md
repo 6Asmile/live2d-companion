@@ -1,14 +1,33 @@
 # 开发指南
 
+最新模块、动作清单、资产重建和浏览器回归命令见[日常版](daily.md)。连接检查、试发与本机试听见[模型接入](models.md)。
+
 运行预览只需要 Python 标准库。前端为原生 JavaScript 模块，角色引擎使用 WebGL2；没有前端构建步骤。
 
 | 位置 | 职责 |
 | --- | --- |
 | `viewer/companion.mjs` | 聊天、语音队列、打断、设置 |
 | `viewer/conversation-director.mjs` | 情绪映射、状态、动作冷却与待机恢复 |
-| `viewer/engine.js` | 网格、表情插值、物理与交互 |
+| `viewer/engine.js` | 网格、眼部模板、图层绘制、物理与交互 |
+| `viewer/head-rig.js` | 局部曲面、关键形、投影、反向命中、模板状态 |
+| `viewer/behavior.js` | 拖拽采样、摸头判定、注视与情绪细节 |
+| `scripts/check_viewer.py` | 固定姿态、真实拖拽、帧时间及浏览器回归 |
 | `scripts/companion_api.py` | 模型适配、配置、回复校验、系统语音与包络 |
 | `scripts/serve_asuna.py` | 本机 HTTP 服务与静态资源 |
+
+## 触碰与动作
+
+| 文件 | 负责的行为 |
+| --- | --- |
+| `viewer/interaction.js` | 原画坐标分区，按下锁点，主方向往返识别，短时眉眼、注视和姿态反应 |
+| `viewer/motion.js` | 有界末速度、阻尼释放、换重心、腰部延迟和手势分段曲线 |
+| `viewer/hair.js` | 依据各发束中心线和重力更新分段状态，沿弧长插值到网格 |
+| `viewer/garment.js` | 肩饰、褶皱、下摆的锚点及惯性，与领口和扣具的刚体保护 |
+| `viewer/rig-inspector.js` | 开发者可选的标记与权重覆盖层 |
+
+指针事件只更新接触点和目标。渲染前由模拟阶段推进一次有状态求解，重绘或同帧差分不能推进物理。控制权按通道分配。用户拖动头部时接管朝向，聊天保留表情与音频，触碰叠加眉眼和嘴角。轻点不会广播手动预设事件。跨句手势按剩余时长淡出，明确停止将关闭口型。
+
+详见[动作与交互验收](motion-validation.md)。
 
 ## 回复协议
 
@@ -18,9 +37,9 @@
 {"segments":[{"text":"太好了，替你开心！","emotion":"happy","gesture":"nod","intensity":0.6}]}
 ```
 
-支持 `neutral / happy / caring / sad / curious / surprised / shy`，动作限于 `none / nod / tilt`。服务端校验结构、数量、长度和数值；未知动作降为 `none`。普通文本可自动分句，损坏的 JSON 会报告错误。每次最多 6 段，每段 350 字，总计 1800 字。
+支持 `neutral / happy / caring / sad / curious / surprised / shy`，动作允许 `none / nod / tilt` 和日常版 30 个动作标识。见 `scripts/companion_api.py` 的 `GESTURE_NAMES` 和 `viewer/daily/motion.js` 的 `catalog`。服务端校验结构、数量、长度和数值；未知动作降为 `none`。普通文本可自动分句，损坏的 JSON 会报告错误。每次最多 6 段，每段 350 字，总计 1800 字。
 
-状态为待机、倾听、思考、说话。语音播放器读取实际 `currentTime` 的包络。动作之间至少间隔 4.5 秒，连续相同动作至少间隔 8 秒。回复结束后，表情逐渐回归通常状态。
+状态为待机、倾听、思考、说话。语音播放器读取实际 `currentTime` 的包络。本机示例中明确点名的动作可连续演示。模型建议的动作之间至少间隔 4.5 秒，连续相同动作至少间隔 8 秒。回复结束后，表情逐渐回归通常状态。
 
 新消息、停止、手动动作或切换角色会中止页面队列。浏览器使用 AbortController 和轮次编号丢弃迟到结果；第三方服务可能仍会完成已收到的推理请求。
 
@@ -28,10 +47,12 @@
 
 `GET /api/config` 返回无密钥配置；`POST /api/config` 保存配置；`POST /api/chat` 接收 `text` 和 `history`；`POST /api/tts` 接收单段 `text` 并返回 WAV、50 Hz 包络与时长。配置和对话接口只接受本机同源请求。
 
+日常语音接口统一走本机同源。`POST /api/studio/transcribe` 接受浏览器录音。`POST /api/studio/speech` 返回 24 kHz 的 PCM 流。`POST /api/studio/live` 接收音频 WebRTC 协商数据。`POST /api/studio/local-speech` 仅使用本机合成。模型目标地址保存在服务端。用户更换服务或清除关联后，日常版不再读取旧密钥。
+
 ## 检查与贡献
 
 ```bash
-node --test tests/director.test.mjs
+node --test tests/director.test.mjs tests/drag-input.test.mjs tests/head-pose.test.mjs
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 node --check viewer/engine.js
 node --check viewer/companion.mjs
@@ -40,3 +61,9 @@ node --check viewer/companion.mjs
 测试覆盖动作冷却、情绪恢复、中断闭嘴、非法模型数据、上下文传递、接口错误和密钥目的地隔离。浏览器检查另验证真实音频口型、多轮语气变化、连续打断和窄屏。`work/` 用于本机录制与实验，不加入 Git。
 
 欢迎提交专注于一个问题的修改。调整表情或动作时，请在 PR 附前后画面；修改模型或语音接口时，提供不含真实密钥的复现步骤。
+
+## 本机兼容与回归
+
+服务显式声明 JS 和 MJS 的 MIME，避免 Windows 注册表将 ES 模块作为纯文本返回。保存配置采用 UTF-8 和同目录临时文件替换。POSIX 保留 0600，Windows 在写入前调用系统 icacls 去掉继承权限并授予文件所有者完全控制权。权限设置失败会中止保存。不要把配置文件或密钥加入诊断包。
+
+[绑定与验收](rig-validation.md) 列出了视觉测试、真实指针回放、手动控制、音频中断、六角色切换和性能复测的命令。[近景验收](detail-validation.md)给出了连续触碰、口型、衣领边缘与缩放的复测方法。浏览器脚本依赖仅用于开发。

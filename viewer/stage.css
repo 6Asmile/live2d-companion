@@ -1,0 +1,211 @@
+/* The canvas remains the only hit surface outside these controls. */
+#stage-dock,#dance-console[hidden],#stage-subtitles[hidden],#read-now[hidden],
+#open-acts,.studio-open.stage-enabled #stage-dock,.parameters-open.stage-enabled #stage-dock{display:none}
+#stage-dock,#dance-console,#stage-mix{color:#f3eaf6;font-family:inherit;font-size:13px;
+  --rose:#ffc0d5;--line:#ffffff16;--box:#241e2ad9;--key:#ffffff08;--fade:#baaebf}
+#stage-dock button,#dance-console button,#stage-mix button,.audio-upload,
+#stage-dock select,#stage-speed,#stage-mix select,#stage-mix input:not([type=file],[type=range]),#beat-marks{
+  appearance:none;background:var(--key);border:1px solid var(--line);border-radius:9px;
+  font:inherit;color:inherit;padding:8px 10px;cursor:pointer;line-height:1.25;transition:background-color .16s}
+#stage-mix input:not([type=file],[type=range]),#beat-marks{cursor:text}
+#stage-dock select,#stage-speed,#stage-mix select{appearance:auto;color-scheme:dark}
+:is(#stage-dock,#dance-console,#stage-mix) option{background:#251e2a;color:#fff}
+:is(#stage-dock,#dance-console,#stage-mix) button:not([disabled]):hover,.audio-upload:hover{background:#ffffff13}
+:is(#stage-dock,#dance-console,#stage-mix) :is(button,input,select,textarea):focus-visible{outline:2px solid var(--rose);outline-offset:2px}
+:is(#stage-dock,#dance-console,#stage-mix) [disabled]{opacity:.43;cursor:default}
+#stage-dock [aria-pressed=true],#dance-console #stage-section[aria-pressed=true]{background:#e776a52b;border-color:#f594b64f;color:var(--rose)}
+.stage-enabled #stage-dock{display:grid;gap:10px;position:fixed;left:15px;top:99px;width:197px;z-index:18;pointer-events:none}
+#stage-dock>*{pointer-events:auto}
+.view-options{display:grid;grid-template-columns:repeat(3,1fr) auto;border-radius:13px;padding:4px;background:#211b28bb;border:1px solid var(--line)}
+#stage-dock .view-options button{border-color:transparent;background:none;padding:7px}
+#stage-dock .view-options [aria-pressed=true]{background:#ffffff17;color:#fff}
+#stage-actions,#dance-console,#stage-mix{
+ background:linear-gradient(130deg,#261f2d,#19141f);
+ border:1px solid var(--line);border-radius:17px;padding:15px;box-shadow:0 12px 46px #0a060e26}
+#stage-actions{contain:layout paint;display:grid;gap:17px;max-height:calc(100dvh - 205px);overflow:auto;scrollbar-width:thin;scrollbar-color:#675061 transparent}
+.stage-heading,.hair-choice,.file-row,.transport-status,.transport-row{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.stage-heading{margin:0 0 9px}
+.stage-heading h2{margin:0;font-size:14px;font-weight:600;letter-spacing:.04em}
+#stage-dock .subtle-action,#stage-mix .subtle-action,#dance-console .subtle-action{
+ background:none;border:0;padding:4px 1px;color:var(--rose);font-size:11px;white-space:nowrap}
+#stage-dock .subtle-action:disabled{color:var(--fade)}
+.hand-choices{display:grid;grid-template-columns:repeat(2,1fr);gap:6px}
+#stage-actions .hand-choices button{padding:9px 3px;font-size:12px}
+#stage-actions .hand-choices button.active{border-color:#e48bb480;color:var(--rose)}
+.touch-tip,#stage-mix p{font-size:11px;color:var(--fade);line-height:1.6;margin:8px 0 0}
+.dance-list{padding-top:12px;border-top:1px solid var(--line)}
+#stage-actions [data-dance]{display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;padding:11px 10px 10px}
+[data-dance]+[data-dance]{margin-top:7px}
+[data-dance] small{display:block;color:var(--fade);font-size:10.5px;margin-top:5px}
+[data-dance] i{position:relative;display:block;border-radius:50%;background:#d96d9530;width:26px;height:26px}
+[data-dance] i:before{content:"";display:block;position:absolute;top:8px;left:10px;border:5px solid transparent;border-left:8px solid var(--rose)}
+.hair-choice,.reduced{font-size:12px;color:var(--fade)}
+#stage-dock .hair-choice select{padding:5px 8px;color:#f3e7f1}
+.reduced{display:flex;gap:7px;align-items:center;margin-top:-5px}
+#stage-dock input,#stage-mix input,#dance-console input{accent-color:#ef92b5}
+#dance-console{position:fixed;bottom:18px;left:calc((100% - var(--chat-width) - 32px) / 2);transform:translateX(-50%);
+ width:min(456px,calc(100vw - var(--chat-width) - 60px));z-index:20;padding:9px 16px 12px}
+.transport-status{font-size:12px;gap:14px}
+#stage-phrase,#stage-count{font-size:11px;color:var(--fade);white-space:nowrap}
+#stage-count{margin-left:auto;font-variant-numeric:tabular-nums}
+#stage-seek{width:100%;display:block;height:14px;margin:1px 0 6px}
+#dance-console .transport-row button,#stage-speed{padding:7px 11px;font-size:12px;white-space:nowrap}
+#dance-console .transport-row #stage-play{background:#efa1be;color:#321c2a;font-weight:600;min-width:63px}
+#stage-subtitles{position:absolute;bottom:calc(100% + 8px);width:max-content;max-width:98%;left:50%;transform:translateX(-50%);
+ border-radius:12px;background:#100e17e5;color:#fff8f9;padding:7px 13px;letter-spacing:.04em;text-align:center}
+.performing .companion-presence,.performing .interact-badge:not(.show){display:none}
+.performing .interact-badge{bottom:148px;pointer-events:none}
+#stage-mix{margin:auto;padding:22px 24px;max-height:min(88dvh,790px);width:min(408px,calc(100vw - 28px));overflow:auto;
+  background:#251f2c;scrollbar-width:thin;color-scheme:dark}
+#stage-mix::backdrop{background:#08060dbc;backdrop-filter:blur(4px)}
+#stage-mix .stage-heading{margin-bottom:20px}
+#stage-mix h2{font-size:17px}
+#stage-mix .subtle-action{font-size:13px}
+#stage-mix>label{display:grid;grid-template-columns:66px 1fr 26px;gap:8px;font-size:12px;align-items:center;margin:13px 0}
+#stage-mix>label input{width:100%}
+#stage-mix output{text-align:right;font-variant-numeric:tabular-nums}
+.track-setup{border-top:1px solid var(--line);margin-top:15px;padding-top:4px;overflow-wrap:anywhere}
+.track-setup>label{display:flex;justify-content:space-between;align-items:center;margin:12px 0;font-size:12px}
+#stage-mix input[type=number],#mix-track{width:124px}
+#stage-mix .audio-upload{font-size:12px;position:relative;overflow:hidden;display:inline-block;white-space:nowrap}
+.audio-upload input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+.audio-upload:focus-within{outline:2px solid var(--rose)}
+#stage-mix summary{cursor:pointer;color:var(--rose);font-size:12px;padding:3px 0 7px}
+#stage-mix details>label{font-size:11px;color:var(--fade)}
+#beat-marks{display:block;width:100%;resize:vertical;margin-top:8px}
+.dub-file{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:8px;margin-top:9px}
+.dub-file input[type=text]{min-width:0;width:100%}
+#stage-mix #mix-error{color:#ff9aaf}
+@media(max-width:1230px),(max-height:665px){
+ .stage-enabled #stage-dock{display:flex;align-items:center;width:auto;gap:6px;top:96px}
+ #stage-dock .view-options button{font-size:11px;padding:6px 9px}
+ #stage-dock #open-acts{display:block;background:#462739e6;color:#ffd1e1;font-size:12px}
+ #stage-actions{display:none;position:absolute;top:42px;left:0;width:214px;max-height:calc(100dvh - 160px)}
+ .acts-open #stage-actions{display:grid}
+}
+@media(max-width:680px){
+ .stage-enabled #stage-dock{left:12px;top:49px}
+ #stage-dock .view-options{padding:2px}
+ #stage-dock .view-options button{padding:6px 8px}
+ #stage-dock #open-acts{padding:6px 9px}
+ #stage-actions{max-height:calc(100dvh - 115px);top:37px;z-index:48}
+ .stage-enabled.acts-open #stage-dock{z-index:39}
+ #dance-console{bottom:calc(48% + 5px);left:50%;width:min(94vw,438px);padding:6px 10px 8px;border-radius:14px}
+ #dance-console .transport-row button,#stage-speed{padding:6px 8px;font-size:11px}
+ #dance-console .transport-row #stage-play{min-width:44px}
+ .transport-row{gap:3px}
+ .transport-status{font-size:11px;gap:7px}
+ #stage-subtitles{font-size:11px;bottom:calc(100% + 4px);padding:4px 8px}
+ #stage-seek{margin:0 0 3px;height:12px}
+ .stage-enabled .companion-presence{display:none}
+ .performing .interact-badge{bottom:calc(48% + 96px)}
+}
+@media(min-width:681px) and (max-width:824px){
+ #dance-console .transport-row button,#stage-speed{font-size:11px;padding:6px 5px}
+ #dance-console{padding:8px}
+ .transport-row{gap:3px}
+ #dance-console .transport-row #stage-play{min-width:43px}
+}
+@media(max-width:375px){#dance-console .transport-row button,#stage-speed{padding:5px}}
+
+body:not(.stage-enabled) .hair-dynamics{display:none}
+@media(max-width:680px){
+ .performing #gl-canvas{height:69%}
+ .performing .companion-chat{top:70%;padding:9px 13px}
+ .performing .chat-suggestions,.performing .chat-intro{display:none}
+ .performing #dance-console{bottom:calc(30% + 6px)}
+ .performing .interact-badge{bottom:calc(30% + 94px)}
+ .performing .chat-header{padding-bottom:4px}
+ .performing .chat-tools{margin-top:3px}
+}
+@media(max-width:680px) and (max-height:700px){
+ .performing .companion-chat{top:67%;bottom:5px}
+ .performing #gl-canvas{height:66%}
+ .performing #dance-console{bottom:calc(33% + 3px)}
+ .performing .chat-header{display:none}
+}
+@media(min-width:1231px) and (max-width:1550px),(min-aspect-ratio:1/2) and (max-aspect-ratio:13/10){
+ .stage-enabled.performing #stage-dock{display:flex;width:auto;gap:6px}
+ .stage-enabled.performing #open-acts{display:block;background:#462739e6;color:#ffd1e1}
+ .stage-enabled.performing #stage-actions{display:none;position:absolute;top:46px;left:0;width:214px;max-height:calc(100dvh - 165px)}
+ .stage-enabled.performing.acts-open #stage-actions{display:grid}
+}
+/* A gentle pool of light delineates the floor. The WebGL pass paints
+   contact shadows. Chroma and light backgrounds retain their flat colour. */
+body.performing[data-dance="jazz"]{--stage-rim:83,108,198;--stage-fill:181,104,160}
+body.performing[data-dance="fan"]{--stage-rim:165,62,128;--stage-fill:190,102,83}
+body.performing #app:not(.bg-light,.bg-chroma) #gl-canvas{
+ background:radial-gradient(ellipse 43% 8% at 50% 83%,rgba(var(--stage-fill),.135),transparent 100%),
+            radial-gradient(ellipse 52% 85% at 53% -9%,rgba(var(--stage-rim),.19),transparent 100%),
+            radial-gradient(ellipse 46% 70% at 49% 39%,rgba(var(--stage-fill),.085),transparent 100%);
+}
+body[data-camera="bust"][data-gesture="open_arms"] #stage-actions{opacity:.10}
+body[data-camera="bust"][data-gesture="open_arms"] #stage-actions:is(:hover,:focus-within){opacity:1}
+#stage-actions{transition:opacity .18s ease}
+@media(prefers-reduced-motion:reduce){#stage-actions{transition:none}}
+
+/* Do not blur a constantly changing canvas behind static controls. */
+.stage-enabled :is(.glass-panel,.brand-pill,.fps-pill,.pill-btn,.interact-badge){
+  -webkit-backdrop-filter:none;backdrop-filter:none}
+#stage-dock .view-options button{white-space:nowrap;padding-inline:6px}
+#stage-dock .view-options #stage-focus{font-size:11px;color:#edc7d9;padding-inline:5px}
+@media(max-width:730px){
+  .stage-enabled #stage-dock{left:9px;gap:4px}
+  #stage-dock .view-options button{font-size:11px;padding:6px 5px}
+  #stage-dock #open-acts{padding:7px}
+}
+@media(max-height:650px){
+  .stage-enabled .chat-intro{display:none}
+  .stage-enabled .chat-messages{min-height:0}
+  .stage-enabled .chat-header{padding-bottom:7px}
+  .stage-enabled .chat-suggestions{padding:7px 0 2px}
+  .stage-enabled .chat-toolbar{margin-top:3px}
+  .stage-enabled .chat-form{padding:8px 10px}
+}
+@media(max-height:520px) and (min-width:520px) and (orientation:landscape){
+  .stage-enabled{--chat-width:clamp(236px,38vw,294px)}
+  .stage-enabled #gl-canvas{height:100%;width:calc(100% - var(--chat-width) - 24px)}
+  .stage-enabled .companion-chat{inset:8px 8px 8px auto;width:var(--chat-width);padding:10px 12px}
+  .stage-enabled .top-bar{top:9px;right:calc(var(--chat-width) + 29px);left:10px;gap:4px}
+  .stage-enabled .brand-group{width:auto}
+  .stage-enabled .brand-pill{font-size:10px}
+  .stage-enabled :is(.fps-pill,.companion-presence,.chat-suggestions){display:none}
+  .stage-enabled .chat-header{display:flex;gap:5px;padding-bottom:6px}
+  .stage-enabled .chat-header h1{font-size:13px}
+  .stage-enabled .chat-header button{font-size:11px;white-space:nowrap}
+  .stage-enabled #model-status{max-width:125px;margin-top:4px}
+  .stage-enabled #chat-input{height:32px;min-height:30px}
+  .stage-enabled .chat-tools{margin-top:3px}
+  .stage-enabled .toggle-bar{margin-left:auto;gap:4px}
+  .stage-enabled .toggle-bar .pill-btn{font-size:10px;padding:5px 7px}
+  .stage-enabled #stage-dock{top:44px;left:10px}
+  .stage-enabled #stage-actions{top:38px;max-height:calc(100dvh - 95px)}
+  .stage-enabled #dance-console{bottom:6px;left:calc((100% - var(--chat-width) - 24px)/2);
+    padding:5px 8px;width:min(435px,calc(100vw - var(--chat-width) - 35px))}
+  .stage-enabled #dance-console .transport-row button,.stage-enabled #stage-speed{padding:5px 7px;font-size:11px}
+  .stage-enabled #dance-console #stage-play{min-width:43px}
+  .stage-enabled #stage-seek{margin:1px 0}
+  .stage-enabled #stage-subtitles{font-size:11px;bottom:calc(100% + 4px);padding:4px 7px}
+  .stage-enabled #dance-console .transport-status{font-size:11px;gap:5px}
+  .stage-enabled .interact-badge{left:calc((100% - var(--chat-width) - 24px)/2);bottom:10px}
+  .stage-enabled.performing .interact-badge{bottom:85px}
+}
+@media(max-height:520px) and (max-width:610px) and (orientation:landscape){
+  .stage-enabled .brand-dot,.stage-enabled .brand-title{display:none}
+  .stage-enabled .brand-pill{display:none}
+  .stage-enabled #stage-dock .view-options button{padding:6px 3px}
+  .stage-enabled #dance-console .transport-row button,.stage-enabled #stage-speed{padding:5px 3px}
+  .stage-enabled #dance-console .transport-row{gap:1px}
+}
+@media(max-height:500px) and (max-width:519px){
+  .stage-enabled .chat-suggestions{display:none}
+  .stage-enabled .companion-chat{padding:7px 11px}
+}
+body.stage-focus .companion-chat{display:none}
+body.stage-focus #gl-canvas{height:100%;width:100%}
+body.stage-focus .top-bar{right:13px}
+body.stage-focus #dance-console{left:50%;bottom:9px;width:min(456px,95vw)}
+body.stage-focus .interact-badge{left:50%;bottom:18px}
+body.stage-focus.performing .interact-badge{bottom:115px}
+body.stage-focus.parameters-open .right-panel{right:18px}
+

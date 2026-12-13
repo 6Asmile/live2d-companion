@@ -8,15 +8,44 @@ import urllib.request
 import webbrowser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import companion_api
+from studio_voice import handle_studio_voice
 from companion_api import CompanionAPI, load_config, public_config
 
 ROOT = Path(__file__).resolve().parents[1]
+VERSION = '0.6.0'
+
+
+class PreviewServer(ThreadingHTTPServer):
+    # On Windows SO_REUSEADDR can put two viewers on the same address.
+    # Let the existing health check handle a second launch instead.
+    allow_reuse_address = sys.platform != 'win32'
+    # A new stage can request dozens of atlas regions in a short burst.
+    request_queue_size = 64
 
 
 class Handler(CompanionAPI, SimpleHTTPRequestHandler):
+    # Reuse a small pool of sockets for the many PNG layers. POSTs never
+    # keep a connection alive after an early return or rejected body.
+    protocol_version = 'HTTP/1.1'
+    timeout = 16
+    disable_nagle_algorithm = True
+
+    # Do not inherit text/plain for ES modules from the Windows registry.
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map,
+                      '.mjs': 'text/javascript', '.js': 'text/javascript'}
+
     def end_headers(self):
-        self.send_header('Cache-Control', 'no-store')
+        if self.command == 'POST':
+            self.send_header('Connection', 'close')
+            self.close_connection = True
+        self.send_header('Cache-Control', 'no-cache' if self.path.startswith('/assets/') else 'no-store')
         super().end_headers()
+
+    def do_POST(self):
+        if self.path.startswith('/api/studio/'):
+            return handle_studio_voice(self)
+        return super().do_POST()
 
     def do_GET(self):
         if self.path == '/api/config':
@@ -26,7 +55,7 @@ class Handler(CompanionAPI, SimpleHTTPRequestHandler):
             self.api_json(public_config(load_config()))
             return
         if self.path == '/health.json':
-            body = json.dumps({'application': 'asuna-dongpen-preview', 'version': '0.2.0', 'conversation': True}).encode()
+            body = json.dumps({'application': 'asuna-dongpen-preview', 'version': VERSION, 'daily': True, 'conversation': True, 'fullBody': True}).encode()
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
             self.send_header('Content-Length', str(len(body)))
@@ -38,26 +67,32 @@ class Handler(CompanionAPI, SimpleHTTPRequestHandler):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--port', type=int, default=8935)
+    parser.add_argument('--port', type=int, default=8937)
+    parser.add_argument('--link-companion', action='store_true',
+                        help='Read the sibling full-body viewer OpenAI profile without copying its key')
     parser.add_argument('--no-open', action='store_true')
     args = parser.parse_args()
+    if args.link_companion:
+        companion_api.LINKED_PROFILE = ROOT.parent / 'live2d-companion' / '.local' / 'config.json'
     url = f'http://127.0.0.1:{args.port}/'
     try:
-        server = ThreadingHTTPServer(('127.0.0.1', args.port), functools.partial(Handler, directory=str(ROOT/'viewer')))
+        server = PreviewServer(('127.0.0.1', args.port), functools.partial(Handler, directory=str(ROOT/'viewer')))
     except OSError as error:
         try:
             with urllib.request.urlopen(url+'health.json', timeout=2) as response:
                 existing = json.load(response)
-            if existing.get('application') != 'asuna-dongpen-preview' or not existing.get('conversation'):
-                raise RuntimeError('端口上的服务不是本项目')
+            if (existing.get('application') != 'asuna-dongpen-preview'
+                    or existing.get('version') != VERSION
+                    or not existing.get('conversation') or not existing.get('daily')):
+                raise RuntimeError('端口上的服务未加载日常版')
         except Exception:
-            print(f'端口 {args.port} 已被其他服务占用。可使用 --port 8936 启动。\n{error}', file=sys.stderr)
+            print(f'端口 {args.port} 有其他服务或旧版本。可使用 --port 8938 启动。\n{error}', file=sys.stderr)
             return 1
         print(f'已运行：{url}')
         if not args.no_open:
             webbrowser.open(url)
         return 0
-    print(f'亚丝娜预览：{url}\n保持此窗口打开；按 Ctrl+C 停止。', flush=True)
+    print(f'Live2D 日常版 {VERSION}  {url}\n保持窗口打开。按 Ctrl+C 停止。', flush=True)
     if not args.no_open:
         webbrowser.open(url)
     try:

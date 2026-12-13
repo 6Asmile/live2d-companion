@@ -1,0 +1,155 @@
+const $=id=>document.getElementById(id);
+const official='https://api.openai.com/v1';
+
+export function mountSettings(request,onChange){
+  const dialog=$('settings-dialog'),form=$('model-settings');
+  const provider=$('model-provider'),base=$('model-base'),name=$('model-name');
+  const key=$('model-key'),clear=$('clear-key'),voice=$('voice-id'),source=$('speech-provider');
+  const check=$('check-model'),test=$('test-model'),suggest=$('suggest-model');
+  const result=$('check-result'),error=$('settings-error');
+  let saved, pending=null, status='saved', checked='', suggestion='';
+  const current=()=>({provider:provider.value,baseUrl:base.value.trim().replace(/\/+$/,''),model:name.value.trim(),
+    apiKey:key.value,clearKey:clear.checked,speechProvider:source.value,voiceId:voice.value,
+    allowPaidSpeech:$('paid-speech').checked});
+  const sameService=()=>saved.provider===provider.value && saved.baseUrl===base.value.trim().replace(/\/+$/,'');
+  const sameModel=()=>sameService()&&name.value.trim()===saved.model&&!clear.checked&&!key.value;
+  const tip=()=>{const same=sameService()&&saved.hasKey;
+    key.placeholder=same?'已保存，留空保留':'填写 API Key';
+    if(!same)clear.checked=false;
+    clear.parentElement.hidden=!same;
+    const note=$('key-note');
+    if(note)note.textContent=saved.linkedKey?'解除对原版密钥的关联':'删除已保存的密钥';
+    key.disabled=clear.checked;
+    if(clear.checked)key.value='';
+  };
+  function cancel(){
+    pending?.abort();pending=null;check.disabled=test.disabled=false;
+    result.textContent=error.textContent='';suggest.hidden=true;suggestion='';checked='';
+  }
+  const listen=$('listen-local');
+  let audition=null;
+  function endAudition(){
+    if(!audition)return;
+    const {controller,audio,url}=audition;
+    audition=null;controller.abort();audio?.pause();
+    if(url)URL.revokeObjectURL(url);
+    listen.textContent='试听音色';listen.setAttribute('aria-pressed','false');
+  }
+  listen.onclick=async()=>{
+    if(audition){endAudition();return;}
+    if(source.value!=='system'||!saved.systemSpeech)return;
+    if(!$('stop-reply').disabled){
+      error.textContent='请等当前回复结束后再试听。';return;
+    }
+    window.avatar?.performancePlayer?.pause();
+    const ticket=audition={controller:new AbortController()};
+    listen.textContent='取消试听';listen.setAttribute('aria-pressed','true');
+    error.textContent='';
+    try{
+      const r=await request('/api/voice-preview',{voiceId:voice.value},ticket.controller.signal);
+      if(ticket!==audition)return;
+      const bytes=Uint8Array.from(atob(r.audio),x=>x.charCodeAt(0));
+      ticket.url=URL.createObjectURL(new Blob([bytes],{type:r.mime}));
+      const audio=ticket.audio=new Audio(ticket.url);
+      audio.onended=()=>{if(audition===ticket)endAudition();};
+      audio.onerror=()=>{
+        if(audition===ticket){endAudition();error.textContent='当前浏览器无法播放试听音频。';}
+      };
+      await audio.play();
+      if(audition===ticket)listen.textContent='停止试听';
+    }catch(ex){
+      if(audition===ticket){endAudition();error.textContent=ex.message;}
+    }
+  };
+  voice.addEventListener('change',endAudition);
+  function showVoices(select){
+    endAudition();
+    const s=source.value,opts=saved.voices?.[s]||[];
+    listen.hidden=s!=='system'||!saved.systemSpeech;
+    voice.replaceChildren(...opts.map(v=>new Option(v.replace(/^Microsoft /,''),v)));
+    if(opts.includes(select))voice.value=select;
+    $('voice-id-row').hidden=!opts.length;
+    $('paid-row').hidden=s!=='realtime';
+    if($('gpt-test'))$('gpt-test').hidden=s!=='realtime';
+    if(s!=='realtime')$('paid-speech').checked=false;
+    $('voice-hint').textContent=s==='browser'?'使用浏览器的中文合成语音。':s==='realtime'?
+      'GPT 流式配音。每句都将发送到 OpenAI，按 API 用量计费。':
+      saved.systemSpeech?'本机合成语音，按实际声音驱动口型。':'此设备将使用浏览器的合成语音。';
+  }
+  function fields(){
+    const p=provider.value, isOfficial=p==='openai'&&base.value.trim().replace(/\/+$/,'')===official;
+    $('base-row').hidden=['demo','gemini'].includes(p);$('model-row').hidden=p==='demo';
+    $('key-row').hidden=['demo','ollama'].includes(p);$('model-actions').hidden=p==='demo';
+    check.hidden=!isOfficial;
+    $('online-option').disabled=!isOfficial;
+    if(!isOfficial&&source.value==='realtime'){source.value='system';showVoices();}
+    tip();
+  }
+  function label(){
+    const demo=saved.provider==='demo',description={saved:'已保存',visible:'模型可见',answered:'对话正常',failed:'连接异常'};
+    $('model-status').textContent=demo?'本机示例':saved.model+' · '+(saved.linkedKey&&status==='saved'?'已关联原版':description[status]);
+    $('model-status').dataset.mode=demo?'demo':'model';
+    $('mode-note').textContent=demo?'先试试表情与动作。接入模型后，就能聊更多。':'对话会发送到你设置的模型服务。';
+    $('voice-detail').textContent=$('voice-toggle').getAttribute('aria-pressed')==='false'?'静音 · 保留表情与动作':
+      saved.speechProvider==='realtime'?'在线 AI 合成语音':'回复时朗读';
+  }
+  function show(){
+    cancel();provider.value=saved.provider;base.value=saved.baseUrl||'';name.value=saved.model||'';
+    key.value='';clear.checked=false;source.value=saved.speechProvider||'system';
+    $('paid-speech').checked=source.value==='realtime';showVoices(saved.voiceId);fields();dialog.showModal();
+  }
+  async function probe(paid){
+    cancel();
+    if(!name.value.trim()){error.textContent='请填写模型名称。';return;}
+    if(paid&&!window.confirm('向当前模型试发一句中文问候？此操作会使用 API 额度。'))return;
+    pending=new AbortController();
+    const ctrl=pending;
+    check.disabled=test.disabled=true;
+    result.textContent=paid?'等待模型回复…':'正在检查模型名称…';
+    try {
+      const r=await request(paid?'/api/model-test':'/api/model-check',{...current(),confirm:paid},ctrl.signal);
+      if(ctrl!==pending)return;
+      result.textContent=r.detail+(r.preview?' '+r.preview:'');
+      if(['visible','answered'].includes(r.state)){
+        checked=r.state;
+        if(sameModel()){status=status==='answered'?'answered':checked;label();}
+      }else if(r.suggestion){
+        if(sameModel()){status='failed';label();}
+        suggestion=r.suggestion;suggest.hidden=false;suggest.textContent='改用 '+r.suggestion;
+      }
+    } catch(ex){
+      if(ctrl!==pending||ex.name==='AbortError')return;
+      if(sameModel()){status='failed';label();}
+      result.textContent='';error.textContent=ex.message;
+    } finally {
+      if(pending===ctrl){pending=null;check.disabled=test.disabled=false;}
+    }
+  }
+  $('open-settings').onclick=show;
+  $('close-settings').onclick=()=>dialog.close();
+  dialog.addEventListener('close',()=>{endAudition();cancel();key.value='';});
+  for(const field of [provider,name,base,key,clear])field.addEventListener('input',()=>{cancel();fields();});
+  provider.addEventListener('change',()=>{
+    base.value=provider.value==='ollama'?'http://127.0.0.1:11434/v1':provider.value==='gemini'?'https://generativelanguage.googleapis.com/v1beta':official;
+    name.value='';key.value='';clear.checked=false;fields();
+  });
+  source.addEventListener('change',()=>showVoices());
+  check.onclick=()=>probe(false);test.onclick=()=>probe(true);
+  suggest.onclick=()=>{name.value=suggestion;cancel();probe(false);};
+  form.onsubmit=async e=>{
+    e.preventDefault();endAudition();
+    if(source.value==='realtime'&&!$('paid-speech').checked){error.textContent='请确认语音费用或选择本机朗读。';return;}
+    const data=current(),old=sameModel(),review=checked;
+    cancel();
+    const save=$('save-settings');save.disabled=true;
+    try{
+      saved=await request('/api/config',data);
+      status=review||(old?status:'saved');onChange(saved);label();dialog.close();key.value='';
+    }catch(ex){error.textContent=ex.message;}finally{save.disabled=false;}
+  };
+  fetch('/api/config').then(r=>{if(!r.ok)throw Error();return r.json();}).then(data=>{
+    saved=data;onChange(data,true);label();$('open-settings').disabled=false;
+  }).catch(()=>{$('chat-error').textContent='请先启动本地对话服务，再刷新此页面。';$('model-status').textContent='对话服务未启动';});
+  return (value)=>{if(saved&&saved.provider!=='demo'){status=value;label();}};
+}
+

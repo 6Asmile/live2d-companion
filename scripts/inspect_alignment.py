@@ -1,15 +1,10 @@
 #!/usr/bin/env python3
-"""
-Agent Visual QC Tool:
-Generates side-by-side `vs_source.png` (Original | Dressed | Undressed+Blink) and
-300% zoomed `overlay_3x.png` around the face/chin/neck/collar so an AI Agent can
-visually inspect pixel drift, jawline crispness, and collar/hand seams.
-"""
-
+"""Compare the registered neutral and closed-eye poses against the source."""
+import json
 import argparse
 from pathlib import Path
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image
 
 
 def composite_rgba(layers, bg=(24, 18, 34)):
@@ -26,6 +21,29 @@ def load_rgba(path: Path):
     if not path.exists():
         return None
     return np.array(Image.open(path).convert("RGBA"))
+
+
+def compose_registered(folder, blink=False, mouth='closed'):
+    """Reassemble a cropped or full-canvas rig from the recorded mesh bounds."""
+    layout = json.loads((folder/'layout.json').read_text(encoding='utf-8'))
+    size = tuple(layout['canvas'])
+    frame = Image.new('RGBA', size)
+    for layer in layout['layers']:
+        key = layer['id']
+        if key.startswith('eye_') and blink != key.endswith('_closed'):
+            continue
+        if key.startswith('mouth_') and key != 'mouth_'+mouth:
+            continue
+        with Image.open(folder/(key+'.png')) as image:
+            x0, y0, x1, y1 = (round(v*d) for v, d in zip(layer['bbox'], size * 2))
+            if layer['cropped']:
+                offset, expected = (x0, y0), (x1-x0, y1-y0)
+            else:
+                offset, expected = (0, 0), size
+            if image.size != expected:
+                raise ValueError('Texture dimensions differ from registration: ' + key)
+            frame.alpha_composite(image, dest=offset)
+    return frame
 
 
 def main():
@@ -55,8 +73,14 @@ def main():
         "09_eyebrows.png", "11_mouth_open.png", "12a_side_left.png", "12b_side_right.png", "12_front_hair.png",
     ]
 
-    dressed = composite_rgba([x for x in (load_rgba(lay_dir / n) for n in names_dressed) if x is not None])
-    undressed = composite_rgba([x for x in (load_rgba(lay_dir / n) for n in names_undressed) if x is not None])
+    registered = lay_dir/'v2' if (lay_dir/'v2/layout.json').is_file() else lay_dir
+    if (registered/'layout.json').is_file():
+        dressed = composite_rgba([np.asarray(compose_registered(registered))])
+        undressed = composite_rgba([np.asarray(compose_registered(registered, blink=True, mouth='a'))])
+        args.clothed_base = True
+    else:
+        dressed = composite_rgba([x for x in (load_rgba(lay_dir / n) for n in names_dressed) if x is not None])
+        undressed = composite_rgba([x for x in (load_rgba(lay_dir / n) for n in names_undressed) if x is not None])
 
     box = tuple(int(v) for v in args.face_box.split(","))
     cw, ch = box[2] - box[0], box[3] - box[1]

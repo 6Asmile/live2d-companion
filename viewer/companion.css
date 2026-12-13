@@ -48,7 +48,37 @@ dialog p{font-size:12px;color:var(--text-dim);line-height:1.8;margin-bottom:18px
   #gl-canvas{width:100%;height:56%}.top-bar{right:12px;left:12px;top:12px;gap:5px}.brand-group{width:auto}.brand-pill{font-size:11px}.fps-pill{display:none}.toggle-bar{margin-left:auto}.toggle-bar .pill-btn{font-size:10px}
   .companion-chat{top:52%;left:10px;right:10px;bottom:10px;width:auto;border-radius:18px;padding:14px 16px}.chat-header{padding-bottom:9px}.chat-header h1{font-size:15px}.chat-intro{display:none}.chat-suggestions{padding:10px 0 4px;gap:5px}.chat-suggestions button{font-size:10px;padding:5px 8px}.chat-message{margin-top:10px}.chat-form{padding:9px 11px}.chat-form textarea{min-height:34px;height:34px;font-size:12px}.chat-tools{margin-top:6px}.companion-presence{top:47%;bottom:auto;left:20px;font-size:10px}
   body.parameters-open .right-panel{left:10px;right:10px;top:95px;bottom:50%;width:auto}
-  body.studio-open .left-panel{display:grid;top:105px;bottom:auto;right:10px;left:10px;width:auto;grid-template-columns:1fr 1fr;padding:9px;max-height:calc(45vh - 105px);overflow:auto}
-  body.studio-open .char-switcher{width:100%;order:3}.chat-messages{min-height:45px}.chat-error{font-size:11px;max-height:38px}
+  .companion-presence{background:var(--panel-bg);padding:4px 8px;border-radius:8px;color:var(--text-main)}
+  .interact-badge{left:50%;bottom:55%}
+  /* Keep the face visible between the controls and the preset tray. */
+  body.studio-open .brand-group{width:100%;min-width:0}
+  body.studio-open .brand-pill{display:none}
+  body.studio-open .char-switcher{width:100%;gap:3px;padding:0}
+  body.studio-open .char-switcher button{flex:1 0 auto;padding-inline:4px}
+  body.studio-open .toggle-bar{display:grid;width:100%;grid-template-columns:repeat(5,minmax(0,1fr))}
+  body.studio-open .pill-btn{height:30px;padding:0 2px;justify-content:center;align-items:center}
+  body.studio-open .left-panel{
+    display:grid;top:auto;bottom:54%;right:10px;left:10px;width:auto;
+    grid-template-columns:repeat(2,minmax(0,1fr));padding:9px;max-height:calc(46vh - 122px);overflow:auto
+  }
+  body.studio-open.parameters-open .left-panel{display:none}
+  body.studio-open.parameters-open .right-panel{top:122px}
+  .chat-messages{min-height:45px}.chat-error{font-size:11px;max-height:38px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+
+[hidden]{display:none!important}
+.probe-buttons,.voice-prefs{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.probe-buttons{margin-top:13px}
+.voice-prefs{margin-top:14px;border-top:1px solid #ffffff15}
+.voice-prefs label{flex:1;min-width:125px;margin-bottom:8px}
+#check-result,#voice-hint{font-size:12px;color:var(--text-dim);line-height:1.65;overflow-wrap:anywhere}
+#check-result:not(:empty),#suggest-model{margin-top:10px}
+#suggest-model{color:#ffadd2}
+#settings-dialog .pill-btn{font-size:13px;min-height:34px}
+#settings-dialog .settings-error{margin-bottom:0}
+
+.voice-preview{display:flex;align-items:center;gap:10px}
+#listen-local{white-space:nowrap;color:#ffc0d5}
+#listen-local[hidden]{display:none}
+#settings-dialog #listen-local{font-size:12px;padding:5px 10px}

@@ -3,9 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>亚丝娜 · 互动数字人</title>
-  <link rel="stylesheet" href="style.css" />
-  <link rel="stylesheet" href="companion.css?v=1" />
+  <link rel="icon" href="data:," />
+  <title>Live2D Companion · 日常</title>
+  <link rel="stylesheet" href="style.css?v=2" />
+  <link rel="stylesheet" href="companion.css?v=2" />
+  <link rel="stylesheet" href="stage.css?v=1" />
+  <link rel="stylesheet" href="daily/controls.css" />
+  <link rel="stylesheet" href="daily/drawer.css" />
 </head>
 <body>
   <div id="app">
@@ -15,197 +19,336 @@
     <header class="top-bar">
       <div class="brand-group">
         <div class="brand-pill">
-          <span class="brand-dot"></span>
+          <svg class="daily-mark" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 21C11 14 4 15 2 9C1 3 8 1 12 7C16 1 23 3 22 9C20 15 13 14 12 21Z" fill="#f4aeae"/><path d="M12 7C12 13 16 13 17 13C14 14 12 16 12 19C11 15 9 14 6 13C9 13 11 11 12 7Z" fill="#482837"/></svg>
           <span class="brand-title">Live2D Companion</span>
         </div>
         <div class="fps-pill" id="fps-display">-- FPS</div>
-        <div class="char-switcher" id="char-switcher"></div>
-      </div>
-
-      <div class="toggle-bar">
-        <button class="pill-btn active" id="btn-drag-follow" data-toggle="dragFollow">拖拽跟随</button>
-        <button class="pill-btn active" id="btn-auto-blink" data-toggle="autoBlink">自动眨眼</button>
-        <button class="pill-btn active" id="btn-breathing" data-toggle="breathing">呼吸动画</button>
-        <button class="pill-btn active" id="btn-physics" data-toggle="physics">物理模拟</button>
-        <button class="pill-btn" id="btn-mesh" data-toggle="showMesh">显示网格</button>
-        <button class="pill-btn" id="btn-bg">背景：暗色</button>
-        <button class="pill-btn" id="btn-camera-mode">视角：半身</button>
-        <button class="pill-btn" id="btn-reset-view">重置视角</button>
-        <button class="pill-btn compact-controls" id="btn-parameters" aria-expanded="false">参数</button>
-        <button class="pill-btn" id="btn-studio" aria-expanded="false">角色与动作</button>
       </div>
     </header>
 
-    <!-- 左侧：表情与动作面板 -->
-    <aside class="left-panel glass-panel">
-      <section class="panel-section">
-        <h3 class="section-title">表情预设</h3>
-        <div class="preset-list" id="expression-list">
-          <button class="preset-btn active" data-expr="normal">通常</button>
-          <button class="preset-btn" data-expr="tsun">傲娇</button>
-          <button class="preset-btn" data-expr="shy">害羞</button>
-          <button class="preset-btn" data-expr="wink">眨眼</button>
-          <button class="preset-btn" data-expr="surprised">惊讶</button>
-          <button class="preset-btn" data-expr="sleepy">晚安</button>
+    <nav id="stage-dock" aria-label="日常互动">
+      <div class="view-options" aria-label="视角">
+        <button type="button" data-view="full">全身</button>
+        <button type="button" data-view="bust">半身</button>
+        <button type="button" data-view="fabric" title="查看领口、腰线和下摆">衣装</button>
+        <button type="button" data-view="hands">手部</button>
+        <button type="button" data-view="feet">脚步</button>
+        <button type="button" id="daily-reset" title="恢复站姿和视角" aria-label="恢复站姿和视角">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-6v6h6"/></svg>
+        </button>
+      </div>
+      <button type="button" id="stage-focus" aria-pressed="false" aria-controls="companion-chat">收起对话</button>
+      <button id="open-acts" class="stage-pop" type="button" aria-expanded="false" aria-controls="stage-actions">角色工具</button>
+      <div id="stage-actions">
+        <div class="daily-nav" role="group" aria-label="角色工具">
+          <button data-page="actions" aria-pressed="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="4" r="2.4"/><path d="m3 6 9 5 9-5M12 11v4m-6 7 6-7 6 7"/></svg>动作</button>
+          <button data-page="clothes" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="m8 3-6 4 3 5 2-1v10h10V11l2 1 3-5-6-4a4 4 0 0 1-8 0Z"/></svg>衣橱</button>
+          <button id="btn-studio" data-page="faces" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 10h.1m5.9 0h.1M8.5 14c2 3.7 5 3.7 7 0"/></svg>表情</button>
+          <button data-page="feel" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="8" cy="7" r="3"/><path d="M2 7h3m6 0h11m-20 10h11m6 0h3"/><circle cx="16" cy="17" r="3"/></svg>手感</button>
+          <button id="btn-parameters" data-page="parameters" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg>参数</button>
         </div>
-      </section>
-
-      <section class="panel-section">
-        <h3 class="section-title">动作预设</h3>
-        <div class="preset-list" id="motion-list">
-          <button class="preset-btn" data-motion="nod">点头</button>
-          <button class="preset-btn" data-motion="tilt">歪头</button>
-          <button class="preset-btn" data-motion="talk">语音示范</button>
-          <button class="preset-btn" data-motion="breeze">微风</button>
-          <button class="preset-btn" data-motion="bounce">弹跳</button>
-          <button class="preset-btn" data-motion="stop">停止 / 回正</button>
-        </div>
-      </section>
-
-      <div class="hint-box">
-        左键拖空白处：移动整个人物<br />
-        左键拖衣服：轻拉回弹 / 大力拉可脱离，拖回身体恢复<br />
-        左键拖胸口/头/头发：局部弹性互动<br />
-        右键拖拽：平移视角 / 滚轮：缩放
+        <aside id="daily-drawer" aria-labelledby="drawer-title">
+          <header class="drawer-heading">
+            <button id="drawer-back" type="button" aria-label="返回上一级" hidden><svg viewBox="0 0 24 24"><path d="m14 5-7 7 7 7"/></svg></button>
+            <h2 id="drawer-title" tabindex="-1">动作</h2>
+            <button id="drawer-close" type="button" title="收起面板 (Esc)" aria-label="收起面板"><svg viewBox="0 0 24 24"><path d="m6 6 12 12m0-12L6 18"/></svg></button>
+          </header>
+          <div id="drawer-scroll">
+            <section id="daily-actions" class="daily-panel">
+              <div class="daily-groups" aria-label="动作分类">
+                <button data-group="hand" aria-pressed="true">手势</button>
+                <button data-group="body" aria-pressed="false">日常</button>
+                <button data-group="feet" aria-pressed="false">脚步</button>
+              </div>
+              <div class="daily-list" id="daily-list"></div>
+              <div class="daily-row side-control"><span>角色侧别</span><div class="daily-switch">
+                <button data-side="L" title="角色右侧，在画面左边" aria-pressed="true">右侧</button>
+                <button data-side="R" title="角色左侧，在画面右边" aria-pressed="false">左侧</button>
+              </div></div>
+              <label class="daily-range">速度<input type="range" id="daily-tempo" min="50" max="145" value="100" step="5"><output>1.0×</output></label>
+              <div class="daily-row"><label class="daily-check"><input type="checkbox" id="daily-hold">保持姿势</label>
+              <button class="daily-text" id="stop-gesture" type="button">收回动作</button></div>
+              <button type="button" class="drawer-link" data-detail="basics" aria-controls="detail-basics" aria-expanded="false">基础动作<span>点头、歪头、微风…</span></button>
+              <div class="daily-guidance" id="daily-guidance">轻点手掌挥手，长按松手拉钩</div>
+            </section>
+            <section id="daily-clothes" class="daily-panel" hidden>
+              <div class="daily-outfits" id="daily-outfits" aria-label="整套换装">
+                <button id="pieces-demo" type="button" aria-pressed="false" title="试穿可编辑的松石格纹衣片">
+                  <img alt="" src="assets/asuna/daily/previews/tartan.png"><span>松石格纹</span>
+                </button>
+              </div>
+              <div class="wardrobe-tools">
+              <button type="button" class="drawer-link" data-detail="separates" aria-controls="detail-separates" aria-expanded="false">分件搭配<span>上衣、腿装、鞋袜</span></button>
+              <button type="button" class="drawer-link" data-detail="files" aria-controls="detail-files" aria-expanded="false">衣片与文件<span>导入、导出</span></button>
+              </div>
+              <h3>蕾丝内搭</h3>
+              <div class="daily-outfits" id="daily-linings" aria-label="蕾丝内搭"></div>
+              <h3>版型检查</h3>
+              <div class="inspection">
+                <label><input id="base-only" type="checkbox"><span>训练服</span></label>
+                <label><input id="fit-check" type="checkbox"><span>校准服</span></label>
+              </div>
+              <label class="daily-check"><input id="daily-joints" type="checkbox">关节引导</label>
+            </section>
+            <section id="daily-faces" class="daily-panel" hidden>
+              <div class="preset-list" id="expression-list">
+                <button class="preset-btn active" data-expr="normal">通常</button>
+                <button class="preset-btn" data-expr="tsun">傲娇</button>
+                <button class="preset-btn" data-expr="shy">害羞</button>
+                <button class="preset-btn" data-expr="wink">眨眼</button>
+                <button class="preset-btn" data-expr="surprised">惊讶</button>
+                <button class="preset-btn" data-expr="sleepy">晚安</button>
+              </div>
+              <button type="button" class="drawer-link" data-detail="characters" aria-controls="detail-characters" aria-expanded="false">切换角色<span></span></button>
+              <div class="hint-box">
+                拨动头发，松手回弹<br />
+                拖空白处移动人物<br />
+                右键平移 · 滚轮缩放
+              </div>
+            </section>
+            <section id="daily-feel" class="daily-panel" hidden>
+              <div class="rig-options">
+                <label class="daily-range">拖动幅度<input type="range" id="daily-drag" min="65" max="145" step="5" value="100"><output>100%</output></label>
+                <label class="daily-range">柔软度<input type="range" id="daily-softness" min="60" max="150" step="5" value="100"><output>100%</output></label>
+                <label class="daily-range">按压回弹<input type="range" id="daily-pressure" min="0" max="135" step="5" value="100"><output>100%</output></label>
+                <div class="hair-choice"><label for="daily-palm">垂手</label>
+                  <select id="daily-palm"><option value="hang">自然侧垂</option><option value="drape">手背向前</option><option value="easy">掌心向前</option></select>
+                </div>
+                <div class="hair-choice"><label for="hair-feel">发丝</label>
+                  <select id="hair-feel"><option value="soft">柔软</option><option value="classic">原版</option></select>
+                </div>
+                <label class="daily-check"><input id="stage-reduced" type="checkbox">减弱待机动作</label>
+                <div class="daily-row"><label class="daily-check"><input id="daily-idle" type="checkbox" checked>自然小动作</label>
+                <button id="daily-defaults" type="button" class="daily-text">恢复默认</button></div>
+              </div>
+              <div class="switch-grid">
+                <button class="pill-btn active" id="btn-drag-follow" data-toggle="dragFollow">拖拽跟随</button>
+                <button class="pill-btn active" id="btn-auto-blink" data-toggle="autoBlink">自动眨眼</button>
+                <button class="pill-btn active" id="btn-breathing" data-toggle="breathing">呼吸动画</button>
+                <button class="pill-btn active" id="btn-physics" data-toggle="physics">物理模拟</button>
+              </div>
+              <div class="rig-options">
+                <h2>拖动提示</h2>
+                <dl class="daily-hints">
+                  <dt>脸颊</dt><dd>拖动转头，轻点回应</dd>
+                  <dt>侧发</dt><dd>按住发梢，松开回弹</dd>
+                  <dt>手脚</dt><dd>拉动关节，轻点做动作</dd>
+                  <dt>裤脚</dt><dd>向上轻拉一侧，松开复位</dd>
+                  <dt>腰带</dt><dd>先转身，再迈步跟随</dd>
+                  <dt>空白处</dt><dd>平移角色，滚轮缩放</dd>
+                </dl>
+              </div>
+            </section>
+            <section id="daily-parameters" class="daily-panel" hidden>
+              <button type="button" class="drawer-link" data-detail="angle" aria-controls="detail-angle" aria-expanded="false">头部角度<span>左右、俯仰、倾斜</span></button>
+              <button type="button" class="drawer-link" data-detail="mimic" aria-controls="detail-mimic" aria-expanded="false">五官与口型<span>视线、眉毛、嘴形</span></button>
+              <button type="button" class="drawer-link" data-detail="physics" aria-controls="detail-physics" aria-expanded="false">姿态与物理<span>重心、发丝、风力</span></button>
+              <button type="button" class="drawer-link" data-detail="layers" aria-controls="detail-layers" aria-expanded="false">部件图层<span>显示、隐藏</span></button>
+              <div class="switch-grid">
+                <button class="pill-btn" id="btn-mesh" data-toggle="showMesh">显示网格</button>
+                <button class="pill-btn" id="btn-bg">背景：暗色</button>
+                <button class="pill-btn" id="btn-camera-mode">视角：半身</button>
+                <button class="pill-btn" id="btn-reset-view">重置视角</button>
+              </div>
+              <button class="daily-text" id="btn-reset-params">重置参数</button>
+            </section>
+            <section id="detail-basics" class="drawer-leaf" hidden>
+              <div class="preset-list" id="motion-list">
+                <button class="preset-btn" data-motion="nod">点头</button>
+                <button class="preset-btn" data-motion="tilt">歪头</button>
+                <button class="preset-btn" data-motion="talk">语音示范</button>
+                <button class="preset-btn" data-motion="breeze">微风</button>
+                <button class="preset-btn" data-motion="bounce">弹跳</button>
+                <button class="preset-btn" data-motion="stop">停止 / 回正</button>
+              </div>
+            </section>
+            <section id="detail-separates" class="drawer-leaf" hidden>
+              <div id="daily-slots"></div>
+              <div class="daily-row"><label class="daily-check"><input type="checkbox" id="daily-plates">肩饰</label><label class="daily-check"><input type="checkbox" id="daily-cape">后摆</label></div>
+            </section>
+            <section id="detail-files" class="drawer-leaf" hidden>
+              <div class="daily-row wardrobe-files"><button type="button" id="outfit-save">导出搭配</button><button type="button" id="outfit-load">导入搭配</button><input hidden type="file" id="daily-import" accept="application/json,.json"></div>
+              <div class="daily-row pattern-row">
+                <button type="button" id="pieces-add">载入衣片</button>
+                <a id="pieces-patterns" download="Live2D-Patterns.zip" href="assets/asuna/daily/patterns.zip">下载 PNG 模板</a>
+                <input hidden type="file" id="pieces-files" multiple accept="image/png,.png">
+              </div>
+              <div id="pieces-library" hidden>
+                <label class="daily-slot">衣片库<select id="pieces-select" aria-label="我的衣片"></select></label>
+                <div class="daily-row" id="pieces-editor">
+                  <input type="text" id="pieces-name" maxlength="18" aria-label="衣片名称" placeholder="衣片名称">
+                  <button type="button" class="daily-text" id="pieces-name-save">改名</button>
+                  <button type="button" class="daily-text" id="pieces-remove">移除</button>
+                </div>
+              </div>
+            </section>
+            <section id="detail-characters" class="drawer-leaf" hidden>
+              <div class="char-switcher" id="char-switcher"></div>
+            </section>
+            <section id="detail-angle" class="control-group drawer-leaf" hidden>
+              <div class="slider-row">
+                <label>脸部 X (左右)</label>
+                <input type="range" id="param-faceX" min="-30" max="30" step="0.1" value="0" />
+                <span class="val" id="val-faceX">0.0</span>
+              </div>
+              <div class="slider-row">
+                <label>脸部 Y (上下)</label>
+                <input type="range" id="param-faceY" min="-30" max="30" step="0.1" value="0" />
+                <span class="val" id="val-faceY">0.0</span>
+              </div>
+              <div class="slider-row">
+                <label>脸部 Z (倾斜)</label>
+                <input type="range" id="param-faceZ" min="-25" max="25" step="0.1" value="0" />
+                <span class="val" id="val-faceZ">0.0</span>
+              </div>
+            </section>
+            <section id="detail-mimic" class="control-group drawer-leaf" hidden>
+              <div class="slider-row">
+                <label>左眼开合</label>
+                <input type="range" id="param-eyeL" min="0" max="1" step="0.01" value="1" />
+                <span class="val" id="val-eyeL">1.00</span>
+              </div>
+              <div class="slider-row">
+                <label>右眼开合</label>
+                <input type="range" id="param-eyeR" min="0" max="1" step="0.01" value="1" />
+                <span class="val" id="val-eyeR">1.00</span>
+              </div>
+              <div class="slider-row">
+                <label>视线 X</label>
+                <input type="range" id="param-gazeX" min="-1" max="1" step="0.01" value="0" />
+                <span class="val" id="val-gazeX">0.00</span>
+              </div>
+              <div class="slider-row">
+                <label>视线 Y</label>
+                <input type="range" id="param-gazeY" min="-1" max="1" step="0.01" value="0" />
+                <span class="val" id="val-gazeY">0.00</span>
+              </div>
+              <div class="slider-row">
+                <label>眉毛表情</label>
+                <input type="range" id="param-brow" min="-1" max="1" step="0.01" value="0" />
+                <span class="val" id="val-brow">0.00</span>
+              </div>
+              <div class="slider-row">
+                <label>嘴巴开合</label>
+                <input type="range" id="param-mouth" min="0" max="1" step="0.01" value="0" />
+                <span class="val" id="val-mouth">0.00</span>
+              </div>
+              <div class="slider-row" id="vowel-row" hidden>
+                <label for="vowel">张嘴口型</label>
+                <select id="vowel"><option value="a">A · 张开</option><option value="o">O · 圆口</option><option value="e">E · 横向</option></select>
+              </div>
+              <div class="slider-row">
+                <label>害羞红晕</label>
+                <input type="range" id="param-blush" min="0" max="1" step="0.01" value="0.15" />
+                <span class="val" id="val-blush">0.15</span>
+              </div>
+            </section>
+            <section id="detail-physics" class="control-group drawer-leaf" hidden>
+              <div class="slider-row">
+                <label>身体 X (重心)</label>
+                <input type="range" id="param-bodyX" min="-15" max="15" step="0.1" value="0" />
+                <span class="val" id="val-bodyX">0.0</span>
+              </div>
+              <div class="slider-row">
+                <label>身体 Z (扭转)</label>
+                <input type="range" id="param-bodyZ" min="-15" max="15" step="0.1" value="0" />
+                <span class="val" id="val-bodyZ">0.0</span>
+              </div>
+              <div class="slider-row">
+                <label>呼吸幅度</label>
+                <input type="range" id="param-breath" min="0" max="1" step="0.01" value="0.45" />
+                <span class="val" id="val-breath">0.45</span>
+              </div>
+              <div class="slider-row">
+                <label>总物理强度</label>
+                <input type="range" id="param-physMaster" min="0" max="2" step="0.02" value="1.00" />
+                <span class="val" id="val-physMaster">1.00</span>
+              </div>
+              <div class="slider-row">
+                <label>发丝幅度</label>
+                <input type="range" id="param-physHair" min="0" max="2" step="0.02" value="1.00" />
+                <span class="val" id="val-physHair">1.00</span>
+              </div>
+              <div class="slider-row hair-dynamics">
+                <label for="hair-follow">跟随速度</label>
+                <input type="range" id="hair-follow" min="0.65" max="1.45" step="0.01" value="1">
+                <span class="val">1.00</span>
+              </div>
+              <div class="slider-row hair-dynamics">
+                <label for="hair-rebound">发丝回弹</label>
+                <input type="range" id="hair-rebound" min="0.7" max="1.4" step="0.01" value="1">
+                <span class="val">1.00</span>
+              </div>
+              <div class="slider-row">
+                <label>衣服物理</label>
+                <input type="range" id="param-physCloth" min="0" max="2" step="0.02" value="1.00" />
+                <span class="val" id="val-physCloth">1.00</span>
+              </div>
+              <div class="slider-row">
+                <label>胸口物理</label>
+                <input type="range" id="param-physChest" min="0" max="2" step="0.02" value="1.00" />
+                <span class="val" id="val-physChest">1.00</span>
+              </div>
+              <div class="slider-row">
+                <label>风力</label>
+                <input type="range" id="param-wind" min="0" max="1.5" step="0.02" value="0.22" />
+                <span class="val" id="val-wind">0.22</span>
+              </div>
+            </section>
+            <section id="detail-layers" class="drawer-leaf" hidden>
+              <div class="layer-list" id="layer-list"></div>
+            </section>
+            <output id="dress-msg" role="status"></output>
+          </div>
+        </aside>
       </div>
-    </aside>
-
-    <!-- 右侧：参数控制与图层面板 -->
-    <aside class="right-panel glass-panel">
-      <div class="panel-header">
-        <span class="panel-title">参数控制</span>
-        <button class="mini-btn" id="btn-reset-params">重置</button>
-      </div>
-
-      <div class="panel-scroll">
-        <!-- 头・脸角度 -->
-        <section class="control-group">
-          <h4 class="group-title">头・脸角度 (ANGLE)</h4>
-          <div class="slider-row">
-            <label>脸部 X (左右)</label>
-            <input type="range" id="param-faceX" min="-30" max="30" step="0.1" value="0" />
-            <span class="val" id="val-faceX">0.0</span>
-          </div>
-          <div class="slider-row">
-            <label>脸部 Y (上下)</label>
-            <input type="range" id="param-faceY" min="-30" max="30" step="0.1" value="0" />
-            <span class="val" id="val-faceY">0.0</span>
-          </div>
-          <div class="slider-row">
-            <label>脸部 Z (倾斜)</label>
-            <input type="range" id="param-faceZ" min="-25" max="25" step="0.1" value="0" />
-            <span class="val" id="val-faceZ">0.0</span>
-          </div>
-        </section>
-
-        <!-- 眼・表情 -->
-        <section class="control-group">
-          <h4 class="group-title">眼・表情 (EYES &amp; FACE)</h4>
-          <div class="slider-row">
-            <label>左眼开合</label>
-            <input type="range" id="param-eyeL" min="0" max="1" step="0.01" value="1" />
-            <span class="val" id="val-eyeL">1.00</span>
-          </div>
-          <div class="slider-row">
-            <label>右眼开合</label>
-            <input type="range" id="param-eyeR" min="0" max="1" step="0.01" value="1" />
-            <span class="val" id="val-eyeR">1.00</span>
-          </div>
-          <div class="slider-row">
-            <label>视线 X</label>
-            <input type="range" id="param-gazeX" min="-1" max="1" step="0.01" value="0" />
-            <span class="val" id="val-gazeX">0.00</span>
-          </div>
-          <div class="slider-row">
-            <label>视线 Y</label>
-            <input type="range" id="param-gazeY" min="-1" max="1" step="0.01" value="0" />
-            <span class="val" id="val-gazeY">0.00</span>
-          </div>
-          <div class="slider-row">
-            <label>眉毛表情</label>
-            <input type="range" id="param-brow" min="-1" max="1" step="0.01" value="0" />
-            <span class="val" id="val-brow">0.00</span>
-          </div>
-          <div class="slider-row">
-            <label>嘴巴开合</label>
-            <input type="range" id="param-mouth" min="0" max="1" step="0.01" value="0" />
-            <span class="val" id="val-mouth">0.00</span>
-          </div>
-          <div class="slider-row">
-            <label>害羞红晕</label>
-            <input type="range" id="param-blush" min="0" max="1" step="0.01" value="0.15" />
-            <span class="val" id="val-blush">0.15</span>
-          </div>
-        </section>
-
-        <!-- 身体・物理 -->
-        <section class="control-group">
-          <h4 class="group-title">身体・物理 (BODY &amp; PHYSICS)</h4>
-          <div class="slider-row">
-            <label>身体 X (重心)</label>
-            <input type="range" id="param-bodyX" min="-15" max="15" step="0.1" value="0" />
-            <span class="val" id="val-bodyX">0.0</span>
-          </div>
-          <div class="slider-row">
-            <label>身体 Z (扭转)</label>
-            <input type="range" id="param-bodyZ" min="-15" max="15" step="0.1" value="0" />
-            <span class="val" id="val-bodyZ">0.0</span>
-          </div>
-          <div class="slider-row">
-            <label>呼吸幅度</label>
-            <input type="range" id="param-breath" min="0" max="1" step="0.01" value="0.45" />
-            <span class="val" id="val-breath">0.45</span>
-          </div>
-          <div class="slider-row">
-            <label>总物理强度</label>
-            <input type="range" id="param-physMaster" min="0" max="2" step="0.02" value="1.00" />
-            <span class="val" id="val-physMaster">1.00</span>
-          </div>
-          <div class="slider-row">
-            <label>头发物理</label>
-            <input type="range" id="param-physHair" min="0" max="2" step="0.02" value="1.00" />
-            <span class="val" id="val-physHair">1.00</span>
-          </div>
-          <div class="slider-row">
-            <label>衣服物理</label>
-            <input type="range" id="param-physCloth" min="0" max="2" step="0.02" value="1.00" />
-            <span class="val" id="val-physCloth">1.00</span>
-          </div>
-          <div class="slider-row">
-            <label>胸口物理</label>
-            <input type="range" id="param-physChest" min="0" max="2" step="0.02" value="1.00" />
-            <span class="val" id="val-physChest">1.00</span>
-          </div>
-          <div class="slider-row">
-            <label>风力</label>
-            <input type="range" id="param-wind" min="0" max="1.5" step="0.02" value="0.22" />
-            <span class="val" id="val-wind">0.22</span>
-          </div>
-        </section>
-
-        <!-- 部件图层 -->
-        <section class="control-group">
-          <h4 class="group-title">部件图层 (LAYERS)</h4>
-          <div class="layer-list" id="layer-list"></div>
-        </section>
-      </div>
-    </aside>
+    </nav>
 
     <div class="companion-presence"><span class="presence-light"></span><span id="conversation-status">在这里陪你</span><span id="emotion-label">平静</span></div>
     <section class="companion-chat" id="companion-chat" aria-label="伙伴对话" data-state="idle">
-      <header class="chat-header"><div><h1>今天，想聊些什么？</h1><span id="model-status">正在准备</span></div><button id="open-settings" disabled>连接模型</button></header>
-      <div class="chat-intro"><h2>慢慢说，<br />我在这里。</h2><p id="mode-note">文字、声音，也有回应你的表情。</p></div>
+      <header class="chat-header"><div><h1>和我聊聊</h1><span id="model-status">正在准备</span></div><button id="open-settings" disabled>连接模型</button></header>
+      <div class="chat-intro"><h2>今天过得怎么样？</h2><p id="mode-note">文字、声音，也有回应你的表情。</p></div>
       <div class="chat-suggestions" aria-label="开始聊天"><button data-prompt="今天的任务终于完成了！">分享一件开心的事</button><button data-prompt="今天有点累，想歇一会儿。">今天有点累</button><button data-prompt="你今天真可爱。">夸夸你</button></div>
       <div id="chat-messages" class="chat-messages" role="log" aria-label="聊天记录" aria-live="polite" aria-relevant="additions text"></div>
       <p id="chat-error" class="chat-error" role="alert"></p>
+      <div id="chat-recover" hidden><button type="button" id="chat-retry">重新发送</button><button type="button" id="chat-diagnose">检查连接</button></div>
+      <div class="daily-voice" aria-label="语音互动">
+        <button type="button" id="ptt" aria-pressed="false" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3"/></svg><span>按住说话</span>
+        </button>
+        <button type="button" id="call" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4-8v12M12 2v20M17 6v12m4-8v4"/></svg><span>实时通话</span>
+        </button>
+      </div>
+      <output id="daily-voice-note" role="status"></output>
       <form id="chat-form" class="chat-form"><textarea id="chat-input" aria-label="输入消息" maxlength="2000" placeholder="说说你的想法…" rows="2"></textarea><div class="chat-toolbar"><button type="button" id="voice-toggle" aria-pressed="true">声音：开</button><div><button type="button" id="stop-reply" disabled>停止</button><button class="chat-submit" type="submit">发送</button></div></div></form>
-      <div class="chat-tools"><span id="voice-detail">回复时朗读</span><button id="clear-chat">清空对话</button></div>
+      <div class="chat-tools"><span id="voice-detail">回复时朗读</span><button id="read-now" hidden>立即朗读</button><button id="clear-chat">清空对话</button></div>
     </section>
-    <dialog id="settings-dialog" aria-labelledby="settings-title"><div class="dialog-heading"><h2 id="settings-title">连接你的模型</h2><button id="close-settings" aria-label="关闭设置">×</button></div><p>设置保存在本机。留空密钥可保留原值，切换接口地址时需要重新填写。</p><form id="model-settings">
+    <dialog id="consent" aria-labelledby="consent-title" aria-describedby="consent-text">
+      <h2 id="consent-title"></h2><p id="consent-text"></p>
+      <div class="consent-actions"><button type="button" id="decline">取消</button><button type="button" id="agree"></button></div>
+    </dialog>
+    <dialog id="settings-dialog" aria-labelledby="settings-title"><div class="dialog-heading"><h2 id="settings-title">模型与语音</h2><button id="close-settings" aria-label="关闭设置">×</button></div><p>设置保存在本机。切换服务地址需要重新填写密钥。</p><form id="model-settings">
       <label class="settings-field">对话来源<select id="model-provider"><option value="demo">示例模式（无需密钥）</option><option value="openai">OpenAI 兼容接口</option><option value="gemini">Google Gemini API</option><option value="ollama">本机 Ollama</option></select></label>
       <label class="settings-field" id="base-row">接口地址<input id="model-base" type="url" placeholder="https://api.example.com/v1" autocomplete="off" /></label>
       <label class="settings-field" id="model-row">模型名称<input id="model-name" placeholder="填写服务提供的模型名称" autocomplete="off" /></label>
-      <div id="key-row"><label class="settings-field">API Key<input id="model-key" type="password" autocomplete="new-password" /></label><label class="key-clear"><input type="checkbox" id="clear-key" />删除已保存的密钥</label></div>
+      <div id="key-row"><label class="settings-field">API Key<input id="model-key" type="password" autocomplete="new-password" /></label><label class="key-clear"><input type="checkbox" id="clear-key" /><span id="key-note">删除已保存的密钥</span></label></div>
+      <div id="model-actions">
+        <div class="probe-buttons">
+          <button class="pill-btn" type="button" id="check-model">核对模型名</button>
+          <button class="pill-btn" type="button" id="test-model">试发一句话</button>
+        </div>
+        <div id="check-result" role="status"></div>
+        <button class="pill-btn" type="button" id="suggest-model" hidden></button>
+      </div>
+      <div class="voice-prefs">
+        <label class="settings-field">回复朗读<select id="speech-provider"><option value="system">本机合成</option><option value="browser">浏览器语音</option><option id="online-option" value="realtime">GPT 自然配音</option></select></label>
+        <label id="voice-id-row" class="settings-field">音色<select id="voice-id"></select></label>
+      </div>
+      <div class="voice-preview"><div id="voice-hint"></div>
+        <button class="pill-btn" type="button" id="gpt-test" hidden>试听 GPT 配音</button>
+        <button class="pill-btn" type="button" id="listen-local" aria-pressed="false" hidden>试听音色</button></div>
+      <label id="paid-row" class="key-clear" hidden><input type="checkbox" id="paid-speech">开启单独计费的在线朗读</label>
       <p id="settings-error" class="settings-error" role="alert"></p><button type="submit" class="chat-submit settings-save" id="save-settings">保存设置</button>
     </form></dialog>
     <!-- 互动反馈提示条 -->
@@ -219,8 +362,36 @@
   </div>
 
   <script src="characters.js?v=8"></script>
-  <script src="asuna.js?v=1"></script>
-  <script src="engine.js?v=companion-1"></script>
-  <script type="module" src="companion.mjs?v=1"></script>
+  <script src="asuna.js?v=4"></script>
+  <script src="head-rig.js?v=5"></script>
+  <script src="behavior.js?v=2"></script>
+  <script src="interaction.js?v=3"></script>
+  <script src="motion.js?v=2"></script>
+  <script src="speech.js?v=1"></script>
+  <script src="hair.js?v=2"></script>
+  <script src="garment.js?v=2"></script>
+  <script src="rig-inspector.js?v=1"></script>
+  <script src="assets/asuna/stage/parts.js"></script>
+  <script src="assets/asuna/daily/bindings.js"></script>
+  <script src="daily/motion.js"></script>
+  <script src="daily/arm-control.js"></script>
+  <script src="daily/digits.js"></script>
+  <script src="daily/locomotion.js"></script>
+  <script src="daily/footwear.js"></script>
+  <script src="daily/forms.js"></script>
+  <script src="daily/wardrobe.js"></script>
+  <script src="daily/tailoring.js"></script>
+  <script src="daily/pressure.js"></script>
+  <script src="arm-rig.js"></script>
+  <script src="leg-rig.js"></script>
+  <script src="stage-rig.js"></script>
+  <script src="daily/layers.js"></script>
+  <script src="daily/drawer.js"></script>
+  <script src="daily/view.js"></script>
+  <script src="assets/asuna/daily/patterns.js"></script>
+  <script src="daily/fitting.js"></script>
+  <script src="daily/controls.js"></script>
+  <script src="engine.js?v=8"></script>
+  <script type="module" src="companion.mjs?v=4"></script>
 </body>
 </html>
