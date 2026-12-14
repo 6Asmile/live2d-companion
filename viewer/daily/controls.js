@@ -121,7 +121,7 @@
       s.idleWait=0;
       // A foot action should always be visible after inspecting the face.
       const lower=group==='feet',mode=s.viewer.cameraMode;
-      if(lower&&['bust','hands','fabric'].includes(mode))s.viewer.applyCameraMode('full');
+      if(lower&&['bust','portrait','hands','fabric'].includes(mode))s.viewer.applyCameraMode('full');
       if(!lower&&mode==='feet')s.viewer.applyCameraMode('full');
     }
   });

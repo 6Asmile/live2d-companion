@@ -80,8 +80,9 @@
       const scale=.58+.42*this.tone;
       if(cue.id==='turn'){
         out.x=26*scale*(impulse(0,.18)-2*impulse(.32,.65)+impulse(.8,1));
-        out.y=5.9*arc;out.z=-out.x*.085;out.bx=out.x*.106;
-        out.gx=out.x/98;
+        out.y=5.9*arc;out.z=-out.x*.085;out.bx=out.x*.194;
+        const lead=impulse(0,.078)-2*impulse(.30,.426)+impulse(.77,.92);
+        out.gx=lead*.49-out.x*.015;
       }else if(cue.id==='posture'){
         out.bz=scale*roll*3.5*fade(arc*3);
         out.bx=-out.bz*.56;out.x=-out.bz*1.83;

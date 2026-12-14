@@ -6,7 +6,8 @@
   const all=q=>[...dock.querySelectorAll(q)];
   const active=()=>root.avatar?.stage?.performance;
   const key='companion.daily.lighting.v1',query=new URLSearchParams(location.search);
-  const defaults={light:'original',profile:'lively',ink:true,jewels:null,wave:1,intensity:1,lux:1};
+  const defaults={light:'original',profile:'lively',ink:true,detail:true,scene:'atelier',autoLight:true,
+    jewels:null,wave:1,intensity:1,lux:1};
   const lamps={original:'原画',dusk:'暮光',candle:'烛火',moon:'月夜提灯'};
   const maps={normal:'法线显示表面朝向。转动手臂可观察袖子的朝向变化。',
     depth:'灰度显示局部起伏，越亮的部分越靠前。',
@@ -25,12 +26,49 @@
     const record=JSON.parse(localStorage.getItem(key)||'{}');
     if(own(lamps,record.light))prefs.light=record.light;
     if(record.profile==='calm')prefs.profile='calm';
-    for(const k of ['ink','jewels'])if(typeof record[k]==='boolean')prefs[k]=record[k];
+    if(DailyScenes.valid(record.scene))prefs.scene=record.scene;
+    if(record.autoLight==null&&prefs.light!=='original')prefs.autoLight=false;
+    for(const k of ['ink','detail','autoLight','jewels'])if(typeof record[k]==='boolean')prefs[k]=record[k];
     for(const i of tunes){
       const k=i.dataset.tune;
       if(Number.isFinite(record[k])&&record[k]>=0&&record[k]<=Number(i.max)/100)prefs[k]=record[k];
     }
   }catch{}
+  const showScene=DailyScenes.mount(selectScene);
+  const backdrop=()=>showScene(active(),root.avatar);
+  function facing(id){
+    const v=root.avatar;
+    if(!v?.stage?.stance?.face(id))return;
+    if(active()?.cue?.id==='turn')stop();
+    for(const k of ['faceX','bodyX','gazeX'])v.manualOverride.delete(k);
+    mark('facing',id);
+  }
+  for(const row of all('.facing-options')){
+    for(const [id,label] of [['left','向左侧身'],['front','正面'],['right','向右侧身']]){
+      const b=document.createElement('button');
+      b.type='button';b.textContent=label;b.dataset.facing=id;
+      b.onclick=()=>facing(id);
+      row.append(b);
+    }
+  }
+  for(const id of ['daily-reset','btn-reset-params'])
+    $(id).addEventListener('click',()=>facing('front'));
+  function selectScene(id){
+    const v=root.avatar,p=active();
+    if(!p||!DailyScenes.valid(id))return;
+    v.bgMode=0;app.classList.remove('bg-light','bg-chroma');
+    prefs.scene=id;prefs.autoLight=p.autoLight;
+    if(!p.autoLight)prefs.light=p.light;
+    Object.assign(p,DailyScenes.resolve(p,id,p.autoLight));
+    sync(true);
+  }
+  $('match-scene').onchange=e=>{
+    const p=active();if(!p)return;
+    prefs.autoLight=e.target.checked;
+    if(!prefs.autoLight)prefs.light=p.light;
+    Object.assign(p,DailyScenes.resolve(p,p.scene,prefs.autoLight));
+    sync(true);
+  };
   let choice='',preview=null,ownsSpeech=null,first=true,next=0,tipTimer=0;
   function mark(group,value){
     for(const b of all('[data-'+group+']'))b.setAttribute('aria-pressed',String(b.dataset[group]===value));
@@ -41,13 +79,15 @@
   }
   function sync(save=false){
     const p=active();
-    if(!p){delete app.dataset.light;return;}
+    if(!p){delete app.dataset.light;backdrop();return;}
     if(save){
       try{localStorage.setItem(key,JSON.stringify(prefs));}catch{}
     }
     mark('style',p.profile);mark('lamp',p.light);
     app.dataset.light=own(lamps,p.light)?p.light:'map';
+    backdrop();
     $('daily-ink').checked=p.ink;
+    $('daily-detail').checked=p.detail;
     $('daily-jewels').checked=!!dressed();
     $('mark-points').textContent=p.labels?'隐藏标注':'显示标注';
     $('mark-points').setAttribute('aria-pressed',String(p.labels));
@@ -91,13 +131,15 @@
   }
   function lamp(id){
     if(!active()||!own(lamps,id))return;
+    active().autoLight=prefs.autoLight=false;
     active().light=prefs.light=id;
     sync(true);
   }
   function endMap(){
     const p=active();
     if(p&&own(maps,p.light)){
-      p.light=prefs.light;
+      p.light=p.beforeMap||prefs.light;
+      p.beforeMap=null;
       $('map-note').textContent='选择一项，在当前角色上检查贴图。';
       sync();
     }
@@ -109,7 +151,7 @@
     if(last===id)return;
     if(id==='light'){
       const modes=Object.keys(lamps);
-      lamp(modes[(modes.indexOf(prefs.light)+1)%modes.length]);
+      lamp(modes[(modes.indexOf(p.light)+1)%modes.length]);
       note('光照已切换到'+lamps[prefs.light]+'，在「光影」中可以调节强度。');
       return;
     }
@@ -142,6 +184,10 @@
     if(!active())return;
     active().ink=prefs.ink=e.target.checked;sync(true);
   };
+  $('daily-detail').onchange=e=>{
+    if(!active())return;
+    active().detail=prefs.detail=e.target.checked;sync(true);
+  };
   $('light-reset').onclick=()=>{
     const p=active();if(!p)return;
     p.lux=prefs.lux=1;p.ink=prefs.ink=true;lamp('original');
@@ -168,11 +214,15 @@
     if(data.lamp){
       if(own(maps,data.lamp)){
         if(p.light===data.lamp)endMap();
-        else {p.light=data.lamp;$('map-note').textContent=maps[p.light];sync();}
+        else {
+          if(own(lamps,p.light))p.beforeMap=p.light;
+          p.light=data.lamp;$('map-note').textContent=maps[p.light];sync();
+        }
       }else lamp(data.lamp);
     }
     if(data.cue)play(data.cue);
     if(data.gesture||data.motion)stop();
+    if(data.motion==='stop')facing('front');
     if(data.group)$('drawer-scroll').scrollTop=0;
   });
   root.addEventListener('daily-dressed',()=>{if(active()){clearCue();sync();}});
@@ -180,16 +230,29 @@
     const old=choice;choice='';preview=ownsSpeech=null;
     if(old)mark('cue','');
     const v=root.avatar,p=active();
-    if(p)Object.assign(p,prefs);
+    if(p){
+      const requested=first&&query.get('scene');
+      const id=DailyScenes.valid(requested)?requested:prefs.scene;
+      const explicit=first&&own(lamps,query.get('light'));
+      Object.assign(p,prefs,DailyScenes.resolve(prefs,id,explicit?false:
+        DailyScenes.valid(requested)?true:prefs.autoLight));
+      if(explicit)p.light=query.get('light');
+    }
     setLabels(false);note('');sync();
     if(first&&p){
       first=false;
+      facing(['left','right'].includes(query.get('facing'))?query.get('facing'):'front');
       // Compatibility for links from the early preview: open only the
       // ordinary daily drawer, with all its input and chat state intact.
-      if(own(lamps,query.get('light'))){p.light=query.get('light');sync();}
       if(query.get('panel')==='lighting'||query.get('studio')==='1')DailyDrawer.select('lighting');
       if(query.get('panel')==='body')$('to-daily-body').click();
-    }
+      // A shared preview can demonstrate a single silent, built-in gesture.
+      // Honour reduced motion and never replace an active conversation.
+      const demo=query.get('gesture');
+      if(own(DailyMotion.catalog,demo)&&!v.stage.quiet&&!v.stage.action&&!v.stage.speaking){
+        v.stage.gesture(demo,v.stage.settings.side,'sample',.48);
+      }
+    }else if(p)facing('front');
   });
   for(const id of ['base-only','fit-check'])$(id).addEventListener('change',()=>sync());
   // Optional in-canvas landmarks. Layout follows the actual canvas rather
@@ -205,12 +268,17 @@
     return {group,line,dot,text,at:new Float32Array(2)};
   });
   function box(){
-    const v=root.avatar;if(!v?.stage?.performance.labels)return;
+    const v=root.avatar;if(!v?.stage?.daily)return;
+    // Keep an occluded wrist from peeking back out above the tool rail.
+    // A short inspector still leaves the space below it available.
+    const edge=dock.getBoundingClientRect();
+    v.canvas.style.setProperty('--tools-end',Math.max(0,edge.bottom-12)+'px');
+    if(!v.stage.performance.labels)return;
     const b=v.canvas.getBoundingClientRect();
     Object.assign(svg.style,{left:b.left+'px',top:b.top+'px',width:b.width+'px',height:b.height+'px'});
     next=0;
   }
-  const observer=new ResizeObserver(box);observer.observe($('gl-canvas'));
+  const observer=new ResizeObserver(box);observer.observe($('gl-canvas'));observer.observe(dock);
   function setLabels(on){
     if(active())active().labels=on;
     svg.classList.toggle('marked',on);box();sync();
@@ -221,6 +289,7 @@
     next=st.time+.029;
     const {canvas,stage:s,cam}=v,q=s.byId;
     const w=canvas.clientWidth,h=canvas.clientHeight,z=cam.zoom*h/1536;
+    const left=v.frameCenter-v.frameWidth/2,right=left+v.frameWidth;
     const ox=w/2+(v.charPos.x+cam.x)*h+(s.shift[0]-512)*z;
     const oy=h/2-(v.charPos.y+cam.y)*h+(s.shift[1]-768)*z;
     const face=v.layers.find(l=>l.id==='head_base');
@@ -236,9 +305,9 @@
       if(!on||!layer){group.style.display='none';continue;}
       DailyPerformance.follow(layer,x,y,at);
       const tx=Math.round(ox+at[0]*z),ty=Math.round(oy+at[1]*z);
-      const end=r?w-13:13,side=r?-1:1;
+      const end=r?right-13:left+13,side=r?-1:1;
       const ey=Math.round(Math.max(74,Math.min(h-89,ty+[ -44,0,68,61,0,-59,41 ][j])));
-      if(!Number.isFinite(tx+ty)||ty<7||ty>=h-6||Math.abs(tx-end)<86||tx<34||tx>w-34){
+      if(!Number.isFinite(tx+ty)||ty<7||ty>=h-6||Math.abs(tx-end)<86||tx<left+34||tx>right-34){
         group.style.display='none';continue;
       }
       group.style.display='';
@@ -249,5 +318,5 @@
     }
   }
   const keys=['hair','posture','volume','turn','speech','jewels','light'];
-  root.DailyPanel={trace,endMap,finished};
+  root.DailyPanel={trace,endMap,finished,backdrop};
 })(globalThis);

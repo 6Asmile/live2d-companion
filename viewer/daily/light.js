@@ -5,7 +5,8 @@
   'use strict';
   const modes=['original','dusk','candle','moon','normal','depth','material','albedo'];
   const tags={face:1,hair:2,skin:3,silk:4,wool:5,gem:6,plate:7,brocade:8,cloth:9};
-  const uniforms=['relief','surfaceRect','material','mode','illumination','ink'];
+  const uniforms=['relief','surfaceRect','material','mode','illumination','ink','feature','eyes','mimic',
+    ...root.DailyShoulder.uniforms];
   const chunk=String.raw`
   uniform sampler2D u_relief;
   uniform vec4 u_surfaceRect;
@@ -13,6 +14,8 @@
   uniform int u_mode;
   uniform vec4 u_illumination; // time, head yaw, pitch, relative key strength
   uniform float u_ink;
+  ${root.DailyPortrait.chunk}
+  ${root.DailyShoulder.chunk}
 
   // Keep the traced lower contour one physical pen width through rotation.
   // Signed vertical distance and the screen gradient also handle foreshortening.
@@ -20,9 +23,12 @@
     if(channel<.01||u_ink<=0.0 || uv.y<.695 || abs(uv.x-.5)>.38)return color;
     float gap=channel*48.0-16.0;
     float px=length(vec2(dFdx(gap),dFdy(gap)));
+    // Convert the measured coverage to screen pixels, including steep
+    // receding jaw angles. The stretched near cheek keeps a finer edge.
     float d=gap/max(.12,px);
     float ramp=smoothstep(.699,.79,uv.y)*(1.0-smoothstep(.297,.381,abs(uv.x-.5)));
-    float line=1.0-smoothstep(u_ink-.55,u_ink+.55,d);
+    float width=u_ink*(1.0-.15*u_illumination.y*(.5-uv.x)*2.);
+    float line=1.0-smoothstep(width-.55,width+.55,d);
     vec2 inner=uv+vec2((.5-uv.x)*.042,-.018);
     vec4 base=textureLod(u_tex,inner,0.);
     vec3 local=textureLod(u_tex,uv,0.).rgb;
@@ -107,12 +113,18 @@
     return mix(albedo,clamp(result,0.,1.),u_illumination.w);
   }
   vec3 finishSurface(vec3 tint,float alpha){
-    if((u_mode==0 && u_material!=1)||u_material<0)return tint;
+    if((u_mode==0 && u_material!=1 && u_feature==0 && u_joinKind==0)||u_material<0)return tint;
     vec2 uv=(v_uv-u_textureRect.xy)/u_textureRect.zw;
     vec4 material=vec4(.5,.5,.66,.73);
-    if(u_material>0)material=textureLod(u_relief,u_surfaceRect.xy+uv*u_surfaceRect.zw,0.);
+    if(u_material>0&&(u_mode>0||u_material==1))material=textureLod(u_relief,u_surfaceRect.xy+uv*u_surfaceRect.zw,0.);
     vec3 paint=tint/max(.0039,alpha);
+    if(u_joinKind!=0)paint=skinJoin(paint,uv,material);
+    // The original face and fringe use antialiased green-key edges.
+    // Neutralise only leftover olive matte, keeping their coverage.
+    if(u_mode<4&&(u_material==1||u_material==2)&&paint.g+.016>=paint.r&&paint.g>paint.b+.027)
+      paint.g=min(paint.g,.56*paint.r+.44*paint.b);
     if(u_material==1&&u_mode!=7)paint=jawInk(paint,uv,material.a);
+    if(u_feature!=0)paint=clamp(portraitPaint(paint,uv,alpha),0.,1.);
     if(u_mode>0)paint=shadeSurface(paint,material,uv);
     return paint*alpha;
   }
@@ -134,7 +146,10 @@
     const gl=viewer.gl,u=viewer.uniforms,p=viewer.stage?.performance;
     const mode=p?Math.max(0,modes.indexOf(p.light)):0;
     gl.uniform1i(u.relief,6);gl.uniform1i(u.mode,mode);
-    gl.uniform4f(u.illumination,st.time||0,st.faceX||0,st.faceY||0,p?.lux??1);
+    gl.uniform1i(u.skinMate,7);
+    const gain=p?.autoLight?root.DailyScenes.options[p.scene].strength:1;
+    gl.uniform4f(u.illumination,st.time||0,st.faceX||0,st.faceY||0,(p?.lux??1)*gain);
+    root.DailyPortrait.frame(viewer,st,mode,(p?.lux??1)*gain);
     gl.uniform1f(u.ink,p&&p.ink!==false?Math.min(2.6,
       (1.03+.58*Math.min(viewer.cam.zoom,1.42))*(viewer.canvas.width/viewer.canvas.clientWidth||1)):0);
     viewer.lightMode=mode;
@@ -145,9 +160,11 @@
     if(viewer.stage?.daily&&!layer.procedural){
       const data=!viewer.fitted?.originals.has(layer)&&root.DailyRelief[layer.src];
       choice=data?tags[data.kind]:0;
-      if(choice>0&&(viewer.lightMode||choice===1))gl.uniform4fv(u.surfaceRect,data.rect);
+      if(choice>0&&(viewer.lightMode||choice===1))gl.uniform4fv(u.surfaceRect,layer.reliefRect||data.rect);
     }
     gl.uniform1i(u.material,choice);
+    gl.uniform1i(u.feature,viewer.usePortrait?root.DailyPortrait.kind(layer):0);
+    root.DailyShoulder.bind(viewer,layer);
   }
   root.DailyLight={chunk,uniforms,upload,frame,surface,modes};
 })(globalThis);

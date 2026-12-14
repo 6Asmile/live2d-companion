@@ -1,0 +1,167 @@
+/* Local materials for the supplied Asuna head. All optical motion samples
+ * the existing registered artwork. Coverage, stencil and hit UVs stay fixed.
+ * The normal/depth/material/albedo inspector always sees the source surface. */
+((root)=>{
+  'use strict';
+  const types={head_base:1,eye_iris:2,eye_sclera:3,front_hair:4,mouth_closed:5,mouth_open:6};
+  function register(layers,source=root.PortraitArt,maps=root.DailyRelief){
+    // The original art occupies the same padded 1024 × 1536 working
+    // frame as import_asuna.py. Keep source resolution and remap the
+    // already-baked normal / jaw-distance atlas into each exact crop.
+    const {canvasW:w,canvasH:h,crops}=source;
+    const height=Math.round(1024*h/w),top=Math.floor((1536-height)/2);
+    const project=y=>(top+y*height/h)/1536;
+    return layers.map(layer=>{
+      const crop=crops[layer.id];
+      if(!crop)return layer;
+      const [file,x,y,r,b]=crop;
+      const bbox=[x/w,project(y),r/w,project(b)];
+      const l={...layer,bbox,pigment:'assets/asuna/daily/portrait/'+file};
+      const rect=maps?.[l.src]?.rect;
+      if(rect){
+        const [x0,y0,x1,y1]=layer.bbox;
+        const sx=rect[2]/(x1-x0),sy=rect[3]/(y1-y0);
+        l.reliefRect=[rect[0]+(bbox[0]-x0)*sx,rect[1]+(bbox[1]-y0)*sy,
+          (bbox[2]-bbox[0])*sx,(bbox[3]-bbox[1])*sy];
+      }
+      return l;
+    });
+  }
+  function kind(l){
+    const t=types[l.deformType]||0;
+    return (t===2||t===3)&&l.side==='L'?-t:t;
+  }
+  // Model the pupil, not the complete eye. Smoothly expand the painted
+  // pupil inside the limbal ring in dim scenes and during a curious look.
+  function pupil(st,mode,exposure,emotion){
+    const dim=mode===2?.106:mode===3?.084:mode===1?-.032:0;
+    const attention=emotion==='curious'?.055:emotion==='surprised'?-.065:0;
+    const pulse=.009*Math.sin((st.time||0)*1.81)+.005*Math.sin((st.time||0)*3.5);
+    return Math.max(.90,Math.min(1.17,1+dim*exposure+attention+pulse+.025*(st.smile||0)));
+  }
+  function lids(st,manual){
+    const smile=Math.max(0,st.smile||0);
+    for(const id of ['eyeL','eyeR']){
+      if(manual.has(id))continue;
+      const far=Math.max(0,(id==='eyeR'?1:-1)*st.faceX);
+      // The far aperture narrows with yaw. Preserve an already closed lid
+      // and the exact limits chosen by the user in the parameter panel.
+      const k=st[id];
+      st[id]=k*(1-k*(.095*far*far+.064*smile));
+    }
+  }
+  const chunk=String.raw`
+  uniform int u_feature;
+  uniform vec4 u_eyes;   // gaze xy, open left, open right
+  uniform vec4 u_mimic;  // pupil, smile, cheek warmth, face incidence
+
+  float falloff(vec2 uv,vec2 center,vec2 radius){
+    vec2 q=(uv-center)/radius;
+    return exp(-dot(q,q));
+  }
+  vec3 irisPaint(vec3 paint,vec2 uv,float aperture){
+    // The two extracted iris cels have different padding and pupil centres.
+    float s=u_feature<0?-1.:1.;
+    vec2 c=vec2(.506-.022*s,.516);
+    vec2 q=(uv-vec2(.50,.508))/vec2(.370,.408);
+    float r=length(q);
+    float open=smoothstep(.16,.86,aperture);
+    vec2 axis=u_eyes.xy*vec2(1.,-1.)+u_illumination.yz*vec2(.77,-.66);
+    // The candle sits lower than the window and the lantern is on
+    // camera right. Keep the small reflection on the cornea while turning.
+    float power=clamp(u_illumination.w,0.,1.);
+    axis-=vec2(u_mimic.w+.34,power*(u_mode==2?.51:u_mode==1?-.24:0.))*.52;
+    vec2 shift=-axis*vec2(.036,.032);
+    vec2 g=vec2(.285-.009*s,.341);
+    vec2 local=uv-(uv-c)*(u_mimic.x-1.)*(1.-smoothstep(.30,.72,r));
+    // Move the original window reflection with the corneal normal instead
+    // of painting a duplicate point over the highlight already in the cel.
+    local-=shift*(1.-smoothstep(.11,.216,length(uv-g)));
+    // A full-body shot may only have a dozen pixels per eye. Use the
+    // footprint before the local shift to keep the reflection stable.
+    vec4 texel=textureGrad(u_tex,local,dFdx(uv),dFdy(uv));
+    vec3 base=texel.rgb/max(.01,texel.a);
+    paint=mix(paint,base,smoothstep(.89,1.,texel.a)*(1.-smoothstep(.80,.99,r)));
+    float fromLid=uv.y-.105+u_eyes.y*.084-(1.-aperture)*.47;
+    float shade=(1.-smoothstep(.035,.434,fromLid))*.34;
+    float dark=1.-smoothstep(.76,.98,paint.g);
+    paint*=1.-dark*(shade+smoothstep(.79,1.,r)*.17);
+    // The lower arc catches the light transmitted through the iris. Its
+    // colour comes from this character's brown cel, even under moonlight.
+    float ring=falloff(vec2(r,q.y),vec2(.67,.61),vec2(.165,.58));
+    float caustic=ring*max(.0,.84+.27*q.x*axis.x)*dark*open;
+    paint+=vec3(.236,.172,.059)*caustic;
+    float wet=falloff(q,vec2(.47,.50)-axis*.105,vec2(.114,.100));
+    float glint=falloff(q,vec2(.29,.62)-axis*.064,vec2(.044,.045));
+    vec3 key=mix(vec3(1.,.94,.79),vec3(.83,.94,1.),.12+(u_mode==3?.84*power:0.));
+    paint=mix(paint,key,min(.97,(.79*wet+.84*glint)*open));
+    float catchlight=smoothstep(.72,.96,paint.g)*open;
+    return mix(paint,vec3(1.,.985,.973),catchlight*.46);
+  }
+  vec3 scleraPaint(vec3 paint,vec2 uv,float alpha,float aperture){
+    // The lower rim is a thin penumbra inside the actual eye mask.
+    float edge=1.-smoothstep(.12,1.40,(alpha-.34)/max(.045,fwidth(alpha)));
+    float upper=1.-smoothstep(.13,.51,uv.y-.074*pow(2.*abs(uv.x-.5),2.));
+    float corner=smoothstep(.24,.46,abs(uv.x-.5));
+    float lower=smoothstep(.46,.77,uv.y)*smoothstep(.16,.72,aperture);
+    vec3 tint=paint*(1.-upper*vec3(.19,.165,.103)-corner*vec3(.035,.086,.095));
+    float unlit=u_mode==3&&u_feature<0?.096:u_mode==2&&u_feature>0?.06:0.;
+    return mix(tint*(1.-unlit*u_illumination.w),vec3(.46,.232,.206),edge*lower*.69);
+  }
+  vec3 complexion(vec3 paint){
+    // Face landmarks are measured in the same UV frame as HeadRig. This
+    // keeps colour and original skin grain attached during a turn or tap.
+    vec2 p=(v_uv-u_faceFrame.xy)/u_faceFrame.zw;
+    float turn=u_illumination.y;
+    vec2 both=vec2(abs(p.x),p.y);
+    float open=p.x<0.?u_eyes.z:u_eyes.w;
+    float cheek=falloff(both,vec2(.488,.334),vec2(.222,.111));
+    float orbit=falloff(both,vec2(.43,.164+.06*(1.-open)),vec2(.241,.076));
+    float temple=smoothstep(.508,.9,both.x)*smoothstep(-.60,.15,p.y);
+    float warmth=clamp(u_mimic.z+.40*max(0.,u_mimic.y),0.,1.);
+    float shade=falloff(both,vec2(.41,-.15),vec2(.275,.122));
+    float skin=smoothstep(.41,.83,paint.r);
+    vec3 tint=paint;
+    tint*=1.-vec3(.034,.112,.113)*(cheek*(.51+.66*warmth)+.46*orbit+.69*shade);
+    tint*=1.-vec3(.048,.106,.092)*temple;
+    float key=u_mimic.w;
+    float rim=falloff(both,vec2(.66,.31),vec2(.087,.265))*(.61+.36*key*sign(p.x));
+    float shine=falloff(both,vec2(.55,.266),vec2(.082,.024));
+    // Controlled nose-plane separation and soft reflected light at the lip.
+    float ridge=falloff(p,vec2(-.012+.027*key,.302),vec2(.029,.061));
+    float alar=falloff(p,vec2(-.011-.042*turn,.402),vec2(.067,.026));
+    float lip=falloff(p,vec2(.009,.724),vec2(.087,.023));
+    float chin=falloff(p,vec2(.006,.83),vec2(.15,.073));
+    tint+=vec3(.044,.048,.035)*rim+vec3(.050,.066,.052)*shine;
+    tint+=vec3(.080,.089,.078)*ridge+vec3(.052,.065,.050)*chin;
+    tint-=vec3(.050,.10,.094)*(alar+.60*lip);
+    return mix(paint,tint,skin);
+  }
+  vec3 portraitPaint(vec3 paint,vec2 uv,float alpha){
+    int kind=abs(u_feature);
+    if(kind==1)return complexion(paint);
+    if(kind==2)return irisPaint(paint,uv,u_feature<0?u_eyes.z:u_eyes.w);
+    if(kind==3)return scleraPaint(paint,uv,alpha,u_feature<0?u_eyes.z:u_eyes.w);
+    if(kind==4){
+      // Move the satin response only across the existing pale brush strokes.
+      float band=falloff(uv,vec2(.42-.135*u_illumination.y,.31+.07*u_illumination.z),vec2(.49,.174));
+      float fibres=smoothstep(.52,.83,paint.g)*smoothstep(.58,.91,paint.r);
+      return paint+vec3(.061,.084,.074)*band*fibres;
+    }
+    if(kind==5)return mix(paint,vec3(.45,.155,.127),.39);
+    if(kind==6)return paint*vec3(1.03,.974,.95);
+    return paint;
+  }
+  `;
+  function frame(v,st,mode,exposure){
+    const {gl,uniforms:u}=v;
+    v.usePortrait=!!(v.stage?.daily&&v.stage.performance?.detail!==false&&mode<4);
+    if(!v.usePortrait)return;
+    gl.uniform4f(u.eyes,v.rigOptions.gaze?st.gazeX:0,v.rigOptions.gaze?st.gazeY:0,st.eyeL,st.eyeR);
+    const incidence=mode===3?.76:mode===2?-.53:mode===1?-.84:-.34;
+    gl.uniform4f(u.mimic,pupil(st,mode,exposure,v.conversation?.emotion),st.smile||0,st.blush||0,
+      -.34+(incidence+.34)*Math.min(exposure,1));
+  }
+  const api={kind,chunk,pupil,frame,register,lids};
+  if(typeof module==='object')module.exports=api;else root.DailyPortrait=api;
+})(globalThis);

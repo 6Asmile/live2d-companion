@@ -2,7 +2,9 @@
 
 [启动说明](../README.md) · [模型与语音](models.md) · [开发接口](development.md) · [PSD](../source/asuna_daily/Daily-Layers.psd) · [透明衣片](../viewer/assets/asuna/daily/patterns.zip)
 
-## [月白穿搭和日常光影](lighting.md)
+## [场景、特写和月白穿搭](lighting.md)
+
+从右上角场景名或 **光影** 打开五处场景。试着把镜头从全身切到特写，在 **动作 → 日常** 中选择朝向。侧身时仍然可以挥手、拖动脸颊、和她聊天。点 **正面** 只恢复朝向，右下方回转箭头还会恢复全身构图。
 
 ## 其他六套穿搭
 
@@ -69,13 +71,16 @@
 
 **分件搭配** 支持 11 种上装、8 种袖型、11 种下装、7 种小腿衣片、6 种鞋，并能单独开关肩饰和后摆。大腿与膝部默认 **跟随小腿**，旧搭配会保留原来的关系。也可单选大腿甲、深色裤腿、护膝或基础款。例如选择深色裤腿，再把膝部换成银白护膝。导出搭配时会记录这些选择。
 
-程序逐一检查了 117,600 种使用默认腿部关联的图层组合，另外逐项检查了 504 组大腿、膝部、小腿和鞋子的分件状态。图层选择正确与装饰是否合身是两个检查项目。不同袖口、肩饰轮廓和鞋筒高度在极端姿势下仍可能局部交叠。
+自动测试覆盖 162,624 种使用默认腿部关联的图层组合，以及 504 组大腿、膝部、小腿和鞋子的分件状态。测试核对图层选择。不同袖口、肩饰轮廓和鞋筒高度在极端姿势下仍可能局部交叠。
 
 ## 图层与绑定
 
 | 文件或模块 | 可调整内容 |
 | --- | --- |
 | `source/asuna_refined` | 头脸、发束与原始上身分层 |
+| `viewer/daily/scenes.js`、`scenes.css` | 背景原图、缩略图、镜头景深、人物灯光预设 |
+| `viewer/daily/portrait.js`、`light.js` | 原尺寸脸部贴图、眼睑、瞳孔、高光与下颌描边 |
+| `viewer/daily/stance.js`、`shoulder.js` | 朝向、肩腰转动、手臂和领口皮肤的衔接 |
 | `source/asuna_stage` | 原始手势和全身图集、旧版对位 PSD、关节登记 |
 | `source/asuna_daily` | 原有五张图板与九张新图板、生成记录、锚点、日常 PSD |
 | `viewer/daily/arm-control.js`、`digits.js` | 肩、肘、手腕的空间约束，21 种手型的指尖局部变形 |
@@ -105,6 +110,7 @@ npm ci --prefix scripts/art-tools --no-audit --no-fund
 python -m pip install playwright
 python -m playwright install chromium
 node scripts/pack_stage.cjs
+node scripts/register_portrait.mjs
 node scripts/daily-art.cjs
 node scripts/build_materials.cjs
 node scripts/sample-outfit.cjs

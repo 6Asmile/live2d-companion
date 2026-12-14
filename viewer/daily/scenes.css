@@ -1,0 +1,94 @@
+#daily-environment {
+  position:absolute;inset:0;overflow:hidden;pointer-events:none;
+  height:var(--view-h,100%);user-select:none
+}
+#daily-environment img{
+  position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+  object-position:42% 53%;transform:scale(1.02);
+  translate:var(--room-x,0%) var(--room-y,0%);
+  transition:filter .46s, transform .46s,translate .62s cubic-bezier(.15,.72,.26,1)
+}
+body[data-camera=bust] #daily-environment img{transform:scale(1.055);filter:blur(.8px)}
+body[data-camera=portrait] #daily-environment img{transform:scale(1.10);filter:blur(2px)}
+#app[data-environment] #daily-environment::after{
+  content:'';position:absolute;inset:0;
+  background:linear-gradient(180deg,#0e0b185e,transparent 20%,transparent 71%,#100d1c66),
+    radial-gradient(ellipse 71% 91% at var(--middle) 46%,#170f1c0a,#140e1c36 65%,#15101fd1)
+}
+#app[data-environment=balcony] #daily-environment::after{
+  background:linear-gradient(180deg,#1e172889,transparent 26%,transparent 74%,#1e162867),
+    radial-gradient(ellipse 58% 78% at var(--middle) 42%,#3725360a,#23162748 75%,#171322ad)
+}
+body:not(.stage-enabled) #daily-environment,#app:is(.bg-chroma,.bg-light,[data-light=map]) #daily-environment,
+body:not(.stage-enabled) #scene-shortcut{display:none}
+body.stage-enabled #app[data-environment] .brand-group,
+body.stage-enabled #app[data-environment] .fps-pill{text-shadow:0 1px 5px #150f1e,0 0 16px #150f1eab;color:#fff4f0}
+body.stage-enabled #app.bg-light :is(.brand-group,.fps-pill){color:#3d3046}
+body.stage-enabled #app .companion-presence{
+  bottom:23px;left:109px;background:#211c29cc;color:#f4eaf1;
+  border:1px solid #fff2e51a;border-radius:10px;padding:6px 10px
+}
+#scene-shortcut{
+  display:inline-flex;pointer-events:auto;gap:7px;align-items:center;cursor:pointer;
+  font:inherit;font-size:12px;font-weight:500;line-height:1.2;color:var(--daily-ink);background:#25202dd9;
+  border:1px solid #fff2e532;border-radius:18px;padding:7px 10px 7px 12px;
+  box-shadow:0 2px 12px #130d1826
+}
+#scene-shortcut:hover{background:#332a3d}
+#scene-shortcut svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linejoin:round}
+#scene-shortcut svg:last-child{width:12px;opacity:.8}
+#stage-dock #scene-list{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:6px 0 13px
+}
+#stage-dock #scene-list button {
+  position:relative;display:flex;align-items:flex-end;justify-content:center;
+  height:64px;isolation:isolate;overflow:hidden;padding:0;border-radius:10px;
+  border:1px solid #ffffff23;background:#312938;color:#fffcff
+}
+#scene-list button img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1}
+#stage-dock #scene-list button span {
+  width:100%;background:linear-gradient(transparent,#170f1fe3 85%);
+  font-size:11.5px;padding:16px 0 6px;line-height:1.25
+}
+#stage-dock #scene-list button[aria-pressed=true] {border-color:var(--rose);box-shadow:0 0 0 1px var(--rose)}
+#stage-dock #scene-list button[aria-pressed=true] span{color:#ffd4c7}
+#stage-dock #scene-list button:hover,#scene-shortcut:hover{border-color:#f6c7bd}
+#scene-message {font-size:12px;color:var(--rose)}
+#stage-dock .facing-options{margin:0 0 11px}
+#stage-dock .facing-options button{padding:7px 2px;font-size:12px}
+#stage-dock .facing-options [aria-pressed=true]{background:#573d48;color:#ffd0c4}
+#stage-dock .light-grid {gap:5px;margin-block:5px 10px}
+#stage-dock .light-grid button {display:flex;border-radius:10px;gap:8px;font-size:12px}
+#stage-dock .light-grid img {width:39px;height:42px;object-fit:cover}
+#stage-dock #daily-lighting .daily-row {font-size:12.5px}
+#stage-dock #daily-lighting .daily-check {font-size:12px}
+/* Frame the face in the clear space between controls. A close-up draws
+   right through to the viewport edges, even below a short, floating tool
+   panel. The opaque panels still own their own pointer events. */
+#stage-frame{display:contents}
+body.stage-enabled[data-camera=portrait] #stage-frame{
+  display:block;position:relative;margin-left:var(--left);width:var(--room);height:100%
+}
+body.stage-enabled[data-camera=portrait] #stage-frame #gl-canvas{
+  margin-left:calc(0px - var(--left));width:100vw;
+  --panel-edge:max(0px,calc(var(--left) - var(--gutter) - 10px));
+  --panel-bottom:clamp(0px,var(--tools-end,0px),100%);
+  clip-path:polygon(var(--panel-edge) 0,100% 0,100% 100%,0 100%,
+    0 var(--panel-bottom),var(--panel-edge) var(--panel-bottom))
+}
+@media(min-width:1091px) and (min-height:667px){
+ body.stage-enabled[data-camera=bust] #gl-canvas{
+   margin-left:calc(var(--left) - var(--gutter));width:calc(var(--room) + 2 * var(--gutter))
+ }
+}
+@media(max-width:1190px){
+ body.stage-enabled #stage-dock .view-options button{padding-inline:8px}
+}
+@media(max-width:680px),(max-height:520px){
+ #scene-shortcut{display:none}
+ #stage-dock #scene-list button{height:57px}
+ body.stage-enabled #stage-dock .view-options button{padding-inline:clamp(4px,1.7vw,9px)}
+}
+@media(prefers-reduced-motion:reduce){
+ #daily-environment img{transition:none;translate:none}
+}

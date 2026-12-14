@@ -143,7 +143,10 @@
   function region(l,u,v,side){
     switch(l.role){
       case 'hand':return {part:v>.82?'wrist':'hand',side};
-      case 'bodice':return {part:v>.69?'belt':v>.592?'waist':'armor',side};
+      case 'bodice':
+        if((l.part==='collar_bridge'||l.part==='base_core')&&v<.502&&Math.abs(u-.502)>.126)
+          return {part:'shoulder',side};
+        return {part:v>.69?'belt':v>.592?'waist':'armor',side};
       case 'liner':return {part:'thigh',side};
       case 'cover':case 'hem':return {part:'hem',side:u<.5?'L':'R'};
       case 'lower':case 'forearm':return {part:v>.83?'wrist':v<.20?'elbow':'forearm',side};
@@ -181,6 +184,13 @@
     }
     if(g.cape)ordered.push(q.tail_L,q.tail_R);
     const torso=body.body_base.visible;
+    // Under an open neckline, the skin is continuous beneath the yoke.
+    // Keep straps above it and leave the actual sleeve and hand z-order free.
+    const joined=torso&&root.DailyShoulder?.exposed(stage);
+    if(joined){
+      if(body.arm_left.visible)ordered.push(q.base_upper_L);
+      if(body.arm_right.visible)ordered.push(q.base_upper_R);
+    }
     if(torso){
       const top=stage.baseOnly?'training_top':g.top==='knight'?'body_base':g.top+'_top';
       const uncovered=stage.hiddenParts?.has(top)||stage.fitCheck;
@@ -232,7 +242,7 @@
       const arm=stage.arms[side],name=side==='L'?'left':'right',original=body['arm_'+name];
       if(!original?.visible)continue;
       const part=k=>q[k+'_'+side];
-      const cap=[part('base_upper')];
+      const cap=joined?[]:[part('base_upper')];
       if(g.sleeves==='sailor')cap.push(part('sailor_bridge'));
       if(g.sleeves==='knight')cap.push(original);
       else if(g.sleeves!=='bare')cap.push(part((g.sleeves==='short'?'sailor':g.sleeves)+'_upper'));

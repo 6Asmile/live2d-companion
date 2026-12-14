@@ -16,6 +16,10 @@
 
 ## 0.7.0 日常版
 
+画室、雨夜书房、观星台、花房和露台取自 Peng Xiao 的 [Live2D Forge 场景库](https://github.com/pengx17/live2d-forge/tree/8fd18e6f23bdf958601f1f5d784545f619697630/stage/relight_maps)。[场景清单](source/asuna_daily/forge/scenes.json) 记录上游版本及十个 Git blob 的 SHA-1。五张原图和对应的五张缩略图原样放在 `viewer/assets/asuna/daily/scenes/`，沿用[上游 MIT 许可](source/asuna_daily/forge/LICENSE)。
+
+特写用的脸、眉、眼、嘴和前发取自本项目既有的 [Google Flow 分层](source/asuna_refined/parts/rig_manifest.json)。[登记脚本](scripts/register_portrait.mjs) 将其中 18 张透明 PNG 原样复制到 `viewer/assets/asuna/daily/portrait/`，并记录它们在 1752 × 2336 母图上的范围。光影、肩颈衔接和转身由浏览器实时计算。文档中的场景图为本项目界面截图。
+
 月白服装、饰物和参考实现来自 [Live2D Forge](https://github.com/pengx17/live2d-forge/tree/67091bb85f9906e5092a591d4e84464489303b4c)。作者 Peng Xiao，项目采用 [MIT 许可](source/asuna_daily/forge/LICENSE)。[原始层清单](source/asuna_daily/forge/layers.json) 记录原始包与每层的校验值。只复用原创演示角色 Celeste 的衣料、缎带及首饰图层。离线提取命令为 `node scripts/import_forge.cjs 本地模型包路径`。不需要外部角色、配音或联网运行时。
 
 [EvoLink 示例库](https://github.com/EvoLinkAI/Awesome-Nano-Banana-3-usecases-library) 与[分层和光照示例](https://evolink.ai/nano-banana-3-prompts) 用于了解设计方法。本地绘制与材质估计见[日常光影](docs/lighting.md)。

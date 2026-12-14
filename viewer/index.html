@@ -11,10 +11,12 @@
   <link rel="stylesheet" href="daily/controls.css" />
   <link rel="stylesheet" href="daily/drawer.css" />
   <link rel="stylesheet" href="daily/lighting.css" />
+  <link rel="stylesheet" href="daily/scenes.css" />
 </head>
 <body>
   <div id="app">
-    <canvas id="gl-canvas"></canvas>
+    <div id="daily-environment" aria-hidden="true"></div>
+    <div id="stage-frame"><canvas id="gl-canvas"></canvas></div>
     <svg id="daily-points" aria-hidden="true"></svg>
     <!-- 顶部工具栏 -->
     <header class="top-bar">
@@ -25,12 +27,18 @@
         </div>
         <div class="fps-pill" id="fps-display">-- FPS</div>
       </div>
+      <button id="scene-shortcut" type="button" aria-controls="daily-lighting" aria-label="选择场景与光照" title="选择场景与光照">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9.5" r="1.6"/><path d="m4 17 4-4 3 3 5-6 5 6"/></svg>
+        <span id="scene-name">画室</span>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+      </button>
     </header>
 
     <nav id="stage-dock" aria-label="日常互动">
       <div class="view-options" aria-label="视角">
         <button type="button" data-view="full">全身</button>
         <button type="button" data-view="bust">半身</button>
+        <button type="button" data-view="portrait" title="查看眼神、侧脸与肩颈">特写</button>
         <button type="button" data-view="fabric" title="查看领口、腰线和下摆">衣装</button>
         <button type="button" data-view="hands">手部</button>
         <button type="button" data-view="feet">脚步</button>
@@ -63,6 +71,7 @@
                 <button data-group="feet" aria-pressed="false">脚步</button>
               </div>
               <div id="daily-acting" hidden>
+                <div class="facing-options daily-switch" role="group" aria-label="朝向"></div>
                 <div class="daily-row"><span>互动演示</span><button id="mark-points" class="daily-text" aria-pressed="false">显示标注</button></div>
                 <div class="acting-list">
                   <button data-cue="hair"><i>01</i>发束行波</button>
@@ -128,7 +137,11 @@
               </div>
             </section>
             <section id="daily-lighting" class="daily-panel" hidden>
-              <div class="daily-row"><span>场景光照</span><button class="daily-text" id="light-reset">恢复原画</button></div>
+              <div class="daily-row"><span>场景</span><label class="daily-check"><input type="checkbox" id="match-scene" checked>随景调光</label></div>
+              <div id="scene-list" role="group" aria-label="场景背景"></div>
+              <p id="scene-message" role="status" hidden></p>
+              <div class="facing-options daily-switch" role="group" aria-label="朝向"></div>
+              <div class="daily-row"><span>人物光照</span><button class="daily-text" id="light-reset">恢复原画</button></div>
               <div class="light-grid" aria-label="场景光照">
                 <button data-lamp="original"><img src="assets/asuna/daily/previews/light-original.png" loading="lazy" alt=""><span>原画</span></button>
                 <button data-lamp="dusk"><img src="assets/asuna/daily/previews/light-dusk.png" loading="lazy" alt=""><span>暮光</span></button>
@@ -136,6 +149,7 @@
                 <button data-lamp="moon"><img src="assets/asuna/daily/previews/light-moon.png" loading="lazy" alt=""><span>月夜提灯</span></button>
               </div>
               <label class="daily-range">光照强度<input type="range" data-tune="lux" min="0" max="100" step="5" value="100"><output>100%</output></label>
+              <div class="daily-row light-status"><span>面部</span><label class="daily-check"><input type="checkbox" id="daily-detail" checked>眼神与肤色</label></div>
               <div class="daily-row light-status"><span>轮廓</span>
                 <label class="daily-check"><input type="checkbox" id="daily-ink" checked>动态下颌线</label>
               </div>
@@ -433,8 +447,12 @@
   <script src="daily/forms.js"></script>
   <script src="daily/wardrobe.js"></script>
   <script src="assets/asuna/daily/relief.js"></script>
+  <script src="assets/asuna/daily/portrait/registration.js"></script>
+  <script src="daily/portrait.js"></script>
+  <script src="daily/shoulder.js"></script>
   <script src="daily/light.js"></script>
   <script src="daily/performance.js"></script>
+  <script src="daily/stance.js"></script>
   <script src="daily/tailoring.js"></script>
   <script src="daily/pressure.js"></script>
   <script src="arm-rig.js"></script>
@@ -446,6 +464,7 @@
   <script src="assets/asuna/daily/patterns.js"></script>
   <script src="daily/fitting.js"></script>
   <script src="daily/controls.js"></script>
+  <script src="daily/scenes.js"></script>
   <script src="daily/panel.js"></script>
   <script src="engine.js?v=9"></script>
   <script type="module" src="companion.mjs?v=4"></script>

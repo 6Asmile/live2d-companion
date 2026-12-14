@@ -67,6 +67,11 @@
       const touch=c?.part==='armor'||c?.part==='waist'?c.weight||0:0;
       this.pressure=toward(this.pressure,touch,dt,28);
       this.stretch=clamp(st.breathAnchor||0,-1,1)*.018;
+      // The off-shoulder cardigan has a loose placket only on image right.
+      // Its tip sits on the ribbed sleeve opening, just below the socket.
+      // Move the joint field with that opening as the upper arm rotates.
+      this.placket=!s.baseOnly&&s.gear.sleeves==='celeste'?
+        fade((s.arms.R.shoulderAngle-.24)/1.45):0;
       for(const id of sideIds){
         const a=s.arms[id],b=this[id],p=s.body(a.art.shoulder);
         b.x=clamp(a.S[0]-p[0],-16,16);
@@ -82,7 +87,11 @@
       const side=u-.5,d=Math.abs(side),b=side<0?this.L:this.R;
       if(v<.394||v>.726||d>.278)return;
       const base=l.part==='base_core'||l.part==='collar_bridge',plate=l.id==='body_base';
-      const cap=fade((d-.047)/.11)*fade((v-.399)/.048)*fade((.612-v)/.135);
+      // The medial end of a clavicle is seated at the sternum. Its outer
+      // third rises with the shoulder socket, carrying the strap and the
+      // exposed skin together. Retain the small rigid armour response.
+      const clavicle=fade((d-.041)/.118)*fade((v-.383)/.040);
+      const cap=(plate?fade((d-.047)/.11)*fade((v-.399)/.048):clavicle)*fade((.612-v)/.135);
       // Attach the outer seam, then decay toward the placket and belt.
       // Do not drag the metal plate or stretch the calibration grid.
       const tension=fade((v-.411)/.073)*fade((.722-v)/.107);
@@ -91,7 +100,12 @@
       const fold=tension*fade((d-.06)/.085)*(b.weight+b.y*.35);
       const x=side*this.stretch*tension;
       out[k]+=cap*b.x*(plate?.10:.78)/1024 + x*(plate?.12:1);
-      out[k+1]+=cap*b.y*(plate?.10:.80)/1536;
+      out[k+1]+=cap*b.y*(plate?.10:.90)/1536;
+      if(l.sewn&&this.placket&&side>.125){
+        const edge=fade((side-.125)/.053)*fade((v*1536-650)/75)*fade((914-v*1536)/171);
+        out[k]+=edge*this.placket*49/1024;
+        out[k+1]-=edge*this.placket*25/1536;
+      }
       if(flex>0){
         const pull=l.sewn?fade((v*1536-666)/91)*.13:1;
         const wrinkling=Math.sin(75*v+9*d);
