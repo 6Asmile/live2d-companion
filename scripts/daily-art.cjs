@@ -474,6 +474,7 @@ async function build(){
   g.clip(new Path2D('M56 315 Q79 282 86 255 Q62 244 65 224 Q74 202 85 196 Q70 152 86 157 Q73 116 96 127 L109 87 H189 V500 H0 V324Z'));
   g.drawImage(r,0,0);record('glove_R',arm,{source:'upper_R'});
   await require('./atelier.cjs')({canvas,loadImage,src,record,scaleTo,measure,handSpecs,Path2D,images,paint});
+  await require('./forge-art.cjs')({canvas,src,loadImage,record,Path2D});
   const manifest={version:1,space:rig.space,handSpecs,parts};
   fs.writeFileSync(path.join(src,'bindings.json'),JSON.stringify(manifest,null,2)+'\n');
   fs.writeFileSync(path.join(dst,'bindings.js'),'window.DailyArt='+JSON.stringify(manifest)+';\n');

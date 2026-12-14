@@ -35,7 +35,7 @@
       shift[0]=p?p.core[0]*SPAN*w:0;
       shift[1]=p?(.918-p.core[1])*HEIGHT*w:0;
       if(daily){shift[0]=daily.x;shift[1]=daily.y;}
-      const yaw=daily?stage.locomotion.turn*.37:p?p.yaw*w*.59:0;
+      const yaw=daily?clamp(stage.locomotion.turn*.37+(stage.stance?.hip||0),-.44,.44):p?p.yaw*w*.59:0;
       this.lean=st.waistZ*.46;
       this.waist=stage.body([CX,1120]);
       let openness=0;

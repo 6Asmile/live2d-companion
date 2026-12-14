@@ -227,7 +227,9 @@
           if(stage.cue.phase===1&&stage.accent>.48)shape='back';
         }
       }
-      const S=stage.body(art.shoulder);S[1]-=raise;S[2]=0;this.S=S;
+      const S=stage.body(art.shoulder);S[1]-=raise;
+      S[2]=daily&&stage.stance?(514-art.shoulder[0])*stage.stance.sine:0;
+      this.S=S;
       a=rotate(a,theta);b=rotate(b,theta);g-=theta;
       const grab=this.grip;
       if(daily){

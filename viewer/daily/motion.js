@@ -130,7 +130,9 @@
     }
     if(a.name==='peace'||a.name==='heart'){
       const eye=s===1?'eyeR':'eyeL';
-      st[eye]*=1-.96*envelope(t,.305,.389,.454,.536);
+      // The palm is held on its authored halfway key. Keep the eyelid
+      // closed through that key instead of freezing a half-open iris.
+      st[eye]*=1-.96*envelope(t,.328,.414,.516,.598);
     }else if(['smile','bow','breath','stretch'].includes(a.name)){
       const e=1-(a.name==='smile'?.68:.94)*envelope(t,.24,.34,.57,.70);
       st.eyeL*=e;st.eyeR*=e;
@@ -253,12 +255,17 @@
     }
     // Tuck the elbows against the ribs on the way up. Delay abduction
     // until the forearm is rotating through the high quadrant.
-    const close=n==='cheer'||n==='braid';
-    const shoulder=close?u*mix(.38,1,fade((v-.34)/.54)):u;
-    const lift=mix(a0,a,shoulder)+2*live*sin(PI*t*3)-anticipation*3;
+    // Bring a greeting up in front of the rib cage. Swinging a straight
+    // arm out to the side made even a small finger heart read like a salute.
+    const greeting=d.group==='hand'&&src[1]>150;
+    const close=n==='cheer'||n==='braid'||greeting;
+    const tucked=greeting&&stage.viewer.cameraMode==='bust';
+    const shoulder=tucked?u*mix(.25,1,fade((v-.47)/.48)):close?u*mix(.38,1,fade((v-.34)/.54)):u;
+    const lift=mix(a0,a,shoulder)+2*live*sin(PI*t*3)-anticipation*3-(tucked?6*via:0);
     const fore=mix(b0,b,v)+peak*ripple*1.35;
+    const depth=Math.min(close?53:42,Math.abs(b-b0)*(close?.33:.22),67-z2*.63);
     return {a:lift,b:fore,g:fore+mix(-3.4,g-b,h)+via*(t<.5?-7:6),z1:mix(relaxed.z1,z1,u),
-      z2:mix(relaxed.z2,z2,v)+via*Math.min(close?53:42,Math.abs(b-b0)*(close?.33:.22),67-z2*.63),
+      z2:mix(relaxed.z2,z2,v)+via*(depth+(tucked?3:0)),
       shape,spread:mix(.17,shape==='open'?1:.65,h),raise:raise*u+2*peak*ripple};
   }
   const api={catalog,holdPhase,phase,bodyLook,posture,faceState,interrupt,advanceBlend,envelope,sign,fade,clamp,mix,rad};

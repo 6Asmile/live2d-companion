@@ -10,11 +10,14 @@
   <link rel="stylesheet" href="stage.css?v=1" />
   <link rel="stylesheet" href="daily/controls.css" />
   <link rel="stylesheet" href="daily/drawer.css" />
+  <link rel="stylesheet" href="daily/lighting.css" />
+  <link rel="stylesheet" href="daily/scenes.css" />
 </head>
 <body>
   <div id="app">
-    <canvas id="gl-canvas"></canvas>
-
+    <div id="daily-environment" aria-hidden="true"></div>
+    <div id="stage-frame"><canvas id="gl-canvas"></canvas></div>
+    <svg id="daily-points" aria-hidden="true"></svg>
     <!-- 顶部工具栏 -->
     <header class="top-bar">
       <div class="brand-group">
@@ -24,12 +27,18 @@
         </div>
         <div class="fps-pill" id="fps-display">-- FPS</div>
       </div>
+      <button id="scene-shortcut" type="button" aria-controls="daily-lighting" aria-label="选择场景与光照" title="选择场景与光照">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9.5" r="1.6"/><path d="m4 17 4-4 3 3 5-6 5 6"/></svg>
+        <span id="scene-name">画室</span>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+      </button>
     </header>
 
     <nav id="stage-dock" aria-label="日常互动">
       <div class="view-options" aria-label="视角">
         <button type="button" data-view="full">全身</button>
         <button type="button" data-view="bust">半身</button>
+        <button type="button" data-view="portrait" title="查看眼神、侧脸与肩颈">特写</button>
         <button type="button" data-view="fabric" title="查看领口、腰线和下摆">衣装</button>
         <button type="button" data-view="hands">手部</button>
         <button type="button" data-view="feet">脚步</button>
@@ -45,6 +54,7 @@
           <button data-page="clothes" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="m8 3-6 4 3 5 2-1v10h10V11l2 1 3-5-6-4a4 4 0 0 1-8 0Z"/></svg>衣橱</button>
           <button id="btn-studio" data-page="faces" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 10h.1m5.9 0h.1M8.5 14c2 3.7 5 3.7 7 0"/></svg>表情</button>
           <button data-page="feel" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="8" cy="7" r="3"/><path d="M2 7h3m6 0h11m-20 10h11m6 0h3"/><circle cx="16" cy="17" r="3"/></svg>手感</button>
+          <button data-page="lighting" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>光影</button>
           <button id="btn-parameters" data-page="parameters" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8Zm-10 9 10 5 10-5M2 16l10 5 10-5"/></svg>参数</button>
         </div>
         <aside id="daily-drawer" aria-labelledby="drawer-title">
@@ -59,6 +69,22 @@
                 <button data-group="hand" aria-pressed="true">手势</button>
                 <button data-group="body" aria-pressed="false">日常</button>
                 <button data-group="feet" aria-pressed="false">脚步</button>
+              </div>
+              <div id="daily-acting" hidden>
+                <div class="facing-options daily-switch" role="group" aria-label="朝向"></div>
+                <div class="daily-row"><span>互动演示</span><button id="mark-points" class="daily-text" aria-pressed="false">显示标注</button></div>
+                <div class="acting-list">
+                  <button data-cue="hair"><i>01</i>发束行波</button>
+                  <button data-cue="posture"><i>02</i>肩颈姿态</button>
+                  <button data-cue="volume"><i>03</i>衣料回弹</button>
+                  <button data-cue="turn"><i>04</i>转头颌线</button>
+                  <button data-cue="speech"><i>05</i>配音口型</button>
+                  <button data-cue="jewels"><i>06</i>耳坠摆动</button>
+                  <button data-cue="light"><i>07</i>切换光照</button>
+                  <button id="end-cue" class="daily-text">停止演示</button>
+                </div>
+                <p id="acting-hint" role="status"></p>
+                <h3>日常动作</h3>
               </div>
               <div class="daily-list" id="daily-list"></div>
               <div class="daily-row side-control"><span>角色侧别</span><div class="daily-switch">
@@ -76,6 +102,10 @@
                 <button id="pieces-demo" type="button" aria-pressed="false" title="试穿可编辑的松石格纹衣片">
                   <img alt="" src="assets/asuna/daily/previews/tartan.png"><span>松石格纹</span>
                 </button>
+              </div>
+              <div class="daily-row" id="jewel-choices">
+                <label class="daily-check"><input type="checkbox" id="daily-jewels">耳坠与发饰</label>
+                <button type="button" class="daily-text" data-cue="jewels">轻摇试戴</button>
               </div>
               <div class="wardrobe-tools">
               <button type="button" class="drawer-link" data-detail="separates" aria-controls="detail-separates" aria-expanded="false">分件搭配<span>上衣、腿装、鞋袜</span></button>
@@ -106,11 +136,47 @@
                 右键平移 · 滚轮缩放
               </div>
             </section>
+            <section id="daily-lighting" class="daily-panel" hidden>
+              <div class="daily-row"><span>场景</span><label class="daily-check"><input type="checkbox" id="match-scene" checked>随景调光</label></div>
+              <div id="scene-list" role="group" aria-label="场景背景"></div>
+              <p id="scene-message" role="status" hidden></p>
+              <div class="facing-options daily-switch" role="group" aria-label="朝向"></div>
+              <div class="daily-row"><span>人物光照</span><button class="daily-text" id="light-reset">恢复原画</button></div>
+              <div class="light-grid" aria-label="场景光照">
+                <button data-lamp="original"><img src="assets/asuna/daily/previews/light-original.png" loading="lazy" alt=""><span>原画</span></button>
+                <button data-lamp="dusk"><img src="assets/asuna/daily/previews/light-dusk.png" loading="lazy" alt=""><span>暮光</span></button>
+                <button data-lamp="candle"><img src="assets/asuna/daily/previews/light-candle.png" loading="lazy" alt=""><span>烛火</span></button>
+                <button data-lamp="moon"><img src="assets/asuna/daily/previews/light-moon.png" loading="lazy" alt=""><span>月夜提灯</span></button>
+              </div>
+              <label class="daily-range">光照强度<input type="range" data-tune="lux" min="0" max="100" step="5" value="100"><output>100%</output></label>
+              <div class="daily-row light-status"><span>面部</span><label class="daily-check"><input type="checkbox" id="daily-detail" checked>眼神与肤色</label></div>
+              <div class="daily-row light-status"><span>轮廓</span>
+                <label class="daily-check"><input type="checkbox" id="daily-ink" checked>动态下颌线</label>
+              </div>
+              <div class="daily-row light-status"><span>动作风格</span>
+                <div class="daily-switch"><button data-style="lively">轻快</button><button data-style="calm">优雅</button></div>
+              </div>
+              <button type="button" class="drawer-link" data-detail="surfaces" aria-controls="detail-surfaces" aria-expanded="false">贴图检查<span>法线、深度、材质、底色</span></button>
+              <button type="button" id="to-daily-body" class="drawer-link">互动演示<span>发束、衣料、口型等 7 项</span></button>
+            </section>
+            <section id="detail-surfaces" class="drawer-leaf" hidden>
+              <div class="surface-grid" aria-label="预览贴图">
+                <button data-lamp="normal">法线</button><button data-lamp="depth">深度</button>
+                <button data-lamp="material">材质</button><button data-lamp="albedo">底色</button>
+              </div>
+              <p class="daily-guidance" id="map-note" role="status">选择一项，在当前角色上检查贴图。</p>
+              <button type="button" class="daily-text" id="end-map">恢复光照</button>
+            </section>
             <section id="daily-feel" class="daily-panel" hidden>
               <div class="rig-options">
+                <div class="daily-row"><span>动作风格</span><div class="daily-switch">
+                  <button data-style="lively">轻快</button><button data-style="calm">优雅</button>
+                </div></div>
                 <label class="daily-range">拖动幅度<input type="range" id="daily-drag" min="65" max="145" step="5" value="100"><output>100%</output></label>
                 <label class="daily-range">柔软度<input type="range" id="daily-softness" min="60" max="150" step="5" value="100"><output>100%</output></label>
                 <label class="daily-range">按压回弹<input type="range" id="daily-pressure" min="0" max="135" step="5" value="100"><output>100%</output></label>
+                <label class="daily-range">衣料惯性<input type="range" data-tune="intensity" min="0" max="135" step="5" value="100"><output>100%</output></label>
+                <label class="daily-range">发梢跟随<input type="range" data-tune="wave" min="0" max="150" step="5" value="100"><output>100%</output></label>
                 <div class="hair-choice"><label for="daily-palm">垂手</label>
                   <select id="daily-palm"><option value="hang">自然侧垂</option><option value="drape">手背向前</option><option value="easy">掌心向前</option></select>
                 </div>
@@ -380,6 +446,13 @@
   <script src="daily/footwear.js"></script>
   <script src="daily/forms.js"></script>
   <script src="daily/wardrobe.js"></script>
+  <script src="assets/asuna/daily/relief.js"></script>
+  <script src="assets/asuna/daily/portrait/registration.js"></script>
+  <script src="daily/portrait.js"></script>
+  <script src="daily/shoulder.js"></script>
+  <script src="daily/light.js"></script>
+  <script src="daily/performance.js"></script>
+  <script src="daily/stance.js"></script>
   <script src="daily/tailoring.js"></script>
   <script src="daily/pressure.js"></script>
   <script src="arm-rig.js"></script>
@@ -391,7 +464,9 @@
   <script src="assets/asuna/daily/patterns.js"></script>
   <script src="daily/fitting.js"></script>
   <script src="daily/controls.js"></script>
-  <script src="engine.js?v=8"></script>
+  <script src="daily/scenes.js"></script>
+  <script src="daily/panel.js"></script>
+  <script src="engine.js?v=9"></script>
   <script type="module" src="companion.mjs?v=4"></script>
 </body>
 </html>

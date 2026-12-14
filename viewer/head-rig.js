@@ -217,6 +217,14 @@
     const eyeBit=l.side==='L'?2:4;
     let read=faceBit,write=0;
     switch(type){
+      case 'stage':
+        if(l.jewel?.startsWith('ear')&&faceBit){
+          gl.enable(gl.STENCIL_TEST);
+          gl.stencilMask(0);
+          gl.stencilFunc(gl.EQUAL,0,faceBit);
+          gl.stencilOp(gl.KEEP,gl.KEEP,gl.KEEP);
+        }else gl.disable(gl.STENCIL_TEST);
+        return;
       case 'head_base': read=0;write=1;break;
       case 'eye_sclera': write=eyeBit;break;
       case 'eye_iris': read|=eyeBit;break;
@@ -229,7 +237,7 @@
         gl.stencilFunc(gl.ALWAYS,bodyBit,0);
         gl.stencilOp(gl.KEEP,gl.KEEP,gl.REPLACE);
         return;
-      case 'stage': case 'front_hair': case 'back_hair':
+      case 'front_hair': case 'back_hair':
         gl.disable(gl.STENCIL_TEST);return;
     }
     gl.enable(gl.STENCIL_TEST);

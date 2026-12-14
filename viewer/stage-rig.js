@@ -61,13 +61,28 @@
     promise:744,salute:896,cheer:910,open_arms:1115,braid:886,stretch:1048,
     breath:787,step:962,heel:776,knee:881,ankle:834,backstep:793
   };
+  // Half-length greetings bend forward first (DailyMotion.posture). Use
+  // their own reach including the approach, not the full-stage backswing.
+  const bustReach={
+    wave:692,peace:720,heart:652,thumb:646,ok:751,point:825,present:668,
+    promise:635,salute:696,cheer:679,open_arms:876,braid:715,breath:726
+  };
   function camera(viewer,mode){
     if(viewer.stage?.daily&&mode!=='stage'){
       const cv=viewer.canvas,h=Math.max(1,cv.clientHeight),w=cv.clientWidth;
       const small=window.innerWidth<=680;
       const top=small?Math.min(86,h*.23):Math.min(h*.13,54);
       const bottom=small?Math.min(h*.19,57):Math.min(h*.2,72);
-      const portrait=mode==='bust',feet=mode==='feet',hand=mode==='hands';
+      const bust=mode==='bust',feet=mode==='feet',hand=mode==='hands';
+      if(mode==='portrait'){
+        // Include the crown, the clavicles and the earrings with room for
+        // the near lock to swing. Use the same support foot as full view.
+        const inset=small?Math.min(top,49):top;
+        const z=Math.min((h-inset-bottom)/595,Math.max(1,viewer.frameWidth||w)/492);
+        const mid=445+clamp(((h-inset-bottom)/z-595)*.32,0,146);
+        return {x:(viewer.frameShift||0)-(viewer.stage.locomotion?.base||0)*z/h,
+          y:(bottom-inset)*.5/h+(mid-768)*z/h,zoom:z*1536/h};
+      }
       if(mode==='fabric'){
         // Fit the highest collar and longest hem. Reserve space for the view
         // buttons and keep the two shoulder seams visible on a narrow phone.
@@ -79,9 +94,9 @@
         const mid=upper+safe/(2*z);
         return {x:(512-center)*z/h,y:bottom*.5/h+(mid-768)*z/h,zoom:z*1536/h};
       }
-      let head=feet?1244:hand?460:portrait?143:118;
-      let foot=feet?2725:hand?1550:portrait?1355:2697;
-      if(mode==='full'&&viewer.stage.action?.name==='stretch')head=-84;
+      let head=feet?1244:hand?460:bust?143:118;
+      const foot=feet?2725:hand?1550:bust?1355:2697;
+      if((mode==='full'||bust)&&viewer.stage.action?.name==='stretch')head=-84;
       let mid=(head+foot)*.5,cx=512;
       if(hand){
         const a=viewer.stage.arms[viewer.stage.settings.side];
@@ -89,17 +104,20 @@
         cx=.26*512+.74*palm[0];mid=.22*824+.78*palm[1];
       }
       const stage=viewer.stage,action=stage.action;
-      let span=hand?839:feet?1136:portrait?1170:w<500?1376:1780;
-      if(mode==='full'&&action&&sweepRadius[action.name]){
-        const side=action.side==='L'?-1:1,extent=sweepRadius[action.name];
+      let span=hand?839:feet?1136:bust?926:w<500?1376:1780;
+      if((mode==='full'||bust)&&action&&sweepRadius[action.name]){
+        const side=action.side==='L'?-1:1;
+        const extent=(bust&&bustReach[action.name])||sweepRadius[action.name];
         const limit=w*(foot-head)/(h-top-bottom);
         const twoArms=['open_arms','stretch','breath','heel','knee','step','cheer','ankle','backstep'].includes(action.name);
-        const pan=twoArms?0:clamp(extent-Math.max(span,limit)/2,0,Math.min(190,(extent-584)/2));
+        const reserve=bust?432:584;
+        const pan=twoArms?0:clamp(extent-Math.max(span,limit)/2,0,Math.min(190,(extent-reserve)/2));
         cx+=side*pan;
         span=Math.max(span,(extent-pan)*2);
       }
       cx+=stage.locomotion?.base||0;
       const z=Math.min((h-top-bottom)/(foot-head),w/span);
+      if(bust&&z>0)mid+=clamp(((h-top-bottom)/z-(foot-head))*.36,0,256);
       return {x:(512-cx)*z/h,y:(bottom-top)*.5/h+(mid-768)*z/h,zoom:z*1536/h};
     }
     if(mode==='bust'&&window.innerWidth>980)return viewer.currentChar.camera.bust;
@@ -133,7 +151,9 @@
       this.daily=!!(root.DailyWardrobe&&root.ArmControl&&root.DailyMotion&&root.DailyGait);
       if(this.daily){
         this.locomotion=new DailyGait.Locomotion();
+        if(root.DailyStance)this.stance=new root.DailyStance();
         if(root.DailyPressure)this.pressure=new root.DailyPressure();
+        if(root.DailyPerformance)this.performance=new root.DailyPerformance();
         if(root.DailyTailoring)this.tailoring=new root.DailyTailoring();
         this.settings={side:'L',hold:false,tempo:1,drag:1,softness:1};
         this.gear=DailyWardrobe.read();
@@ -189,7 +209,10 @@
     press(c){
       const limb=['hand','wrist','elbow','upper','shoulder','forearm','sleeve'];
       if((this.daily?limb:['hand','wrist']).includes(c.part))this.arms[c.side]?.press(c);
-      this.locomotion?.press(c);
+      // The outfit's upper panel has a local, clavicle-pinned drag. The
+      // waist and belt still transfer weight and initiate a follow step.
+      c.onPanel=c.part==='armor'&&this.byId[c.layerId]?.sewn===true;
+      if(!c.onPanel)this.locomotion?.press(c);
       this.pressure?.press(this,c);
       if(this.daily&&['shoe','hand','wrist'].includes(c.part)){
         // Grip is anchored in bone space. A new shoe angle or palm cel
@@ -205,7 +228,7 @@
       for(const a of Object.values(this.arms))a.release();
       this.locomotion?.release(c,cancel);
       this.pressure?.release(c,cancel);
-      if(cancel||!c)return;
+      if(cancel||!c||c.onPanel)return;
       if(this.daily&&c.kind==='hold'&&this.viewer.rigOptions.touch){
         const hold={hand:'promise',wrist:'thumb',shoulder:'stretch',shoe:'ankle',knee:'knee',shin:'backstep',
                     belt:'hip',waist:'hip',sideHair:'braid',cheek:'smile',armor:'breath'};
@@ -259,9 +282,10 @@
             this.idleIndex=n+1;this.idleWait=0;this.idleNext=20+Math.sin(n*41)*6;
           }
         }else this.idleWait=0;
-        if(v.cameraMode==='full'&&v.autoFit&&this.framed!==this.action&&!v.pointer?.leftDown&&!v.pointer?.rightDown){
+        if((v.autoFit&&v.cameraMode==='full'||v.autoBust&&v.cameraMode==='bust')&&
+            this.framed!==this.action&&!v.pointer?.leftDown&&!v.pointer?.rightDown){
           this.framed=this.action;
-          Object.assign(v.camTarget,this.camera('full'));
+          Object.assign(v.camTarget,this.camera(v.cameraMode));
         }
         this.fitFullBodyPan();
         if(v.cameraMode==='hands'&&v.autoHand&&!v.pointer?.leftDown&&!v.pointer?.rightDown){
@@ -301,7 +325,11 @@
         bz:sway*17+sin(phase-.6)*(fan?3.5:4.8)+cue*4.5,
         gx:clamp(lead[0]*.9*(1-accent),-.68,.68),gy:.09+lead[1]+.1*lift};
     }
-    body([x,y]){return point(this.frame,x-this.px,y-this.py);}
+    body([x,y]){
+      const p=point(this.frame,x-this.px,y-this.py);
+      if(this.stance&&y<1060)this.stance.joint(x,y,p);
+      return p;
+    }
     step(dt,st){
       if(this.motion&&this.danceWeight>0){
         const p=this.motion.pose,w=this.danceWeight;
@@ -315,6 +343,7 @@
       this.px=pivot.x*1024;this.py=pivot.y*1536;
       const theta=st.bodyZ*.45;
       this.frame=frame([this.px+st.bodyX*.028*1024,this.py+(st.bounceY-st.breath*.01)*1536],-theta,0,1);
+      this.stance?.step(st,dt);
       this.legs.step(this,st,dt);
       for(const [i,s] of ids.entries()){
         const a=this.arms[s];
@@ -340,6 +369,7 @@
         c.liveU=(root[0]+x*cos(angle)+y*sin(angle))/1024;
         c.liveV=(root[1]+y*cos(angle)-x*sin(angle))/1536;
       }
+      this.performance?.step(this,st,dt);
       this.tailoring?.step(this,st,dt);
       this.pressure?.step(this,dt);
       st.arms=this.arms;st.daily=this.settings;
@@ -362,7 +392,8 @@
       out[k+1]=(m[1]+m[4]*(x-sx+fx)+m[5]*(y-sy+fy))/1536;
       if(this.daily&&layer.material==='shoulder'){
         const f=fade((y-sy+49)/119);
-        const tx=q[0]+q[2]*dx+q[3]*dy,ty=q[1]+q[4]*dx+q[5]*dy;
+        this.stance?.at(x,y);
+        const tx=q[0]+q[2]*dx+q[3]*dy+(this.stance?.dx||0),ty=q[1]+q[4]*dx+q[5]*dy+(this.stance?.dy||0);
         out[k]=lerp(tx/1024,out[k],f);
         const lifted=fade((a.shoulderAngle-83*PI/180)/.94);
         const tuck=fade((y-sy+33)/231);
@@ -440,6 +471,7 @@
       gl.bindBuffer(gl.ARRAY_BUFFER,mesh.posBuf);gl.bufferSubData(gl.ARRAY_BUFFER,0,dest);
     }
     deform(gl,l,st){
+      if(l.slot==='jewel')return this.performance.accessory(this,gl,l,st);
       if(l.slot==='bodice')return this.viewer.deformGarment(l,st);
       if(l.slot==='wisp')return this.wisp(gl,l,st);
       const {baseUV:uv,deformedPos:out,posBuf}=l.mesh,{slot,side,meta}=l;
@@ -464,7 +496,7 @@
           m=frame(this.body(AsunaStageParts.joints['tail_'+side]),-this.legs.lean,0,1);break;
       }
       if(l.mirror)sx*=l.mirror;
-      if(this.daily&&!this.baseOnly&&!this.hiddenParts?.has('arm_'+(side==='L'?'left':'right'))&&l.part==='base_lower'&&['sport','knight','sailor','iris','amber'].includes(this.gear.sleeves))sx*=.79;
+      if(this.daily&&!this.baseOnly&&!this.hiddenParts?.has('arm_'+(side==='L'?'left':'right'))&&l.part==='base_lower'&&['sport','knight','sailor','iris','amber','celeste'].includes(this.gear.sleeves))sx*=.79;
       if(this.daily&&!this.baseOnly&&l.part==='base_shin'&&this.gear.socks!=='crew'&&!this.hiddenParts?.has(this.gear.socks==='knight'?'shin_'+side:'sock_'+this.gear.socks+'_'+side))sx*=this.gear.socks==='knight'?.79:.94;
       if(this.daily&&!this.baseOnly&&l.part==='base_thigh'&&this.legwear.thigh==='tights'&&!this.hiddenParts?.has('sock_thigh_L'))sx*=.91;
       if(this.daily&&!this.baseOnly&&!this.hiddenParts?.has('knee_L')&&l.part==='base_knee'&&this.legwear.knee==='knight')sx*=.81;
@@ -499,6 +531,10 @@
       l.sheen=silk?clamp((flow+(hem?.pullX||0)*.46+(hem?.lagX||0)*.55)/98,-1,1)
         *(satin?1:.74):0;
       const delta=this.fabricDelta||=[0,0];
+      const depthScale=this.stance&&['cap','fore','sleeve','hand'].includes(slot)?
+        root.DailyShoulder.scale(a,this):1;
+      const deltoid=l.part==='base_upper'&&root.DailyShoulder?.exposed(this)?
+        root.DailyShoulder.capScale(a.cap[2]):1;
       for(let k=0;k<uv.length;k+=2){
         const u=uv[k],v=uv[k+1];
         let x=(u*width-ox)*sx,y=(v*height-oy)*sy;
@@ -570,6 +606,7 @@
               const cover=1-fade((y-50)/137);
               x*=1-.19*cover;if(y<0)y*=.69;
             }
+            if(y<0)y*=deltoid;
             x*=1-.14*fade((y-118)/160);
           }
         }else if(slot==='shoe'&&l.role){
@@ -663,7 +700,7 @@
                 x+=loose*hem.lagX;
                 y+=loose*hem.lagY;
               }
-              if(!satin){
+              if(l.part==='jade_skirt'){
                 // The jade tassel is part of the embroidery drawing. Ease
                 // its distal strands without moving the knot or waistband.
                 const t=fade((v-.18)/.41)*fade((.74-v)/.15);
@@ -680,6 +717,13 @@
               y+=local*dy/limit;
             }
           }
+        }
+        x*=depthScale;
+        if(slot==='skirt'&&this.stance){
+          const f=1-.66*fade((y-30)/360);
+          const a=this.stance;
+          y-=x*a.hipSin*.078*f;
+          x+=f*(x*(a.hipCos-1)+a.hipSin*(30-44*fade(abs(x)/221)));
         }
         let X=(m[0]+x*m[2]+y*m[3])/1024,Y=(m[1]+x*m[4]+y*m[5])/1536;
         if(ankleJoin&&y<65){

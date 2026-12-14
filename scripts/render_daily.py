@@ -20,7 +20,8 @@ CAPTURE = """([name,gear,phase,width,height,span,mid])=>{
   for(const a of Object.values(s.arms)){
     a.control=null;a.cuff=a.swing=a.drape=0;a.grip=null;a.fadeAge=1;
   }
-  if(name)s.gesture(name,'L');
+  s.performance.light=name.startsWith('light-')?name.slice(6):'original';
+  if(name&&!name.startsWith('light-'))s.gesture(name,'L');
   v.time=1.7;
   let state;
   v.manualOverride.add('eyeL');v.manualOverride.add('eyeR');
@@ -56,8 +57,10 @@ def build(port):
             def write(key, opts):
                 data = page.evaluate(CAPTURE, opts).split(",")[1]
                 (DEST / (key + ".png")).write_bytes(base64.b64decode(data))
-            for gear in ("knight", "sailor", "sport", "amber", "iris", "pearl", "lilac", "satin", "jade"):
+            for gear in ("knight", "sailor", "sport", "amber", "iris", "pearl", "lilac", "satin", "jade", "celeste", "silk"):
                 write(gear, ["", gear, 0, 248, 354, 1330, 801])
+            for mode in ("original", "dusk", "candle", "moon"):
+                write("light-"+mode, ["light-"+mode, "celeste", 0, 244, 196, 632, 480])
             for name, group in page.evaluate("Object.entries(DailyMotion.catalog).map(([k,v])=>[k,v.group])"):
                 if group == "hand":
                     continue

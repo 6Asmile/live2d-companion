@@ -1,0 +1,18 @@
+{
+  "repo": "https://github.com/pengx17/live2d-forge",
+  "revision": "8fd18e6f23bdf958601f1f5d784545f619697630",
+  "directory": "stage/relight_maps",
+  "license": "LICENSE",
+  "files": {
+    "bg_atelier.webp": "45d5998a994914507bff6c14134dad2c62471549",
+    "bg_balcony.webp": "0d5eb3e84001c7a68b8b46f2ad424638d2d2f5d3",
+    "bg_conservatory.webp": "820190cc804b20134fc2a3089018d96119a14c86",
+    "bg_observatory.webp": "edbc591ba52911f2eed8a84c38044a474e3e324d",
+    "bg_rain_study.webp": "5fdb240f0d9b682cd5cc8556806234fc6e41db05",
+    "thumb_atelier.webp": "7347763b9256cab524afd443932f354bcaf3ebff",
+    "thumb_balcony.webp": "2da8aa6cd098b02cd38f954495e955cbdb52f170",
+    "thumb_conservatory.webp": "8153caaedc5cc0b179daf9957d49f2dd191f6582",
+    "thumb_observatory.webp": "1a8565dda9e5bf7a829585313e0aad0460d54da3",
+    "thumb_rain_study.webp": "be950d1469a40da2cdf4a1b1a02b17635351e094"
+  }
+}

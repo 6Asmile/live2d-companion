@@ -14,6 +14,16 @@
 - `viewer/assets/asuna/stage/score.json` 是两套新编单人练习数据，动作解算见 `viewer/stage-motion.js`。`scripts/rhythm.js` 生成两种速度的练习伴奏。预设名称标示风格来源，未附电影片段、原曲、原唱或他人的舞蹈录屏。
 - `viewer/assets/asuna/stage/audio/` 中的中文开场和收尾采用 Windows Microsoft Yaoyao 本机合成。语音来源及文本见 `playlist.json`。本地选择的伴奏和个人录音只在浏览器页面内使用。
 
+## 0.7.0 日常版
+
+画室、雨夜书房、观星台、花房和露台取自 Peng Xiao 的 [Live2D Forge 场景库](https://github.com/pengx17/live2d-forge/tree/8fd18e6f23bdf958601f1f5d784545f619697630/stage/relight_maps)。[场景清单](source/asuna_daily/forge/scenes.json) 记录上游版本及十个 Git blob 的 SHA-1。五张原图和对应的五张缩略图原样放在 `viewer/assets/asuna/daily/scenes/`，沿用[上游 MIT 许可](source/asuna_daily/forge/LICENSE)。
+
+特写用的脸、眉、眼、嘴和前发取自本项目既有的 [Google Flow 分层](source/asuna_refined/parts/rig_manifest.json)。[登记脚本](scripts/register_portrait.mjs) 将其中 18 张透明 PNG 原样复制到 `viewer/assets/asuna/daily/portrait/`，并记录它们在 1752 × 2336 母图上的范围。光影、肩颈衔接和转身由浏览器实时计算。文档中的场景图为本项目界面截图。
+
+月白服装、饰物和参考实现来自 [Live2D Forge](https://github.com/pengx17/live2d-forge/tree/67091bb85f9906e5092a591d4e84464489303b4c)。作者 Peng Xiao，项目采用 [MIT 许可](source/asuna_daily/forge/LICENSE)。[原始层清单](source/asuna_daily/forge/layers.json) 记录原始包与每层的校验值。只复用原创演示角色 Celeste 的衣料、缎带及首饰图层。离线提取命令为 `node scripts/import_forge.cjs 本地模型包路径`。不需要外部角色、配音或联网运行时。
+
+[EvoLink 示例库](https://github.com/EvoLinkAI/Awesome-Nano-Banana-3-usecases-library) 与[分层和光照示例](https://evolink.ai/nano-banana-3-prompts) 用于了解设计方法。本地绘制与材质估计见[日常光影](docs/lighting.md)。
+
 ## 0.6.0 日常版
 
 新图板位于 [source/asuna_daily/atelier](source/asuna_daily/atelier/)。本轮使用 ImageGen 按现有角色的画风与用户提供的穿搭参考生成分离素材，每张 PNG 对应一个同名 TXT，记录制作提示词。

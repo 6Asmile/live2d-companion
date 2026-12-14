@@ -1,0 +1,64 @@
+/* All controls use the daily drawer. Only the optional landmark SVG sits
+   over the canvas, outside the hit-test and accessibility trees. */
+body:not(.stage-enabled) #app [data-page=lighting],
+body:not(.stage-enabled) #app #daily-points,#daily-points{display:none}
+#daily-points.marked{display:block;position:fixed;pointer-events:none;z-index:3;overflow:hidden}
+#daily-points path{stroke:#ffe0c3;stroke-width:1;fill:none}
+#daily-points text{fill:#fff2df;paint-order:stroke;stroke:#211c26;stroke-width:3;
+  font:500 12px "Microsoft YaHei",sans-serif}
+#daily-points circle{fill:#ffdec9;stroke:#392a34;stroke-width:1.5}
+body.stage-enabled #app[data-light=dusk]:not(.bg-light,.bg-chroma){
+  background:radial-gradient(ellipse 45% 63% at var(--middle) 51%,#70403b 0%,transparent 96%),#1e1525}
+body.stage-enabled #app[data-light=candle]:not(.bg-light,.bg-chroma){
+  background:radial-gradient(ellipse 40% 72% at calc(var(--middle) - 9%) 59%,#67402b 0%,transparent 85%),#171015}
+body.stage-enabled #app[data-light=moon]:not(.bg-light,.bg-chroma){
+  background:radial-gradient(ellipse 36% 62% at var(--middle) 32%,#304167 0%,transparent 96%),#0e111e}
+body.stage-enabled #app[data-light=map]:not(.bg-light,.bg-chroma){background:#211f27}
+#daily-acting{margin:9px 0 4px}
+#daily-acting h3{margin:12px 0 0;font-size:12px}
+#stage-dock .acting-list,#stage-dock .surface-grid,#stage-dock .light-grid{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:7px 0 13px}
+#stage-dock :is(.acting-list,.light-grid,.surface-grid) button{
+  display:flex;align-items:center;justify-content:flex-start;gap:8px;color:#eee5eb;
+  font-size:12.5px;line-height:1.45;background:#fff2ef08;padding:9px;
+  border:1px solid #fff6eb14;border-radius:10px;box-shadow:none;min-width:0;cursor:pointer;white-space:nowrap}
+#stage-dock .surface-grid button{justify-content:center}
+#stage-dock .acting-list button i{font:italic 15px/1.2 Georgia,serif;color:#f3c699}
+#stage-dock .acting-list button.daily-text{border-color:transparent;background:none;color:var(--rose);justify-content:center}
+#stage-dock #acting-hint{min-height:36px;margin:0;padding:0 1px;
+  color:#bfaebe;font-size:11.5px;line-height:1.6;user-select:none}
+#stage-dock .light-grid button {display:grid;grid-template-columns:100%;grid-template-rows:auto auto;gap:0;
+  overflow:hidden;padding:0;text-align:center;border-radius:13px}
+#stage-dock .light-grid img{display:block;align-self:end;pointer-events:none;
+  width:100%;aspect-ratio:244/196;object-fit:cover;background:linear-gradient(160deg,#514350,#221e28)}
+#stage-dock .light-grid [data-lamp=dusk] img{background:linear-gradient(145deg,#905855,#2c1e2c)}
+#stage-dock .light-grid [data-lamp=candle] img{background:linear-gradient(50deg,#8c512c,#271918)}
+#stage-dock .light-grid [data-lamp=moon] img{background:linear-gradient(145deg,#405684,#191b2d)}
+#stage-dock .light-grid span{padding:8px 2px}
+#stage-dock :is(.acting-list,.surface-grid,.light-grid) button:hover{border-color:#f5c6b973;background:#ffdecb16}
+#stage-dock :is(.acting-list,.surface-grid,.light-grid) button[aria-pressed=true]{
+  background:#cd8d762a;color:#ffccb6;border-color:#ffbea986}
+#daily-lighting .light-status{margin-top:12px}
+#daily-lighting .daily-range:has(:disabled){opacity:.55}
+#stage-dock .drawer-link#to-daily-body{margin-top:0}
+#stage-dock #jewel-choices{margin:-7px 0 7px}
+#stage-dock #daily-outfits [data-outfit=silk],#stage-dock #daily-outfits [data-outfit=celeste]{order:-1}
+#stage-dock #daily-outfits [data-outfit=silk]{order:-2}
+#stage-dock #daily-outfits [data-outfit=silk] img,#stage-dock #daily-outfits [data-outfit=celeste] img{
+  background:radial-gradient(ellipse at 50% 64%,#e0a46621,transparent 74%)}
+@media(max-width:760px),(max-height:550px){
+  #stage-dock .acting-list button{padding:8px 4px;gap:4px;font-size:11.5px;justify-content:center}
+  #stage-dock .acting-list button i{font-size:13px}
+  #stage-dock .daily-nav button{padding-block:6px;gap:3px;min-height:46px}
+  #stage-dock .light-grid span{padding:6px 0}
+}
+@media(max-width:374px){
+  #stage-dock .acting-list button{font-size:11px}
+  #stage-dock .light-grid button{font-size:12px}
+  #stage-dock #mark-points{font-size:11px}
+  #stage-dock .light-status .daily-switch button{padding-inline:9px}
+}
+@media(max-height:411px) and (orientation:landscape){
+  #stage-dock .daily-nav button{min-height:40px;padding:3px 0;font-size:10.5px}
+  #stage-dock .daily-nav svg{height:17px}
+}

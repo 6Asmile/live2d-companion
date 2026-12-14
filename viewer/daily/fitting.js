@@ -34,8 +34,11 @@
     }
     if(changes.thigh&&changes.thigh===changes.socks)changes.thigh='auto';
     if(changes.knee&&changes.knee===changes.socks)changes.knee='auto';
-    const base=wardrobe.presets[changes.top];
-    if(families.size===1&&base&&changes.top===changes.lower&&(changes.shoes||base.lining)){
+    // The Celeste sheet has an optional cardigan and reuses existing shoes.
+    // A top-only replacement still keeps the rest of the current outfit.
+    const set=changes.top==='celeste'&&changes.lower==='celeste';
+    const base=set&&!changes.sleeves?wardrobe.presets.silk:wardrobe.presets[changes.top];
+    if(families.size===1&&base&&changes.top===changes.lower&&(changes.shoes||base.lining||set)){
       return wardrobe.validate({...base,...changes});
     }
     return wardrobe.validate({...original,...changes});

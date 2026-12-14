@@ -89,6 +89,7 @@
   uniform vec4 u_textureRect;
   uniform vec4 u_faceFrame;
   uniform vec2 u_faceLight;
+  ${window.DailyLight.chunk}
   out vec4 outColor;
   void main() {
     if (u_poseMix.x + u_poseMix.y == 0.0 &&
@@ -202,7 +203,7 @@
         vec3 bloom=vec3(.018,-.008,-.003)*u_skinContact*falloff*max(u_pressure.w,0.0);
         tex.rgb=clamp(tex.rgb*(1.0+relief*response)+bloom*tex.a,vec3(0.0),vec3(tex.a));
       }
-      outColor = vec4(tex.rgb * u_opacity, a);
+      outColor = vec4(finishSurface(tex.rgb,tex.a) * u_opacity, a);
     }
   }`;
 
@@ -506,7 +507,7 @@
       this.wireProg = createProgram(this.gl, VERT_SRC, WIRE_FRAG_SRC);
       this.uniforms={};
       for(const name of ['resolution','camOffset','camZoom','charAspect','opacity','clipUV',
-          'maskThreshold','textureRect','tex','cast','shadow','faceFrame','faceLight','pressure','skinContact','sheen','turnTex','flexTex','poseMix','thread','edgeA','edgeB','edgeC']){
+          'maskThreshold','textureRect','tex','cast','shadow','faceFrame','faceLight','pressure','skinContact','sheen','turnTex','flexTex','poseMix','thread','edgeA','edgeB','edgeC',...DailyLight.uniforms]){
         this.uniforms[name]=this.gl.getUniformLocation(this.texProg,'u_'+name);
       }
 
@@ -519,7 +520,7 @@
       };
       this.bgMode = 0;
       const viewQuery=new URLSearchParams(location.search);
-      this.cameraMode = ['feet','hands','bust','full','fabric'].includes(viewQuery.get('view')) ? viewQuery.get('view') :
+      this.cameraMode = ['feet','hands','bust','full','fabric','portrait'].includes(viewQuery.get('view')) ? viewQuery.get('view') :
         viewQuery.has('classic') ? 'bust' : 'full';
 
       // 相机与角色整体位移（左键拖空白区域移动 charPos，右键拖平移 cam）
@@ -762,24 +763,25 @@
       // cannot publish stale layers or leak a partially populated VAO list.
       const useStage=window.AsunaStageRig?.preset(cfg);
       const originals=cfg.rigVersion===2 && !this.hasStencil ? HeadRig.mergedEyes(cfg) : cfg.layers;
-      const layers=useStage?AsunaStageRig.layers(originals):originals;
+      const layers=useStage?DailyPortrait.register(AsunaStageRig.layers(originals)):originals;
       const defs=useStage?layers.concat(AsunaStageRig.descriptors(layers)):layers;
       // Several meshes sample the same artwork (hair guides, left/right
       // boots and knees). Decode, upload and release each image only once.
       const sourceMap=new Map();
       const sources=defs.map(l=>{
-        const key=l.procedural||l.src;
+        const key=l.procedural||l.pigment||l.src;
         if(!sourceMap.has(key))sourceMap.set(key,l.procedural==='blush'?createBlushCanvas(cfg):
-          l.procedural==='floor'?AsunaStageRig.shade():loadImage(l.src,()=>ticket===this.loadTicket));
+          l.procedural==='floor'?AsunaStageRig.shade():loadImage(key,()=>ticket===this.loadTicket));
         return sourceMap.get(key);
       });
       const envelope=cfg.voice?fetch(cfg.voice.envelope).then(r=>{
         if(!r.ok)throw new Error('语音分析文件载入失败');
         return r.json();
       }):null;
-      let images,voiceData;
+      let images,voiceData,relief;
       try {
-        [images,voiceData]=await Promise.all([Promise.all(sources),envelope]);
+        [images,voiceData,relief]=await Promise.all([Promise.all(sources),envelope,
+          useStage&&!this.relief?loadImage('assets/asuna/daily/relief.png',()=>ticket===this.loadTicket):null]);
       } catch(error) {
         if(ticket===this.loadTicket){
           overlay.classList.add('hidden');
@@ -797,6 +799,7 @@
         gl.deleteVertexArray(l.mesh.vao);
         for(const name of ['posBuf','uvBuf','triEbo','wireEbo'])gl.deleteBuffer(l.mesh[name]);
       }
+      if(relief)this.relief=DailyLight.upload(gl,relief);
       this.currentChar=cfg;
       this.hairRig=cfg.headRig&&cfg.garmentRig?new HairRig(cfg):null;
       this.garmentRig=cfg.garmentRig?new GarmentRig(cfg):null;
@@ -862,8 +865,12 @@
       this.cameraMode = mode;
       this.autoHand = mode==='hands';
       this.autoFit=mode==='full';
+      this.autoBust=mode==='bust';
       if(this.stage)this.stage.framed=this.stage.action;
-      document.body.dataset.camera=mode;
+      if(document.body.dataset.camera!==mode){
+        document.body.dataset.camera=mode;
+        this.sizeSurface();
+      }
       const btn = document.getElementById('btn-camera-mode');
       const presets = this.currentChar ? this.currentChar.camera : {
         bust: { x: -0.02, y: -0.44, zoom: 1.72 },
@@ -882,7 +889,7 @@
         this.charPos.x = 0;
         this.charPos.y = 0;
       }
-      btn.textContent = mode === 'bust' ? '视角：半身' : mode==='stage'?'视角：舞台':mode==='hands'?'视角：手部':mode==='feet'?'视角：脚步':mode==='fabric'?'视角：衣装':'视角：全身';
+      btn.textContent = '视角：'+({bust:'半身',portrait:'特写',stage:'舞台',hands:'手部',feet:'脚步',fabric:'衣装',full:'全身'})[mode];
       document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===mode));
     }
 
@@ -959,6 +966,7 @@
         appEl.classList.remove('bg-light', 'bg-chroma');
         if (bgClasses[this.bgMode]) appEl.classList.add(bgClasses[this.bgMode]);
         e.currentTarget.textContent = bgNames[this.bgMode];
+        window.DailyPanel?.backdrop();
       });
 
       document.getElementById('btn-camera-mode').addEventListener('click', () => {
@@ -1142,7 +1150,7 @@
       const painted=this.stage?.drawList||this.layers;
       for(let i=painted.length-1;i>=0;--i){
         const l=painted[i], b=l.bounds;
-        if(!l.visible || l.opacity<.05 || !l.alphaMap || l.procedural)continue;
+        if(l.slot==='jewel'||!l.visible || l.opacity<.05 || !l.alphaMap || l.procedural)continue;
         if(!l.slot&&!['body_base','neck','head_base','front_hair','back_hair'].includes(l.deformType))continue;
         if(b&&(u<b[0]||v<b[1]||u>b[2]||v>b[3]))continue;
         const point=HeadRig.pick(l.mesh,u,v,pin);
@@ -1430,7 +1438,7 @@
           // Pan directly under the right button. Apply the same displacement
           // to both ends of an active zoom so the next wheel tick cannot
           // cancel a pan that was still waiting for camera interpolation.
-          this.autoHand=this.autoFit=false;
+          this.autoHand=this.autoFit=this.autoBust=false;
           this.cam.x+=dx*scale;
           this.cam.y-=dy*scale;
           this.camTarget.x+=dx*scale;
@@ -1447,7 +1455,7 @@
               }
               c.claimAxes(this.manualOverride);
               p.headDrag.move(e.clientX-c.downX,e.clientY-c.downY,e.timeStamp);
-            }else if(['armor','waist','belt'].includes(c.part)){
+            }else if(!c.onPanel&&['armor','waist','belt'].includes(c.part)){
               this.react.bodyZ=clamp(c.dx*52,-12,12);
               this.react.faceX=clamp(c.dx*40,-14,14);
               this.react.faceY=clamp(-c.dy*40,-12,12);
@@ -1633,7 +1641,7 @@
         const x=(e.clientX-rect.left-rect.width/2)/rect.height;
         const y=.5-(e.clientY-rect.top)/rect.height;
         const factor = e.deltaY < 0 ? 1.09 : 1 / 1.09;
-        this.autoHand=this.autoFit=false;
+        this.autoHand=this.autoFit=this.autoBust=false;
         AvatarMotion.zoomAt(this.camTarget,this.cam,this.charPos,x,y,factor,this.stage?this.stage.camera('stage').zoom*.55:.55);
       }, { passive: false });
     }
@@ -1645,13 +1653,27 @@
         this.pointer.releasePoint=null;
       }
       const rect = this.canvas.getBoundingClientRect();
-      this.pointer.nx = clamp(((e.clientX - rect.left) / rect.width - 0.5) * 2.0, -1, 1);
+      this.pointer.nx = this.relativeX(e.clientX-rect.left);
       this.pointer.ny = clamp(((e.clientY - rect.top) / rect.height - 0.5) * 2.0, -1, 1);
       this.pointer.active = true;
     }
 
-    resize() {
+    relativeX(x) {
+      return clamp((x-this.frameCenter)*2/Math.max(1,this.frameWidth),-1,1);
+    }
+    sizeSurface() {
       this.chatBelow = window.innerWidth <= 680 && this.canvas.clientHeight < window.innerHeight*.9;
+      // Keep one projection for rendering, picking, annotations and zoom.
+      // Changing the physical crop must not kick the camera sideways while
+      // it is still interpolating between the two lens settings.
+      const rect=this.canvas.getBoundingClientRect();
+      const frame=this.stage?.daily&&this.cameraMode==='portrait'?
+        this.canvas.parentElement.getBoundingClientRect():rect;
+      this.frameWidth=frame.width;
+      this.frameCenter=frame.left-rect.left+frame.width/2;
+      const shift=(this.frameCenter-rect.width/2)/Math.max(1,rect.height);
+      this.cam.x+=shift-(this.frameShift||0);
+      this.frameShift=shift;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const w = Math.floor(this.canvas.clientWidth * dpr);
       const h = Math.floor(this.canvas.clientHeight * dpr);
@@ -1660,6 +1682,9 @@
         this.canvas.height = h;
       }
       this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    }
+    resize() {
+      this.sizeSurface();
       if(this.stage)this.applyCameraMode(this.cameraMode,true);
     }
 
@@ -1749,7 +1774,9 @@
       }
 
       // 轻柔待机微动
-      const idleGain=(this.currentChar?.idleMotionScale ?? 1) * (this.stage?.quiet?.14:.65);
+      const director=this.stage?.performance;
+      const live=director?.direct(this.stage,dt);
+      const idleGain=(this.currentChar?.idleMotionScale ?? 1) * (this.stage?.quiet?.14:.65)*(director?.tone??1);
       targetFaceX += (Math.sin(this.time * 0.85) * 1.8 + Math.sin(this.time * 0.43) * 1.1)*idleGain;
       targetFaceZ += Math.sin(this.time * 0.62) * 1.3*idleGain;
       targetBodyX += Math.sin(this.time * 0.55) * 1.1*idleGain;
@@ -1883,6 +1910,24 @@
         targetGazeX=targetGazeX*(1-follow)+feedback.gx;
         targetGazeY=targetGazeY*(1-follow)+feedback.gy;
       }
+      const stance=this.stage?.stance;
+      if(stance){
+        const blocked=headDrag||director?.cue?.id==='turn';
+        const yieldToStep=Math.min(1,Math.abs(this.stage.locomotion.turn)*2);
+        const a=stance.direct(dt,blocked?0:1-yieldToStep);
+        if(!blocked){
+          const w=Math.abs(a.head);
+          targetFaceX=targetFaceX*(1-.65*w)+24.5*a.head;
+          targetBodyX=targetBodyX*(1-.62*w)+6.25*a.head;
+          targetGazeX+=a.gaze*(1-.74*hover);
+          targetFaceZ-=a.head*1.25;
+        }
+      }
+      if(live&&!this.pointer.leftDown){
+        targetFaceX+=live.x;targetFaceY+=live.y;targetFaceZ+=live.z;
+        targetBodyX+=live.bx;targetBodyZ+=live.bz;
+        targetGazeX+=live.gx;targetGazeY+=live.gy;
+      }
       if(!dynamic)this.bodyMotion.coast=null;
       this.bodyMotion.head(this.params,this.manualOverride,
         clamp(targetFaceX,-30,30),clamp(targetFaceY,-30,30),dt);
@@ -1922,7 +1967,8 @@
 
       const breathPhase = this.toggles.breathing
         ? (dynamic ? AvatarMotion.breath(this.time) : Math.sin(this.time * 1.95)) : 0;
-      const breathVal = breathPhase * this.params.breath;
+      const breathVal = breathPhase * this.params.breath*(director?.tone??1)
+        +(this.toggles.breathing?live?.breath||0:0);
 
       // 物理弹簧子步解算
       const subSteps = Math.max(1,Math.ceil(safeDt*120));
@@ -2008,8 +2054,8 @@
       const audioFrame=voicePlaying?this.voiceEnvelope.frames[Math.floor(this.voice.currentTime*this.voiceEnvelope.rate)]:null;
       if(this.voice && this.motion.name==='talk')motionMouth=audioFrame?.[0] || 0;
       const narration=this.performancePlayer?.narration;
-      const mouth=clamp(narration ? narration.open : this.conversation ? this.conversation.mouth :
-        voicePlaying ? (audioFrame?.[0]||0) : Math.max(this.params.mouth,motionMouth,this.react.surprise*.45),0,1);
+      const mouth=clamp(narration ? narration.open : voicePlaying ? (audioFrame?.[0]||0) :
+        this.conversation ? this.conversation.mouth : Math.max(this.params.mouth,motionMouth,this.react.surprise*.45),0,1);
       const speechRig=this.currentChar?.speechRig;
       const speaking=Boolean(speechRig && this.rigOptions.speech && !this.manualOverride.has('mouth') &&
         (narration || voicePlaying || this.conversation?.state==='speaking'));
@@ -2057,6 +2103,7 @@
         s: this.springs,
       };
       this.stage?.step(dt,st);
+      if(this.stage?.daily&&director?.detail)DailyPortrait.lids(st,this.manualOverride);
       if(this.currentChar?.headRig)st.head=HeadRig.pose(this.currentChar,st,this.rigOptions);
       this.hairRig?.step(dt,st);
       this.garmentRig?.step(dt,st);
@@ -2082,7 +2129,10 @@
         out[k+1]=oy+x*sin+y*cos;
         if(flex)flex.deform(layer,st,k/2,u,v,out,k);
         if(this.stage&&layer.side)this.stage.upper(layer,u,v,out,k);
-        else if(layer.material==='torso')this.stage?.tailoring?.vertex(layer,u,v,out,k);
+        else if(layer.material==='torso'){
+          this.stage?.tailoring?.vertex(layer,u,v,out,k);
+          this.stage?.stance?.cloth(u,v,out,k);
+        }
         minX=Math.min(minX,out[k]);maxX=Math.max(maxX,out[k]);
         minY=Math.min(minY,out[k+1]);maxY=Math.max(maxY,out[k+1]);
       }
@@ -2141,8 +2191,9 @@
       const deformedNeckX = rotNeckX + bodyShiftX * neckStandW + st.bodyX * 0.008 * neckTorsoW;
       const deformedNeckY = rotNeckY + bodyShiftY * neckStandW - st.breath * 0.0055 * neckTorsoW;
 
-      const headFollowX = (deformedNeckX - headPivotX) + st.faceX * 0.007;
-      const headFollowY = (deformedNeckY - headPivotY)
+      const stance=this.stage?.stance;
+      const headFollowX = (deformedNeckX - headPivotX) + st.faceX * 0.007+(stance?.neckX||0);
+      const headFollowY = (deformedNeckY - headPivotY)+(stance?.neckY||0)
         - (st.head?.keys ? Math.min(0, st.faceY) : st.faceY) * 0.004;
       const surfaceZ = layer.surfaceZ !== undefined ? layer.surfaceZ : 0.0;
 
@@ -2155,14 +2206,15 @@
       const side=layer.side;
       const eye=side==='L'?lm.eyeL:lm.eyeR;
       const open=side==='L'?st.eyeL:st.eyeR;
+      const softLids=this.stage?.daily&&this.stage.performance?.detail;
       if (type==='eye_closed') {
         // Keep one dark lid contour during closure. Fading the iris, white
         // and lash together left a translucent second eye under the line.
-        layer.opacity=1-smoothstep(.07,.185,open);
+        layer.opacity=1-(softLids?smoothstep(.14,.225,open):smoothstep(.07,.185,open));
       } else if (type==='eye_lash') {
-        layer.opacity=smoothstep(.065,.145,open);
+        layer.opacity=softLids?smoothstep(.132,.215,open):smoothstep(.065,.145,open);
       } else if (type==='eye_sclera'||type==='eye_iris') {
-        layer.opacity=smoothstep(.075,.108,open);
+        layer.opacity=softLids?smoothstep(.175,.235,open):smoothstep(.075,.108,open);
       } else if (type === 'eye_open_L') {
         layer.opacity = smoothstep(0.05, 0.28, st.eyeL);
       } else if (type === 'eye_open_R') {
@@ -2200,8 +2252,8 @@
         HeadRig.project(layer.topBinding,st.head,0,u,v,out,0);
         const [tx,ty]=rotPoint(out[0],out[1],headPivotX,headPivotY,cosH,sinH);
         const [bx,by]=rotPoint(u,v,bodyPivotX,bodyPivotY,Math.cos(neckAngle),Math.sin(neckAngle));
-        neckDX=(tx+headFollowX-bx-bodyShiftX-st.bodyX*.008)*.36;
-        neckDY=clamp(ty+headFollowY-by-bodyShiftY+st.breath*.0055,-.045,.016)
+        neckDX=(tx+headFollowX-(stance?.neckX||0)-bx-bodyShiftX-st.bodyX*.008)*.36;
+        neckDY=clamp(ty+headFollowY-(stance?.neckY||0)-by-bodyShiftY+st.breath*.0055,-.045,.016)
                -.014*st.head.strength;
       }
       const lock=this.hairRig?.chains[layer.id];
@@ -2286,6 +2338,11 @@
           const follow=clamp((lm.collarSideY-uv[idx+1])/(lm.collarSideY-lm.neckTop.y),0,1);
           x+=bodyShiftX+st.bodyX*.008+follow*neckDX;
           y+=bodyShiftY-st.breath*.0055+follow*neckDY;
+          if(stance){
+            stance.at(uv[idx]*1024,uv[idx+1]*1536);
+            x+=lerp(stance.dx/1024,stance.neckX,follow);
+            y+=lerp(stance.dy/1536,stance.neckY,follow);
+          }
         } else if (type === 'body_base') {
           // ★ 纯身体底图层：躯干・四肢・胸口物理（拉扯衣服层时本层完全不受衣服拉扯影响！）★
           const standWeight = cfg.rigidArmor ? 1 : smoothstep(0.96, 0.28, y);
@@ -2556,7 +2613,9 @@
             y=lerp(lidY,y,aperture);
             if(type==='eye_lash')y+=eye.ry*.18*(1-open);
           }else if(type==='eye_iris'){
-            x+=st.gazeX*eye.rx*.245;
+            const far=(side==='L'?-1:1)*st.faceX;
+            const travel=softLids?1-.28*smoothstep(.16,.95,far):1;
+            x+=st.gazeX*eye.rx*.245*travel;
             y-=st.gazeY*eye.ry*.19;
           }else if (type === 'eye_open_L' || type === 'eye_open_R') {
             const eye = type === 'eye_open_L' ? lm.eyeL : lm.eyeR;
@@ -2595,8 +2654,11 @@
               const arch=Math.min(1,t*t);
               const q=(y-frame[1]+arch*frame[4])/frame[3];
               x=lips.x+t*lips.rx*lips.width;
+              // Upper lip stays pinned relative to the nose. Lower lip,
+              // tongue and chin open below it using the recorded envelope.
+              const pivot=(1-lips.height)*lips.ry*.23;
               y=m.y+((lips.y-m.y)+q*lips.ry-arch*lips.bend)*lips.height
-                +st.jawOpen*.00125;
+                +st.jawOpen*.00125-pivot*st.lipOpen+.00093*st.jawOpen*smoothstep(-.5,.89,q);
             }else{
               const openS = lerp(0.28, 1.12, st.mouth);
               y = m.y + (y - m.y) * openS;
@@ -2682,6 +2744,19 @@
         out[idx + 1] = y;
         if(lock && this.rigOptions.hair){
           this.hairRig.deform(layer,st,i,uv[idx],uv[idx+1],out,idx);
+          if(layer.side&&this.stage?.gear?.top==='celeste'&&!this.stage.baseOnly){
+            // The side locks lie over the outer shoulder of the open collar.
+            const spread=smoothstep(.309,.44,uv[idx+1])*(1-.77*smoothstep(.51,.665,uv[idx+1]));
+            out[idx]+=(layer.side==='L'?-.043:.043)*spread;
+          }
+          if(stance&&layer.side&&type==='front_hair'){
+            // The tips pass over the rotating bodice. Keep the roots on
+            // the skull and do not apply the neck translation twice.
+            const t=smoothstep(.32,.52,uv[idx+1]);
+            stance.at(uv[idx]*1024,uv[idx+1]*1536);
+            out[idx]+=t*(stance.dx/1024-stance.neckX)*.75;
+            out[idx+1]+=t*(stance.dy/1536-stance.neckY)*.70;
+          }
           x=out[idx];y=out[idx+1];
         }else if(material){
           this.garmentRig.deform(layer,st,i,uv[idx],uv[idx+1],out,idx);
@@ -2703,6 +2778,7 @@
     // =========================================================
     bindSurface(layer){
       const gl=this.gl, u=this.uniforms;
+      DailyLight.surface(this,layer);
       gl.uniform1f(u.maskThreshold,layer.deformType==='eye_sclera' ? .32 : 0);
       const r=layer.cropped?layer.bbox:null;
       if(r)gl.uniform4f(u.textureRect,r[0],r[1],r[2]-r[0],r[3]-r[1]);
@@ -2774,6 +2850,7 @@
       gl.uniform1i(uniform.edgeB,4);
       gl.uniform1i(uniform.edgeC,5);
       gl.uniform2f(uniform.faceLight,0,0);
+      DailyLight.frame(this,st);
 
       if (this.currentChar.headRig) {
         st.head ||= HeadRig.pose(this.currentChar,st,this.rigOptions);
@@ -2805,7 +2882,8 @@
         if(layer.opacity<.005||layer.outside)continue;
         this.bindSurface(layer);
         if(faceBit && this.rigOptions.shadows && layer.id==='front_hair'){
-          this.castShadow(layer,faceBit,-.003*st.faceX,.0037,.15);
+          const lit=this.usePortrait?(this.lightMode===3?-.0028:.0021):0;
+          this.castShadow(layer,faceBit,lit-.003*st.faceX,this.usePortrait?.0044:.0037,this.usePortrait?.19:.15);
         }
         if(bodyBit){
           // Cast onto already-painted receivers only. Unpainted background
@@ -2869,6 +2947,7 @@
       if(rawDt>.24){
         this.bodyMotion.vx=this.bodyMotion.vy=0;
         this.bodyMotion.coast=null;
+        this.stage?.performance?.reset();
         this.hairRig?.reset();
         this.garmentRig?.reset();
         Object.values(this.springs).forEach(s=>s.reset());
@@ -2889,7 +2968,21 @@
 
       const st = this.updateSimulation(dt);
       this.render(st);
-      this.canvas.dataset.pose=JSON.stringify({faceX:this.params.faceX,faceY:this.params.faceY,faceZ:this.params.faceZ,bodyX:this.params.bodyX,bodyZ:this.params.bodyZ,mouth:st.mouth,eyeL:st.eyeL,eyeR:st.eyeR,brow:st.brow,blush:st.blush,motion:this.stage?.action?.name||this.motion.name||this.conversationGesture?.name||null,character:this.currentChar?.id,conversation:this.conversation?.state||null,emotion:this.conversation?.emotion||null,audioTime:this.voice?.currentTime||0,audioPlaying:Boolean(this.voice&&!this.voice.paused&&!this.voice.ended)});
+      if(this.stage?.performance){
+        DailyPanel.finished();
+        if(this.stage.performance.labels)DailyPanel.trace(this,st);
+      }
+      const stance=this.stage?.stance;
+      this.canvas.dataset.pose=JSON.stringify({
+        faceX:this.params.faceX,faceY:this.params.faceY,faceZ:this.params.faceZ,
+        bodyX:this.params.bodyX,bodyZ:this.params.bodyZ,facing:stance?.aim,
+        torsoYaw:(stance?.chest||0)*180/Math.PI,hipYaw:(stance?.hip||0)*180/Math.PI,
+        mouth:st.mouth,eyeL:st.eyeL,eyeR:st.eyeR,brow:st.brow,blush:st.blush,
+        motion:this.stage?.action?.name||this.motion.name||this.conversationGesture?.name||null,
+        character:this.currentChar?.id,conversation:this.conversation?.state||null,
+        emotion:this.conversation?.emotion||null,audioTime:this.voice?.currentTime||0,
+        audioPlaying:Boolean(this.voice&&!this.voice.paused&&!this.voice.ended)
+      });
 
       requestAnimationFrame((t) => this.loop(t));
     }

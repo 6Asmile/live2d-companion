@@ -31,6 +31,9 @@
     add('大腿',is('base_thigh'));add('膝盖',is('base_knee'));
     add('小腿',is('base_shin'));add('脚掌',is('base_foot'));
     add('上装',l=>l.id==='body_base'||l.part?.endsWith('_top'));
+    add('月白 · 领结和项链',is('celeste_bow','celeste_necklace'));
+    add('月白 · 耳坠和发饰',l=>l.slot==='jewel');
+    add('针织前襟',is('celeste_left','celeste_right'));
     add('肩饰',l=>l.material==='shoulder');
     add('衣袖与护臂',l=>['cap','fore','sleeve'].includes(l.slot)&&!l.part?.startsWith('base_')||l.role==='knightUpper');
     add('外裙与短裤',l=>l.slot==='skirt'&&l.part!=='cover'||l.part==='practice_shorts');

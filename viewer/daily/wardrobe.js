@@ -13,12 +13,14 @@
     pearl:{label:'杏仁奶霜',top:'pearl',sleeves:'bare',lower:'pearl',socks:'sun',shoes:'latte',cape:false,plates:false,lining:true},
     lilac:{label:'丁香微星',top:'lilac',sleeves:'bare',lower:'lilac',socks:'rose',shoes:'butterfly',cape:false,plates:false,lining:true},
     satin:{label:'珍珠蔷薇',top:'satin',sleeves:'bare',lower:'satin',socks:'rose',shoes:'mary',cape:false,plates:false,lining:true},
+    celeste:{label:'月白开衫',top:'celeste',sleeves:'celeste',lower:'celeste',socks:'moon',shoes:'butterfly',cape:false,plates:false},
+    silk:{label:'月白吊带',top:'celeste',sleeves:'bare',lower:'celeste',socks:'sun',shoes:'mary',cape:false,plates:false},
     jade:{label:'青瓷玉兰',top:'jade',sleeves:'bare',lower:'jade',socks:'moon',shoes:'butterfly',cape:false,plates:false,lining:true}
   };
   const slots={
-    top:['上衣',{knight:'白银胸甲',sailor:'水手衫',sport:'连帽衫',amber:'金葵蕾丝衫',iris:'鸢尾盘扣衫',pearl:'杏色绣花内搭',lilac:'丁香针织内搭',satin:'蔷薇蕾丝缎衫',jade:'玉兰盘扣立领衫',training:'训练背心'}],
-    sleeves:['衣袖',{knight:'骑士护臂',short:'泡泡短袖',sailor:'学院长袖',sport:'运动长袖',amber:'琥珀灯笼袖',iris:'银蝶喇叭袖',bare:'无袖'}],
-    lower:['下装',{knight:'绯红褶裙',sailor:'星扣褶裙',sport:'运动短裤',amber:'琥珀珠链叠裙',iris:'鸢尾刺绣长裙',pearl:'杏色花边裤裙',lilac:'丁香蕾丝褶裙',satin:'珍珠双层荷叶裙',jade:'青瓷提花流苏裙',training:'训练短裤'}],
+    top:['上衣',{knight:'白银胸甲',sailor:'水手衫',sport:'连帽衫',amber:'金葵蕾丝衫',iris:'鸢尾盘扣衫',pearl:'杏色绣花内搭',lilac:'丁香针织内搭',celeste:'月白细肩带',satin:'蔷薇蕾丝缎衫',jade:'玉兰盘扣立领衫',training:'训练背心'}],
+    sleeves:['衣袖',{knight:'骑士护臂',short:'泡泡短袖',sailor:'学院长袖',sport:'运动长袖',amber:'琥珀灯笼袖',iris:'银蝶喇叭袖',celeste:'杏色针织开衫',bare:'无袖'}],
+    lower:['下装',{knight:'绯红褶裙',sailor:'星扣褶裙',sport:'运动短裤',amber:'琥珀珠链叠裙',iris:'鸢尾刺绣长裙',pearl:'杏色花边裤裙',lilac:'丁香蕾丝褶裙',celeste:'藏蓝织纹褶裙',satin:'珍珠双层荷叶裙',jade:'青瓷提花流苏裙',training:'训练短裤'}],
     socks:['小腿',{knight:'银白护胫',navy:'藏青长袜',crew:'条纹短袜',sun:'奶油蕾丝长袜',moon:'月蝶蕾丝长袜',rose:'丁香花边短袜',tights:'深色裤腿'}],
     shoes:['鞋子',{boot:'银边短靴',loafer:'搭扣皮鞋',trainer:'轻便跑鞋',mary:'酒红高跟玛丽珍',butterfly:'银蝶尖头高跟',latte:'奶咖系带踝靴'}],
     thigh:['大腿',{auto:'跟随小腿',plain:'基础款',knight:'银白腿甲',tights:'深色裤腿'}],
@@ -60,6 +62,7 @@
     const src=typeof value==='string'?presets[value]:{...stage.gear,...value};
     const g=validate(src);if(!g)return false;
     if(stage.pressure)stage.pressure.active=null;
+    stage.performance?.reset();
     if(stage.tailoring)stage.tailoring.border=stage.tailoring.source=null;
     stage.gear=g;stage.legwear=legParts(g);stage.outfit=current(g);stage.baseOnly=stage.fitCheck=false;
     if(save){
@@ -79,8 +82,15 @@
     }
     for(const set of ['base_core','collar_bridge','training_top','sailor_top','sport_top','amber_top','iris_top','pearl_top','lilac_top','satin_top','jade_top'])add(set,null,'bodice','bodice',
       {material:'torso',bbox:topBox,cols:28,rows:36,deformType:'body_base'});
-    for(const part of ['cover','practice_shorts','sailor_skirt','sport_skirt','amber_skirt','iris_skirt','pearl_skirt','lilac_skirt','satin_skirt','jade_skirt']){
-      const silk=part==='satin_skirt'||part==='jade_skirt';
+    for(const part of ['top','bow','necklace','left','right']){
+      add('celeste_'+part,null,'bodice','bodice',{material:'torso',bbox:topBox,
+        cols:34,rows:44,deformType:'body_base',sewn:true});
+    }
+    for(const part of ['spray','earL','earR']){
+      add('celeste_'+part,null,'jewel','jewel',{cols:2,rows:3,jewel:part});
+    }
+    for(const part of ['celeste_skirt','cover','practice_shorts','sailor_skirt','sport_skirt','amber_skirt','iris_skirt','pearl_skirt','lilac_skirt','satin_skirt','jade_skirt']){
+      const silk=part==='celeste_skirt'||part==='satin_skirt'||part==='jade_skirt';
       add(part,null,'skirt',part==='cover'?'cover':'hem',silk?{cols:48,rows:32,silk:true}:{cols:32,rows:22});
     }
     for(const side of sides){
@@ -93,6 +103,8 @@
         add(key+'_upper',side,'cap','upper',{mirror:s});
         add(key+'_lower',side,'fore','forearm',{mirror:-s});
       }
+      add('celeste_upper'+side,side,'cap','upper',{id:'celeste_upper_'+side});
+      add('celeste_lower'+side,side,'fore','forearm',{id:'celeste_lower_'+side});
       add('sailor_bridge',side,'cap','upper',{mirror:s});
       add('practice_sock',side,'shoe','shoe',{mirror:s});
       add('practice_turn',side,'shoe','shoe',{mirror:s});
@@ -131,7 +143,10 @@
   function region(l,u,v,side){
     switch(l.role){
       case 'hand':return {part:v>.82?'wrist':'hand',side};
-      case 'bodice':return {part:v>.69?'belt':v>.592?'waist':'armor',side};
+      case 'bodice':
+        if((l.part==='collar_bridge'||l.part==='base_core')&&v<.502&&Math.abs(u-.502)>.126)
+          return {part:'shoulder',side};
+        return {part:v>.69?'belt':v>.592?'waist':'armor',side};
       case 'liner':return {part:'thigh',side};
       case 'cover':case 'hem':return {part:'hem',side:u<.5?'L':'R'};
       case 'lower':case 'forearm':return {part:v>.83?'wrist':v<.20?'elbow':'forearm',side};
@@ -157,8 +172,25 @@
         face.push(l);
       }
     }
+    const decorated=g.top==='celeste'&&!stage.baseOnly&&!stage.hiddenParts?.has('celeste_top');
+    const ornaments=!stage.baseOnly&&(stage.performance?.jewels??decorated);
+    if(ornaments){
+      const skin=face.findIndex(l=>l.id==='head_base'&&l.visible);
+      if(skin>=0){
+        if(stage.viewer.hasStencil)face.push(q.celeste_earL,q.celeste_earR);
+        else face.splice(skin,0,q.celeste_earL,q.celeste_earR);
+        if(face.some(l=>l.id==='front_hair'&&l.visible))face.push(q.celeste_spray);
+      }
+    }
     if(g.cape)ordered.push(q.tail_L,q.tail_R);
     const torso=body.body_base.visible;
+    // Under an open neckline, the skin is continuous beneath the yoke.
+    // Keep straps above it and leave the actual sleeve and hand z-order free.
+    const joined=torso&&root.DailyShoulder?.exposed(stage);
+    if(joined){
+      if(body.arm_left.visible)ordered.push(q.base_upper_L);
+      if(body.arm_right.visible)ordered.push(q.base_upper_R);
+    }
     if(torso){
       const top=stage.baseOnly?'training_top':g.top==='knight'?'body_base':g.top+'_top';
       const uncovered=stage.hiddenParts?.has(top)||stage.fitCheck;
@@ -198,6 +230,10 @@
       if(!stage.baseOnly){
         if(!['knight','sport'].includes(g.top))ordered.push(upper,lower);
         else ordered.push(lower,upper);
+        if(decorated){
+          ordered.push(q.celeste_bow);
+          if(ornaments)ordered.push(q.celeste_necklace);
+        }
       }
     }else ordered.push(body.neck);
     const depth=stage.arms.L.W[2]>stage.arms.R.W[2]?['R','L']:['L','R'];
@@ -206,7 +242,7 @@
       const arm=stage.arms[side],name=side==='L'?'left':'right',original=body['arm_'+name];
       if(!original?.visible)continue;
       const part=k=>q[k+'_'+side];
-      const cap=[part('base_upper')];
+      const cap=joined?[]:[part('base_upper')];
       if(g.sleeves==='sailor')cap.push(part('sailor_bridge'));
       if(g.sleeves==='knight')cap.push(original);
       else if(g.sleeves!=='bare')cap.push(part((g.sleeves==='short'?'sailor':g.sleeves)+'_upper'));
@@ -219,6 +255,7 @@
       dest.push(part('base_lower'),palm);
       if(cuff)dest.push(cuff);
     }
+    if(torso&&g.sleeves==='celeste')ordered.push(q.celeste_left,q.celeste_right);
     ordered.push(...rear,...face,...front);
     stage.drawList=stage.hiddenParts?.size?ordered.filter(l=>!stage.hiddenParts.has(l.id)):ordered;
     return stage.drawList;

@@ -35,6 +35,7 @@
     }
     $('open-acts').setAttribute('aria-expanded',String(opened));
     card.hidden=!opened;
+    if(!opened||sub!=='surfaces')root.DailyPanel?.endMap();
     card.classList.toggle('nested',Boolean(sub));
     for(const b of pages){
       b.setAttribute('aria-pressed',String(opened&&b===primary()));
@@ -104,7 +105,7 @@
     render(false);root.avatar?.resize();
   });
   root.addEventListener('avatar-loaded',()=>{
-    if(!root.avatar.stage&&page==='clothes'){page='faces';sub='';}
+    if(!root.avatar.stage&&['clothes','lighting'].includes(page)){page='faces';sub='';}
     const b=details.find(n=>n.dataset.detail==='characters');
     b.querySelector('span').textContent=$('char-switcher').querySelector('.active')?.textContent||'';
     render(false);

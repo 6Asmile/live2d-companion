@@ -95,6 +95,7 @@ LABELS = {
     'satin': '10  珍珠蔷薇', 'jade': '11  青瓷玉兰',
     'training': '12  训练服', 'calibration': '13  校准服', 'face': '14  面部与前发',
     'spares': '15  备用手型、鞋型和长裤',
+    'celeste': '16  月白开衫', 'silk': '17  月白吊带',
 }
 
 
@@ -122,7 +123,7 @@ def export(port: int, destination: Path, scratch: Path):
                 (scratch / file).write_bytes(base64.b64decode(row.pop('png')))
                 dest[section]['layers'].append(dict(spec, file=file, **row))
 
-            for group in ('knight', 'sailor', 'sport', 'amber', 'iris', 'pearl', 'lilac', 'satin', 'jade', 'training', 'calibration', 'tartan'):
+            for group in ('knight', 'sailor', 'sport', 'amber', 'iris', 'pearl', 'lilac', 'satin', 'jade', 'training', 'calibration', 'celeste', 'silk', 'tartan'):
                 if group == 'tartan':
                     page.locator('#daily-import').set_input_files(ROOT / 'viewer/assets/asuna/daily/Tartan.json')
                     page.wait_for_function('avatar.fitted')
@@ -133,6 +134,9 @@ def export(port: int, destination: Path, scratch: Path):
                 face = False
                 for layer in sequence:
                     name = layer['id']
+                    if name.startswith('celeste_ear') or name == 'celeste_spray':
+                        capture(group, layer)
+                        continue
                     if name == 'head_base':
                         face = True
                     if name.startswith(('shadow_', 'back_')):

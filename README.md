@@ -1,12 +1,14 @@
 # Live2D Companion · 日常版
 
-**0.6.0 · 双手、脚步、分层换装与语音对话**
+**在浏览器里，和亚丝娜一起度过一段日常。**
 
-轻点手掌，她会挥手。拖着手腕抬高，手肘会弯，手指和袖口会晚一点跟上。横向拉腰带时，人物先侧身，再换重心，最后迈步跟过来。
+[快速开始](#快速开始) · [场景与光影](docs/lighting.md) · [穿搭与动作](docs/daily.md) · [模型与语音](docs/models.md) · [开发说明](docs/development.md)
 
-![同一套关节下的琥珀花庭、月下鸢尾、杏仁奶霜、丁香微星、珍珠蔷薇、青瓷玉兰](docs/assets/daily-preview.png)
+把场景从午后的画室切到雨夜书房，窗边的暖光会换成烛光。点一下她的手掌，她会朝你挥手。在对话框里说一句「比个心」，她会抬手、眨眼，再把手放下。聊天、换装、调整镜头都在同一个画面里完成。
 
-[操作与验收](docs/daily.md) · [替换衣片](docs/daily.md#制作自己的衣片) · [模型与语音](docs/models.md) · [开发说明](docs/development.md) · [素材来源](ASSETS.md)
+![亚丝娜在花房侧身，左侧可切换场景与灯光](docs/assets/asuna-portrait.jpg)
+
+Live2D Companion 使用本地 WebGL2 渲染。开箱即可试用内置对话和动作，也可以连接 OpenAI 兼容服务，使用自己的模型与声音。
 
 ## 快速开始
 
@@ -18,7 +20,19 @@ python -B scripts/serve_asuna.py
 
 浏览器会打开 [本机日常版](http://127.0.0.1:8937/)。使用时保留服务窗口，结束时按 Ctrl+C。在 macOS 上可使用 `python3` 或 `启动亚丝娜.command`。只看角色、试动作、换装和使用本机示例都不需要模型、Flow 或 Node.js。GPT 在线朗读有一项[可选依赖](docs/models.md#选择声音)。
 
-## 先试这几处
+## 选一处场景
+
+启动服务后，点下方任意一个链接。桌面端点击右上角的场景名即可换景，手机上点 **角色工具 → 光影**。
+
+| [花房里的白银骑士](http://127.0.0.1:8937/?look=knight&scene=conservatory&view=portrait&facing=left&panel=lighting&focus=1) | [画室里的月白开衫](http://127.0.0.1:8937/?look=celeste&scene=atelier&view=bust&panel=lighting&focus=1) | [雨夜书房](http://127.0.0.1:8937/?look=silk&scene=rain_study&view=bust&panel=body&focus=1) |
+| --- | --- | --- |
+| 切到正面，再向右侧身。视线先移，头、双肩和腰依次转动。 | 试试挥手和拢头发，留意针织袖口和发梢的回摆。 | 点「伸懒腰」或「展开双臂」，观察锁骨、肩带和手臂怎样一起抬起。 |
+
+勾选 **随景调光**，人物会随环境改变受光。想保留喜欢的灯光，直接选一盏灯再换背景。切到 **特写**，可以看清眼睑投下的阴影、随视线移动的眼中高光和转头时的下颌线。
+
+## 穿搭和互动
+
+![同一套关节下的琥珀花庭、月下鸢尾、杏仁奶霜、丁香微星、珍珠蔷薇、青瓷玉兰](docs/assets/daily-preview.png)
 
 服务启动后可打开 [晴空运动 · 全身](http://127.0.0.1:8937/?look=sport&view=full)、[珍珠蔷薇 · 衣装](http://127.0.0.1:8937/?look=satin&view=fabric) 或 [青瓷玉兰 · 衣装](http://127.0.0.1:8937/?look=jade&view=fabric)。这些链接只临时试穿一次，刷新恢复先前的搭配。在衣橱手动选择预设或分件才会保存新搭配。
 
@@ -30,7 +44,7 @@ python -B scripts/serve_asuna.py
 | 手感 | 试试自然侧垂、手背向前和掌心向前。轻按脸颊或前臂，调整按压回弹。空白处拖动平移，滚轮缩放，底部回转箭头恢复全身站姿。 |
 | 对话 | 在本机示例里输入“整理袖口”“比个心”或“转转脚踝”。使用个人模型时，发送聊天或启用云语音会调用相应的服务。 |
 
-左侧有动作、衣橱、表情、手感和参数。点二级卡片打开详情，用返回或 Esc 逐层退出。手机上先点 **角色工具**。想看更大的画面可以点 **收起对话**。可以直接打开 [沉浸视图](http://127.0.0.1:8937/?focus=1)。
+左侧有动作、衣橱、表情、手感、光影和参数。点二级卡片打开详情，用返回或 Esc 逐层退出。手机上先点 **角色工具**。想看更大的画面可以点 **收起对话**。可以直接打开 [沉浸视图](http://127.0.0.1:8937/?focus=1)。
 
 ## 分层方式
 
@@ -42,4 +56,4 @@ python -B scripts/serve_asuna.py
 
 项目沿用 [6Asmile/live2d-companion](https://github.com/6Asmile/live2d-companion) 的对话和角色工程。角色渲染与拆层工作流基于 [dongpen-max/live2d-agent-kit](https://github.com/dongpen-max/live2d-agent-kit)，部分素材处理沿用 [fanhhh1103/nano-banana-3-live2d-rig](https://github.com/fanhhh1103/nano-banana-3-live2d-rig) 的流程。
 
-代码使用 [MIT License](LICENSE)，保留上游署名。角色、参考图和生成素材的来源及使用范围见 [ASSETS.md](ASSETS.md)。
+月白系列的服装、饰品和五处场景取自 Peng Xiao 的 [Live2D Forge](https://github.com/pengx17/live2d-forge)。代码采用 [MIT License](LICENSE)，保留上游署名。角色和美术资源的来源与使用范围见 [素材说明](ASSETS.md)。
