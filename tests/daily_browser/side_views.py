@@ -35,7 +35,7 @@ SETUP = """()=>{
   // The stencil or the bangs can hide an iris even if its layer has
   // full opacity. Compare the *painted* pixels with and without that
   // iris at the same instant, without changing the pose between draws.
-  window.turnSamples=()=>{
+  window.turnSamples=(count=100)=>{
     const values=[],src=v.canvas,patch=document.createElement('canvas');
     patch.width=patch.height=158;
     const c=patch.getContext('2d',{willReadFrequently:true});
@@ -59,15 +59,19 @@ SETUP = """()=>{
         return pixels;
       }finally{l.visible=true;v.render(lastStep)}
     }
-    for(let i=0;i<90;i++){
+    for(let i=0;i<count;i++){
       const {yaw}=stepPose();
       const chest=s.stance.chest*180/Math.PI,hip=s.stance.hip*180/Math.PI;
       if(Math.abs(yaw-chest)>51.01)throw Error('unshared turn '+[yaw,chest]);
       const frame={yaw,chest,hip};
-      if(Math.abs(yaw)>=46&&Math.abs(yaw)<=52.6){
+      if(Math.abs(yaw)>=46&&Math.abs(yaw)<=55.5){
         const far=yaw<0?'left':'right';
         frame.pixels=painted(s.drawList.find(l=>l.id==='eye_'+far+'_iris'));
         if(frame.pixels<18)throw Error('premature occlusion '+JSON.stringify(frame));
+        if(Math.abs(yaw)===55){
+          frame.nearPixels=painted(s.drawList.find(l=>l.id==='eye_'+(yaw<0?'right':'left')+'_iris'));
+          if(frame.nearPixels<=frame.pixels)throw Error('eye depth '+JSON.stringify(frame));
+        }
       }
       values.push(frame);
     }
@@ -107,7 +111,7 @@ def check(browser, out):
     page = launch(browser, 1366, 846, lock=True,
                   query='scene=conservatory&look=knight&view=portrait&panel=lighting&focus=1&facing=profile-left')
     page.set_default_timeout(10000)
-    photos, floors = [], []
+    photos, floors, oblique = [], [], []
     try:
         page.evaluate(SETUP)
         page.wait_for_function("document.querySelector('#app').dataset.environment==='conservatory'")
@@ -173,6 +177,20 @@ def check(browser, out):
               for(const k of ['eyeL','eyeR','mouth'])avatar.manualOverride.delete(k);
               stepPose(65);
             }""")
+        for side, sign in [('left', -1), ('right', 1)]:
+            facing = 'oblique-'+side
+            click(facing)
+            frame = page.evaluate('stepPose(120)')
+            assert frame['stage'] and frame['direction'] == facing and frame['yaw'] == sign * 55, frame
+            assert page.locator('[data-facing='+facing+'][aria-pressed=true]').count() == 2
+            assert page.evaluate("avatar.cameraMode==='portrait'")
+            row = page.evaluate('turnSamples(1)[0]')
+            assert 33 < row['chest'] * sign < 42 and 13 < row['hip'] * sign < 20, row
+            oblique.append(row)
+            shot(page, facing)
+            photos.append(facing)
+        click('profile-right')
+        assert page.evaluate('stepPose(120).yaw') == 90
         page.evaluate("avatar.stage.gesture('salute','L')")
         salute = page.evaluate('stepPose(70)')
         assert salute.get('action') == 'salute' and salute['yaw'] == 27
@@ -185,6 +203,23 @@ def check(browser, out):
         click('front')
         neutral = page.evaluate('stepPose(120)')
         assert neutral['yaw'] == 0 and 'profile_cap' not in neutral['ids']
+        page.locator('#to-daily-body').click()
+        page.locator('#daily-actions [data-facing=oblique-left]').click()
+        assert page.evaluate('stepPose(120).yaw') == -55
+        page.locator('[data-cue=turn]').click()
+        demo = page.evaluate("""()=>{
+          const s=avatar.stage,values=[];
+          for(let i=0;i<32;i++){
+            const pose=stepPose(15);
+            if(!pose.stage || pose.direction!=='oblique-left')throw Error('saved direction lost');
+            values.push(pose.yaw);
+          }
+          return values;
+        }""")
+        assert {-90, -55, 55, 90} <= set(demo) and demo[-1] == -55, demo
+        page.locator('#daily-actions [data-facing=front]').click()
+        assert page.evaluate('stepPose(120).yaw') == 0
+        page.locator('[data-page=lighting]').click()
         page.locator('[data-scene=classroom]').click()
         page.wait_for_function("document.querySelector('#app').dataset.environment==='classroom'")
         page.evaluate("avatar.stage.equip('celeste',false)")
@@ -227,7 +262,8 @@ def check(browser, out):
         assert not page.audit, page.audit
     finally:
         page.close()
-    return {'photos': photos, 'floors': floors, 'turning': turning, 'phone': phone(browser)}
+    return {'photos': photos, 'floors': floors, 'turning': turning, 'oblique': oblique,
+            'demo': demo, 'phone': phone(browser)}
 
 
 def phone(browser):
@@ -258,6 +294,25 @@ def phone(browser):
                 frames.append(result)
                 if pitch == 0:
                     shot(page, 'profile-mobile-'+str(width))
+            page.locator('#open-acts').tap()
+            name = 'oblique-left' if direction < 0 else 'oblique-right'
+            button = page.locator('#daily-lighting [data-facing='+name+']')
+            assert button.evaluate('el=>el.scrollWidth<=el.clientWidth')
+            button.tap()
+            assert page.locator('#daily-drawer').is_hidden()
+            assert page.evaluate('stepPose(120).yaw') == direction * 55
+        # Replaying from the compact drawer should use the entire portrait.
+        # Reopening it mid-turn must let a new facing take over immediately.
+        page.locator('#open-acts').tap()
+        page.locator('[data-page=actions]').tap()
+        page.locator('[data-group=body]').tap()
+        page.locator('[data-cue=turn]').tap()
+        assert page.locator('#daily-drawer').is_hidden()
+        assert page.evaluate('stepPose(113).yaw') == 90
+        page.locator('#open-acts').tap()
+        page.locator('#daily-actions [data-facing=oblique-left]').tap()
+        assert page.locator('#daily-drawer').is_hidden()
+        assert page.evaluate('!avatar.stage.performance.cue && stepPose(120).yaw===-55')
         assert not page.audit, page.audit
     finally:
         page.close()

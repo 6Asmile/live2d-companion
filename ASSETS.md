@@ -14,6 +14,14 @@
 - `viewer/assets/asuna/stage/score.json` 是两套新编单人练习数据，动作解算见 `viewer/stage-motion.js`。`scripts/rhythm.js` 生成两种速度的练习伴奏。预设名称标示风格来源，未附电影片段、原曲、原唱或他人的舞蹈录屏。
 - `viewer/assets/asuna/stage/audio/` 中的中文开场和收尾采用 Windows Microsoft Yaoyao 本机合成。语音来源及文本见 `playlist.json`。本地选择的伴奏和个人录音只在浏览器页面内使用。
 
+## 双向侧脸
+
+[四张原图](source/asuna_refined/profiles/) 在同一个 Google Flow 项目里分别从 [P00_master.jpg](source/asuna_refined/source/P00_master.jpg) 编辑。每张为 1752 × 2336 像素，保留下载时的 JPEG 文件。[生成记录](source/asuna_refined/profiles/prompts.json) 保存所用的 Nano Banana 3 设置、四条提示词和文件校验值。L、R 指画面左、右，55° 和 90° 指绑定的目标角度。
+
+[轮廓和定位点](scripts/art-tools/profile/keys.cjs) 分别标出每张原画的发际线、编发、耳朵、发结和鬓发。[侧脸登记脚本](scripts/register_profile_views.cjs) 读取四张原图、已有的净脸和三视图登记表，按鼻尖、唇线和下巴校准轮廓。右侧素材在登记时统一坐标方向，在渲染时恢复原朝向。
+
+[运行时图集](viewer/assets/asuna/daily/profile/) 按头发与耳廓、发尾、鬓发、脸颊分成四张透明 PNG。每张图集上排为 55°，下排为 90°，两列分别取自左、右原画。[views.js](viewer/assets/asuna/daily/profile/views.js) 记录排列顺序、轮廓和校验值。眉眼和嘴型沿用可活动的正面分件。重建时先运行原三视图的登记脚本，再[重建四角度图集](docs/daily.md#重建与复测)。
+
 ## 0.9.0 日常版
 
 [侧脸](viewer/assets/asuna/daily/profile/) 取自用户提供的[角色三视图](source/asuna_refined/source/reference.png)中朝画面左边的侧视图。用已有的 [Flow 净脸](source/asuna_refined/parts/face.png) 覆盖固定五官，保留原侧脸轮廓的墨色。右侧脸复用反向纹理坐标。眉眼、口型、发饰和耳坠各自绑定。未使用新的生成图。

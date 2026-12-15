@@ -65,10 +65,12 @@
         this.cue=Acting.start(stage,id);
         return;
       }
-      this.cue={id,elapsed:0,duration:id==='turn'?4.05:id==='posture'?3.54:2.64};
+      this.cue={id,elapsed:0,duration:id==='turn'?6.84:id==='posture'?3.54:2.64};
+      if(id==='turn')this.cue.startRight=stage?.stance?.yaw>0;
     }
     direct(s,dt){
       const out=this.delivery;
+      out.facing=null;
       out.x=out.y=out.z=out.bx=out.bz=out.gx=out.gy=out.breath=out.dx=out.dy=0;
       const v=s.viewer,t=Math.max(0,dt);
       const spot=this.spot,point=this.followLight&&!s.quiet&&this.lightTarget;
@@ -118,10 +120,15 @@
       const impulse=(a,b)=>fade((q-a)/(b-a));
       const scale=.58+.42*this.tone;
       if(cue.id==='turn'){
-        out.x=26*scale*(impulse(0,.18)-2*impulse(.32,.65)+impulse(.8,1));
-        out.y=5.9*arc;out.z=-out.x*.085;out.bx=out.x*.194;
-        const lead=impulse(0,.078)-2*impulse(.30,.426)+impulse(.77,.92);
-        out.gx=lead*.49-out.x*.015;
+        // Use the same head, shoulder and gaze path as the facing buttons.
+        // Leave the saved direction untouched, including on interruption.
+        const sec=cue.elapsed;
+        if(sec<5.12){
+          const right=(sec<2.14)===cue.startRight;
+          const profile=sec>=1.08&&sec<2.14||sec>=4.03;
+          out.facing=(profile?'profile-':'oblique-')+(right?'right':'left');
+        }
+        out.y=2.7*arc;out.z=1.25*roll*scale;
       }else if(cue.id==='posture'){
         out.bz=scale*roll*3.5*fade(arc*3);
         out.bx=-out.bz*.56;out.x=-out.bz*1.83;
@@ -198,7 +205,20 @@
           follow(...root.DailyProfile.marker(cap,flower?434:358,flower?264:440),target);
         else root.DailyProfile.point(p,514-p.dir*(flower?83:26),flower?366:501,target,0);
         if(n!==p.dir){
-          a[0]+=(target[0]-a[0])*p.hair;a[1]+=(target[1]-a[1])*p.hair;
+          if(flower){
+            // The frontal pin sits above the temple, the side pin is on
+            // the braid. Let it follow the skull between them rather than
+            // sliding diagonally between two independently moving UVs.
+            const q=l.templePin||=[0,0];
+            root.DailyProfile.point(p,514+84+19*p.orbit,330+36*fade((p.t-.02)/.63),q,0);
+            const enter=fade(p.t/.204),exit=fade((p.t-.532)/.39);
+            for(let i=0;i<2;i++){
+              a[i]+=(q[i]-a[i])*enter;
+              a[i]+=(target[i]-a[i])*exit;
+            }
+          }else{
+            a[0]+=(target[0]-a[0])*p.hair;a[1]+=(target[1]-a[1])*p.hair;
+          }
           l.opacity+=(1-l.opacity)*p.hair;
         }else{
           // A far ornament rolls out of sight with its own temple. It

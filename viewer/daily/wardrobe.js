@@ -313,7 +313,13 @@
       const amount=far===side?turn:0;
       for(const l of cap)cover(l,ordered,amount);
       if(g.plates)cover(body['shoulder_'+name],ordered,amount);
-      const down=amount&&!arm.grip?amount*fade((173-arm.W[2])/210)*fade((arm.W[1]-arm.S[1]-253)/207):0;
+      // A supporting wrist can be low and close to the camera plane even
+      // while it reaches across the waist. Bring the entire forearm around
+      // the side seam before the hand crosses the bodice. Keep the upper
+      // arm behind the far shoulder and reverse the path on release.
+      const inward=arm.sign*(arm.E[0]-arm.W[0])/arm.length[1];
+      const down=amount&&!arm.grip?amount*fade((173-arm.W[2])/210)*
+        fade((arm.W[1]-arm.S[1]-253)/207)*(1-fade((inward-.09)/.29)):0;
       const dest=arm.front?front:rear;
       cover(part('base_lower'),dest,down);
       cover(palm,dest,down);

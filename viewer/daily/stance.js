@@ -5,8 +5,41 @@
   'use strict';
   const {fade,clamp,mix,rad}=typeof module==='object'?require('./motion.js'):root.DailyMotion;
   const follow=(a,b,dt,rate)=>a+(b-a)*-Math.expm1(-dt*rate);
-  const direction={left:-27,front:0,right:27,'profile-left':-90,'profile-right':90};
+  const direction=Object.freeze({left:-27,front:0,right:27,
+    'oblique-left':-55,'oblique-right':55,'profile-left':-90,'profile-right':90});
+  // Allocate more time where the far eye meets the silhouette. This
+  // monotone coordinate has unit slope at the front and at either ear.
+  const travel=y=>y+Math.sign(y)*24*fade((Math.abs(y)-31)/46);
+  function yawAt(distance){
+    const d=Math.abs(distance);
+    if(d<=31)return distance;
+    if(d>=101)return distance-Math.sign(distance)*24;
+    let y=31+(d-31)*46/70;
+    for(let i=0;i<4;i++){
+      const u=(y-31)/46;
+      y-=(y+24*fade(u)-d)/(1+144*u*(1-u)/46);
+    }
+    return Math.sign(distance)*y;
+  }
+  // Integral of smoothstep. Evaluate at elapsed time, not once per
+  // video frame, so a low refresh rate doesn't skip the eased endpoints.
+  const easeDistance=t=>t*t*t*(1-.5*t);
+  function beginTurn(from,to){
+    const start=travel(from),path=travel(to)-start,d=Math.abs(path);
+    const ramp=Math.min(.16,Math.sqrt(d/1000)),duration=ramp+Math.max(ramp,d/160);
+    return {start,path,to,elapsed:0,ramp,duration};
+  }
+  function advanceTurn(turn,dt){
+    turn.elapsed+=dt;
+    const {elapsed:t,ramp,duration,start,path}=turn;
+    if(t>=duration)return turn.to;
+    const time=duration-ramp;
+    const u=t<ramp?ramp*easeDistance(t/ramp):
+      t>time?time-ramp*easeDistance((duration-t)/ramp):t-ramp*.5;
+    return yawAt(start+path*(u/time));
+  }
   class Stance {
+    static get directions(){return direction;}
     constructor(){
       this.aim='front';this.lead=this.head=this.chest=this.hip=0;
       this.yaw=this.profile=this.blinkRest=0;this.turnBlink=false;
@@ -22,10 +55,10 @@
     // The eyes acquire a new target while the head is still accelerating.
     // At rest they look slightly back towards the viewer. A gesture, drag
     // or automatic demo temporarily owns the gaze without losing the stance.
-    direct(dt,weight,atTemple=false,contact=null){
+    direct(dt,weight,atTemple=false,contact=null,preview=null){
       // Reacquire the front hair guides when the fingertips need to
       // meet the temple. The pose choice itself survives the gesture.
-      const angle=direction[this.aim],before=Math.abs(this.yaw);
+      const angle=direction[preview||this.aim],before=Math.abs(this.yaw);
       this.gripped=Number.isFinite(contact?.startYaw);
       let goal=clamp(angle,atTemple?-27:-90,atTemple?27:90)*weight;
       if(this.gripped){
@@ -36,24 +69,23 @@
         goal=clamp(contact.startYaw+delta*436,-90,90);
       }
       this.crossing=follow(this.crossing,Math.abs(goal)>27||before>27||this.gripped?1:0,dt,11);
-      // Ease out of the previous stance. A reversal can start anywhere
-      // in the arc. Never let an outdated command carry the head past it.
       const span=Math.abs(goal-this.yaw);
-      if(this.destination!==goal){
-        this.travel=0;
-        this.destination=goal;
+      if(span<.001){
+        this.yaw=goal;this.turn=null;
+      }else if(this.gripped||weight>0&&weight<1){
+        // A pointer or walking blend moves the target every frame. It
+        // owns the head immediately and must not keep restarting a turn.
+        this.turn=null;
+        this.yaw+=Math.sign(goal-this.yaw)*Math.min(160*dt,span*-Math.expm1(-dt*13));
+      }else{
+        if(this.turn?.to!==goal)this.turn=beginTurn(this.yaw,goal);
+        this.yaw=advanceTurn(this.turn,dt);
       }
-      this.travel+=dt;
-      const speed=154-38*fade((before-35)/16)*fade((73-before)/12);
-      const acceleration=this.gripped?1:.3+.7*fade(this.travel/.168);
-      const step=Math.min(speed*dt*acceleration,span*-Math.expm1(-dt*10.8));
-      this.yaw+=Math.sign(goal-this.yaw)*step;
-      if(Math.abs(goal-this.yaw)<.018)this.yaw=goal;
       const now=Math.abs(this.yaw);
       this.profile=Math.sign(this.yaw)*clamp((now-27)/63);
       this.blinkRest=Math.max(0,this.blinkRest-dt);
       this.turnBlink=this.blinkRest===0&&((before<41&&now>=41)||(before>71&&now<=71));
-      if(this.turnBlink)this.blinkRest=.82;
+      if(this.turnBlink)this.blinkRest=1.02;
       const anticipation=clamp(goal-this.yaw,-16,16);
       const target=clamp((Math.abs(goal)>27||this.profile?this.yaw+anticipation:goal)/27,-1,1);
       this.lead=follow(this.lead,target,dt,24);

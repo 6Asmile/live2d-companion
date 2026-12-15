@@ -102,6 +102,7 @@
   uniform int u_feature;
   uniform vec4 u_eyes;   // gaze xy, open left, open right
   uniform vec4 u_mimic;  // pupil, smile, cheek warmth, face incidence
+  uniform float u_profileExtent;
 
   float falloff(vec2 uv,vec2 center,vec2 radius){
     vec2 q=(uv-center)/radius;
@@ -214,11 +215,14 @@
     if(kind==6)return paint*vec3(1.03,.974,.95);
     if(kind==7){
       float flush=falloff(uv,vec2(.47,.623),vec2(.22,.116));
-      float lid=falloff(uv,vec2(.35,.399),vec2(.31,.12));
+      // Keep the near fold above its eye rather than on the far temple.
+      float templeShift=.26*(1.-smoothstep(.372,.95,u_profileExtent));
+      float lid=falloff(uv,vec2(.35+templeShift,.399),vec2(.31,.12));
       float open=u_illumination.y<0.?u_eyes.w:u_eyes.z;
-      float outer=(uv.x-.32)/.173;
+      float outer=(uv.x-.32-templeShift)/.173;
       float line=.405+.041*outer*outer+.067*(1.-open);
-      float crease=falloff(uv,vec2(.303,line),vec2(.121,.007))*open;
+      float crease=falloff(uv,vec2(.303+templeShift,line),vec2(.121,.007))*open
+        *smoothstep(.47,.74,u_profileExtent);
       float temple=smoothstep(.43,.75,uv.x)*(1.-smoothstep(.62,.928,uv.y));
       return paint*(1.-vec3(.022,.137,.15)*flush*(.69+u_mimic.z)
                      -vec3(.025,.067,.071)*lid-vec3(.149,.258,.26)*crease
@@ -232,6 +236,7 @@
     const {gl,uniforms:u}=v;
     v.usePortrait=!!(v.stage?.daily&&v.stage.performance?.detail!==false&&mode<4);
     if(!v.usePortrait)return;
+    gl.uniform1f(u.profileExtent,Math.abs(st.profile||0));
     gl.uniform4f(u.eyes,v.rigOptions.gaze?st.gazeX:0,v.rigOptions.gaze?st.gazeY:0,st.eyeL,st.eyeR);
     gl.uniform4f(u.mimic,pupil(st,mode,exposure,v.conversation?.emotion??v.activeExpr),st.smile||0,st.blush||0,
       -.34+(incidence+.34)*Math.min(exposure,1));
