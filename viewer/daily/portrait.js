@@ -17,6 +17,7 @@
       const [file,x,y,r,b]=crop;
       const bbox=[x/w,project(y),r/w,project(b)];
       const l={...layer,bbox,pigment:'assets/asuna/daily/portrait/'+file};
+      if(l.id==='head_base')l.rows=96;
       const rect=maps?.[l.src]?.rect;
       if(rect){
         const [x0,y0,x1,y1]=layer.bbox;
@@ -188,8 +189,9 @@
     float rim=falloff(both,vec2(.66,.31),vec2(.087,.265))*(.61+.36*key*sign(p.x));
     float shine=falloff(both,vec2(.55,.266),vec2(.082,.024));
     // Controlled nose-plane separation and soft reflected light at the lip.
-    float ridge=falloff(p,vec2(-.012+.027*key,.302),vec2(.029,.061));
-    float alar=falloff(p,vec2(-.011-.042*turn,.402),vec2(.067,.026));
+    float frontal=1.-bridgeToProfile();
+    float ridge=frontal*falloff(p,vec2(-.012+.027*key,.302),vec2(.029,.061));
+    float alar=frontal*falloff(p,vec2(-.011-.042*turn,.402),vec2(.067,.026));
     float lip=falloff(p,vec2(.009,.724),vec2(.087,.023));
     float chin=falloff(p,vec2(.006,.83),vec2(.15,.073));
     tint+=vec3(.044,.048,.035)*rim+vec3(.050,.066,.052)*shine;
@@ -213,8 +215,14 @@
     if(kind==7){
       float flush=falloff(uv,vec2(.47,.623),vec2(.22,.116));
       float lid=falloff(uv,vec2(.35,.399),vec2(.31,.12));
-      return paint*(1.-vec3(.012,.105,.106)*flush*(.55+u_mimic.z)
-                     -vec3(.025,.057,.065)*lid);
+      float open=u_illumination.y<0.?u_eyes.w:u_eyes.z;
+      float outer=(uv.x-.32)/.173;
+      float line=.405+.041*outer*outer+.067*(1.-open);
+      float crease=falloff(uv,vec2(.303,line),vec2(.121,.007))*open;
+      float temple=smoothstep(.43,.75,uv.x)*(1.-smoothstep(.62,.928,uv.y));
+      return paint*(1.-vec3(.022,.137,.15)*flush*(.69+u_mimic.z)
+                     -vec3(.025,.067,.071)*lid-vec3(.149,.258,.26)*crease
+                     -vec3(.046,.082,.106)*temple);
     }
     if(kind==8)return paint*vec3(1.,.977,.962);
     return paint;

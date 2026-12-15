@@ -89,8 +89,9 @@
   uniform vec4 u_textureRect;
   uniform vec4 u_faceFrame;
   uniform vec2 u_faceLight;
-  ${window.DailyLight.chunk}
+  uniform vec4 u_depthCut;
   ${window.DailyProfile.shader}
+  ${window.DailyLight.chunk}
   out vec4 outColor;
   void main() {
     if (u_poseMix.x + u_poseMix.y == 0.0 &&
@@ -102,6 +103,11 @@
     vec2 texUV=(v_uv-u_textureRect.xy)/u_textureRect.zw;
     vec4 tex = texture(u_tex, texUV, u_shadow > 0.0 ? 1.5 : 0.0);
     if(u_profileSweep.w!=0.)tex*=hairExposure(v_model);
+    if(u_turnMask.x!=0.)tex=frontSkin(tex,texUV);
+    if(u_turnMask.y!=0.)tex*=1.-u_turnMask.y*smoothstep(673.,681.,v_uv.x*1024.)
+                           *(1.-smoothstep(532.,555.,v_uv.y*1536.));
+    if(u_turnMask.z!=0.)tex*=1.-u_turnMask.z*(1.-smoothstep(464.,551.,v_uv.y*1536.));
+    if(u_turnMask.w!=0.)tex*=smoothstep(.18,.268,v_uv.y);
     if(u_maskThreshold>0.0){
       // Filter the small painted eye masks in source space, before
       // stencil writes. Average premultiplied colour and alpha together.
@@ -165,6 +171,14 @@
         tex=vec4(dye*alpha,alpha);
       }
     }
+    // Move an opaque edge around the receding shoulder. Cross-fading
+    // the whole sleeve here would let the skirt show through the knit.
+    if(u_depthCut.z!=0.){
+      float h=clamp((v_model.y-u_depthCut.y)/650.,-.21,1.4);
+      float d=u_depthCut.z*(v_model.x-u_depthCut.x)-u_depthCut.w-h*(75.-38.*h);
+      float pixel=clamp(fwidth(d),1.,4.);
+      tex*=smoothstep(-pixel,pixel,d);
+    }
     float a = tex.a * u_opacity;
     // Low-alpha mip fringes can round to zero in the resolved framebuffer.
     // Do not allow those samples to punch holes in the iris stencil.
@@ -190,7 +204,8 @@
                     * smoothstep(.29,.68,q.y);
         float shade = max(cheek,under*(.42*turn+.54*up));
         vec2 nose = (q-vec2(-.018-.031*u_faceLight.x,.386))/vec2(.063,.048);
-        shade += .31 * turn * (1.0-smoothstep(.15,1.52,dot(nose,nose)));
+        shade += .31 * turn * (1.0-smoothstep(.15,1.52,dot(nose,nose))) * (1.-bridgeToProfile());
+        shade*=1.-smoothstep(.356,.49,abs(u_turnMask.x));
         tex.rgb *= vec3(1.0)-shade*vec3(.085,.203,.251);
       }
       if (abs(u_sheen) > .001) {
@@ -558,7 +573,7 @@
       this.texProg = createProgram(this.gl, VERT_SRC, FRAG_SRC);
       this.wireProg = createProgram(this.gl, VERT_SRC, WIRE_FRAG_SRC);
       this.uniforms={};
-      for(const name of ['resolution','camOffset','camZoom','charAspect','opacity','clipUV','profileSweep',
+      for(const name of ['resolution','camOffset','camZoom','charAspect','opacity','clipUV','profileSweep','turnMask','depthCut',
           'maskThreshold','textureRect','tex','cast','shadow','faceFrame','faceLight','pressure','skinContact','sheen','turnTex','flexTex','poseMix','thread','edgeA','edgeB','edgeC',...DailyLight.uniforms]){
         this.uniforms[name]=this.gl.getUniformLocation(this.texProg,'u_'+name);
       }
@@ -1209,9 +1224,11 @@
       const cfg=this.currentChar;
       if(!cfg?.headRig)return null;
       const pin={};
-      const painted=this.stage?.drawList||this.layers;
+      const painted=this.stage?.paintPasses||this.stage?.drawList||this.layers;
       for(let i=painted.length-1;i>=0;--i){
-        const l=painted[i], b=l.bounds;
+        const pass=painted[i];
+        if(pass.originalLayer&&DailyWardrobe.covered(pass,u*1024,v*1536))continue;
+        const l=pass.originalLayer||pass,b=l.bounds;
         if(l.slot==='jewel'||!l.visible || l.opacity<.05 || !l.alphaMap || l.procedural)continue;
         if(!l.slot&&!['body_base','neck','head_base','front_hair','back_hair'].includes(l.deformType))continue;
         if(b&&(u<b[0]||v<b[1]||u>b[2]||v>b[3]))continue;
@@ -1226,7 +1243,7 @@
         // Interpolated edges have wider low-opacity fringes than flat
         // sprites. Keep them available to the background drag instead.
         const threshold=l.mesh.jointXY?(l.slot==='hand'?70:112):26;
-        if(ink*l.opacity*DailyProfile.visible(this.profileSweep,l,u*1024,v*1536)<=threshold)continue;
+        if(ink*l.opacity*DailyProfile.visible(this.profileSweep,l,u*1024,v*1536,x,y,this.profileAmount)<=threshold)continue;
         const hit=AvatarInput.region(cfg,l,x,y);
         if(hit)return {...hit,layerId:l.id,u:x,v:y,grabU:u,grabV:v,pin};
       }
@@ -2012,7 +2029,9 @@
       const liveLids=this.stage?.daily && director?.detail;
       if (this.toggles.autoBlink && this.activeExpr !== 'sleepy') {
         if (!this.blink.active) {
-          if(liveLids&&stance?.turnBlink&&!this.stage.quiet&&!headDrag)this.blink.timer=0;
+          // A turn may bring a due blink forward. Do not force one over
+          // every single three-quarter view, or repeat it on reversal.
+          if(liveLids&&stance?.turnBlink&&!this.stage.quiet&&!headDrag&&this.blink.timer<.86)this.blink.timer=0;
           this.blink.timer -= dt;
           if (this.blink.timer <= 0) {
             this.blink.active = true;
@@ -2844,7 +2863,8 @@
             // the skull and do not apply the neck translation twice.
             const t=smoothstep(.32,.52,uv[idx+1]);
             stance.at(uv[idx]*1024,uv[idx+1]*1536);
-            out[idx]+=t*(stance.dx/1024-stance.neckX)*.75;
+            const seat=profile?1-smoothstep(.08,.35,profile.t):1;
+            out[idx]+=t*(stance.dx/1024-stance.neckX)*.75*seat;
             out[idx+1]+=t*(stance.dy/1536-stance.neckY)*.70;
           }
           x=out[idx];y=out[idx+1];
@@ -2953,10 +2973,13 @@
       }
       st.sidePose=st.profile&&this.stage?.daily?DailyProfile.pose(this.stage,st):null;
       this.profileSweep=st.sidePose?.sweep;
-      const drawList=this.stage?this.stage.order(this.layers):this.layers;
+      this.profileAmount=st.sidePose?.t||0;
+      const order=this.stage?this.stage.order(this.layers):this.layers;
+      const drawList=this.stage?.paintPasses&&order===this.stage.drawList?this.stage.paintPasses:order;
       // All sides of a morph are needed before deforming the dominant mesh.
       // Finish allocation before binding any texture units for the draw.
       if(this.stage)for(const layer of drawList){
+        if(layer.originalLayer)continue;
         layer.prepare?.();
         layer.mix?.b?.prepare?.();
         layer.mix?.c?.prepare?.();
@@ -2974,6 +2997,16 @@
       const preparedLocks=new Set();
       for (const layer of drawList) {
         if (!layer.visible) continue;
+        if(layer.originalLayer){
+          const l=layer.originalLayer;
+          if(l.outside||l.opacity<.005)continue;
+          this.bindSurface(l);
+          gl.uniform4fv(uniform.depthCut,layer.depthCut);
+          if(masks)HeadRig.stencil(gl,l,faceBit,bodyBit);
+          gl.drawElements(gl.TRIANGLES,l.mesh.triCount,gl.UNSIGNED_INT,0);
+          gl.uniform4f(uniform.depthCut,0,0,0,0);
+          continue;
+        }
         if(layer.slot==='wisp'&&!preparedLocks.has(layer.parentId)){
           this.deformLayer(this.layers.find(l=>l.id===layer.parentId),st);
           preparedLocks.add(layer.parentId);

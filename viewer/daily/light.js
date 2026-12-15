@@ -29,6 +29,14 @@
     float px=max(.12,length(gradient));
     vec2 inward=(dFdx(uv)*gradient.x+dFdy(uv)*gradient.y)/px;
     bool profile=u_material==10;
+    if(profile){
+      // On the side plate use the projected area per pixel for line
+      // scale. Derivatives of a quantised distance can jump one step
+      // between adjacent pixel pairs on an otherwise smooth jaw.
+      vec2 size=u_surfaceRect.zw*vec2(textureSize(u_relief,0));
+      vec2 dx=dFdx(uv)*size,dy=dFdy(uv)*size;
+      px=max(.12,sqrt(abs(dx.x*dy.y-dy.x*dx.y)));
+    }
     if(u_ink<=0.0 || gap>12. || (!profile&&(uv.y<.705 || abs(uv.x-.5)>.36)))return color;
     // Convert the measured coverage to screen pixels, including steep
     // receding jaw angles. The stretched near cheek keeps a finer edge.
@@ -36,10 +44,11 @@
     float ramp=smoothstep(.747,.808,uv.y)*(1.0-smoothstep(.289,.359,abs(uv.x-.5)));
     float width=u_ink*(.90+.16*u_illumination.y*(uv.x-.5));
     if(profile){
-      ramp=smoothstep(.46,.53,uv.y)*(1.-smoothstep(.58,.71,uv.x));
-      width=u_ink*(.75+.15*smoothstep(.83,.97,uv.y));
+      ramp=smoothstep(.417,.52,uv.y)*(1.-smoothstep(.562,.742,uv.x));
+      width=u_ink*(1.04+.13*smoothstep(.83,.97,uv.y));
     }
-    float line=1.0-smoothstep(width-.57,width+.57,d);
+    float feather=profile?.64:.57;
+    float line=1.0-smoothstep(width-feather,width+feather,d);
     // Follow the actual inward surface normal. A fixed offset from the
     // centre sampled the neighbouring ink again on a steep turning jaw.
     vec2 inner=uv+normalize(inward+vec2(0.,-1.e-7))*.017;
@@ -53,6 +62,11 @@
   vec3 shadeSurface(vec3 albedo,vec4 packedData,vec2 uv){
     float time=u_illumination.x;
     vec2 slope=packedData.rg*2.0-1.0;
+    if(u_material==1 && u_turnMask.x!=0.){
+      // The silhouette already carries the nose. Remove the frontal
+      // highlight together with its brush mark and ambient shadow.
+      slope*=1.-bridgeToProfile()*falloff(uv,vec2(.5,.704),vec2(.154,.112));
+    }
     float depth=packedData.b;
     bool face=u_material==1||u_material==10;
     bool skin=face||u_material==3;

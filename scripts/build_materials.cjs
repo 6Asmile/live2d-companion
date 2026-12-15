@@ -72,7 +72,10 @@ function contour(alpha,w,h){
   }
   pass(1);pass(-1);
   for(let i=0;i<distance.length;i++)if(alpha[i]<.5)distance[i]*=-1;
-  return distance;
+  // Smooth the signed field, not the artwork or its alpha. A raw
+  // chamfer changes direction at each diagonal texel, especially on the
+  // near-vertical nose and the short, almost horizontal chin.
+  return smooth(smooth(distance,w,h,1),w,h,1);
 }
 function data(layer,im){
   const {w,h,kind,key,rough,x0,y0}=layer;

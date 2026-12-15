@@ -18,7 +18,9 @@
 
 [侧脸](viewer/assets/asuna/daily/profile/) 取自用户提供的[角色三视图](source/asuna_refined/source/reference.png)中朝画面左边的侧视图。用已有的 [Flow 净脸](source/asuna_refined/parts/face.png) 覆盖固定五官，保留原侧脸轮廓的墨色。右侧脸复用反向纹理坐标。眉眼、口型、发饰和耳坠各自绑定。未使用新的生成图。
 
-[登记脚本](scripts/register_profile.cjs) 按三倍采样坐标提取脸、编发和耳朵、发尾、鬓发四张透明 PNG。放大采样方便对齐原有网格，原始侧脸细节仍受三视图分辨率限制。[登记表](viewer/assets/asuna/daily/profile/registration.js) 保存裁切原点、范围以及输入和输出的 SHA-256。后颈与头顶共用一张图，按耳下位置分两次绘制。[材质图集](viewer/assets/asuna/daily/relief.png) 追加四块表面信息。
+[登记脚本](scripts/register_profile.cjs) 按三倍采样坐标提取脸、编发和耳朵、发尾、鬓发四张透明 PNG。放大采样方便对齐原有网格，原始侧脸细节仍受三视图分辨率限制。[登记表](viewer/assets/asuna/daily/profile/registration.js) 保存裁切原点、范围以及输入和输出的 SHA-256。后颈与头顶共用一张图，按耳下位置分两次绘制。
+
+登记表中的 `ProfileArt.bridge` 从额头到下巴每隔两个画布单位记录一组正侧脸轮廓。转头时，两套脸部网格以同一颈部位置对齐。侧面鼻尖和唇线的距离数据保存在[材质图集](viewer/assets/asuna/daily/relief.png)中。更换原设定图或净脸后，需要重新登记轮廓并[重建材质](docs/daily.md#重建与复测)。
 
 六张背景继续使用下列库里的文件。教室前排桌椅的遮挡轮廓和各房间的地面位置由 [ground.js](viewer/daily/ground.js) 按背景坐标登记。文档中的新配图取自本机日常页。
 

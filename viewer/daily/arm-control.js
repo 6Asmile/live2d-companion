@@ -163,9 +163,9 @@
     return [joint[0]+dx*cos(roll)-dy*sin(roll)+faceX*7.168,
             joint[1]+dy*cos(roll)+dx*sin(roll)-Math.min(0,faceY)*6.144];
   }
-  function contactPose(stage,st,arm,target,S,roll,theta){
+  function contactPose(stage,st,arm,target,S,roll,theta,templeKey=false){
     const salute=stage.action.name==='salute';
-    const amount=envelope(phase(stage.action),.19,.37,.61,.795);
+    const amount=templeKey?1:envelope(phase(stage.action),.19,.37,.61,.795);
     if(!amount)return;
     // Align the fingertip with the turning temple or the centre of the
     // palm with the upper sternum, in the current deformed body frame.
@@ -185,35 +185,54 @@
     }
     target[0]=mix(origin,a,amount);target[1]=mix(elbow,b,amount);
   }
-  // In profile, bringing a hand to the centre of the canvas misses the
-  // mouth by a cheek's width. Solve back from the actual index fingertip
-  // to the wrist and elbow, then foreshorten the upper arm in depth.
-  function faceContact(stage,st,arm,target,S,roll,theta,raise){
-    const amount=fade((Math.abs(st.profile)-.39)/.26)*envelope(phase(stage.action),.17,.335,.63,.808);
-    if(!amount)return roll;
-    const head=typeof module==='object'?require('./profile.js'):root.DailyProfile;
-    const p=head.pose(stage,st),smile=stage.action.name==='smile';
-    const pin=arm.facePin||=[0,0];
-    head.point(p,514+p.dir*(smile?119:98),(smile?547:595)+p.open*12,pin,0);
-    // Index pad measured on the gathered hand and pinching hand cels.
+  // Sample the actual moving lip or chin. Frontal controls are in the
+  // portrait's source UVs, while the side drawing pivots at the ear.
+  const profile=typeof module==='object'?require('./profile.js'):null;
+  function faceAnchor(stage,st,arm,smile){
+    const sideView=profile||root.DailyProfile;
+    const cfg=stage.viewer.currentChar,m=cfg.landmarks;
+    const src=smile?m.mouth:m.chinTip,kind=smile?'mouth_closed':'head_base';
+    const key=smile?'mouthPin':'chinPin';
+    const skin=arm[key]||=head.bind(cfg,{deformType:kind,mesh:{vertCount:1,baseUV:[src.x,src.y]}});
+    const pose=head.pose(cfg,{faceX:st.faceX||0,faceY:st.faceY||0,jawOpen:st.jawOpen||0},stage.viewer.rigOptions);
+    const uv=arm.faceUV||=[0,0],pin=arm.facePin||=[0,0];
+    head.project(skin,pose,0,src.x,src.y,uv,0);
+    const p=sideView.pose(stage,{...st,profile:st.profile||0});
+    if(p.t)sideView.project(p,{deformType:kind},src.x,src.y,uv,0);
+    const dx=uv[0]*1024-514,dy=uv[1]*1536-608+(smile?7:3);
+    const x=p.neckX+dx*p.cs-dy*p.sn,y=p.neckY+dx*p.sn+dy*p.cs;
+    sideView.point(p,514+p.dir*((smile?119:98)-p.settle*(smile?11:21)),
+      (smile?547:595)+p.open*12,pin,0);
+    const turn=fade((p.t-.32)/.38);
+    pin[0]=mix(x,pin[0],turn);pin[1]=mix(y,pin[1],turn);
+    return pin;
+  }
+  // Solve one endpoint for the whole approach, instead of switching
+  // from free motion to a different elbow solution near the mouth.
+  function faceContact(stage,st,arm,target,S,roll,theta,pose){
+    const {lead,fold,hand}=pose.approach;
+    if(lead+fold+hand===0)return roll;
+    const smile=stage.action.name==='smile',pin=faceAnchor(stage,st,arm,smile);
     const side=arm.sign,lateral=(smile?-14:65)*root.DailyShoulder.scale(arm,stage);
     const tip=(smile?128:121)*(arm.handDepth||1);
-    const across=side!==p.dir;
-    const elbow=(smile&&across?-144:-151)*rad;
-    const depth=(!smile&&!across?29:15)*rad,wrist=(smile?-12:-24)*rad;
+    const towardSide=fade((side*(pin[0]-S[0])+196)/247);
+    const elbow=mix(smile?-140:-148,-151,towardSide)*rad;
+    const depth=(smile?14+22*towardSide:15+27*towardSide)*rad;
+    const wrist=(smile?-13:-23)*rad;
     const fore=elbow-side*theta,g=fore+wrist,length=arm.length[1]*cos(depth);
-    // The shoulder solver moves the socket after the angle solve. Feed
-    // back its last bounded displacement instead of stretching the hand.
     const dx=side*(pin[0]-S[0])-(arm.control.socketX||0)-length*sin(fore)-tip*sin(g)-lateral*cos(g);
-    const dy=pin[1]-S[1]+(arm.control.lift||0)-raise-length*cos(fore)-tip*cos(g)+lateral*sin(g);
+    const dy=pin[1]-S[1]+(arm.control.lift||0)-pose.raise-length*cos(fore)-tip*cos(g)+lateral*sin(g);
     const reach=hypot(dx,dy);
-    const upper=clamp(atan2(dx,dy)+side*theta,-21*rad,44*rad);
-    const lift=acos(clamp(reach/arm.length[0],cos(61*rad),cos(24*rad)));
-    target[0]=mix(target[0],upper,amount);
-    target[1]=mix(target[1],elbow,amount);
-    target[2]=mix(target[2],lift,amount);
-    target[3]=mix(target[3],depth,amount);
-    return mix(roll,wrist,amount);
+    const upper=clamp(atan2(dx,dy)+side*theta,-21*rad,46*rad);
+    const lift=acos(clamp(reach/arm.length[0],cos(61*rad),cos(21*rad)));
+    // Depth keeps the forearm clear of the chest without pulling the
+    // elbow underneath the opposite shoulder. Delay the wrist slightly.
+    const arc=sin(PI*fold);
+    target[0]=mix(target[0],upper,lead);
+    target[1]=mix(target[1],elbow,fold);
+    target[2]=mix(target[2],lift,lead);
+    target[3]=mix(target[3],depth,fold)+arc*mix(.52,.32,towardSide);
+    return mix(roll,wrist,hand)-.079*arc;
   }
   function apply(arm,st,stage,dt,S,pose,a,b,g,shape,spread){
     const {sign:s,grip:grab}=arm,theta=st.bodyZ*.45;
@@ -223,10 +242,22 @@
     // Reconstruct the authored, unwrapped forearm key at the ±180 seam.
     if(!stage.danceWeight)target[1]+=Math.round((pose.b*rad-target[1])/(2*PI))*2*PI;
     let roll=arc(g*s+s*theta-target[1]),holding=false;
-    if((stage.action?.name==='salute'||stage.action?.name==='hand_to_heart')&&stage.action.side===arm.side&&!grab)
+    if(stage.stance?.deep&&!stage.danceWeight&&!grab){
+      const low=1-fade((Math.max(abs(target[0]-.17),abs(target[1]-.18))-.18)/.56);
+      const resting=stage.stance.resting(s);
+      target[0]+=resting.upper*low;
+      target[1]+=resting.fore*low;
+    }
+    if(pose.temple&&!grab&&stage.action.name==='salute'){
+      const {end,lift,fold,roll}=pose.temple;
+      const result=end.slice();
+      contactPose(stage,st,arm,result,S,roll,theta,true);
+      target[0]+=(result[0]-end[0])*lift;
+      target[1]+=(result[1]-end[1])*fold;
+    }else if(stage.action?.name==='hand_to_heart'&&stage.action.side===arm.side&&!grab)
       contactPose(stage,st,arm,target,S,roll,theta);
-    if(st.profile&&stage.action?.side===arm.side&&!grab&&['smile','thinking'].includes(stage.action.name))
-      roll=faceContact(stage,st,arm,target,S,roll,theta,pose.raise);
+    if(pose.approach&&!grab)
+      roll=faceContact(stage,st,arm,target,S,roll,theta,pose);
     // A pinch is a two-handed constraint. Aim the valley between thumb
     // and index at the moving cuff instead of pinning it to the screen.
     if(stage.action?.name==='sleeve'&&stage.action.side!==arm.side&&!grab){

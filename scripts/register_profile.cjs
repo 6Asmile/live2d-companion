@@ -18,7 +18,7 @@ const cut={
   cheek: [[92,132,375,570],`M140 367 Q100 264 132 166 L310 145 L367 313 L348 431
     C325 490 291 531 246 545 C222 551 197 561 177 561 Q165 561 162 549
     Q157 526 146 514 Q141 508 140 495 Q140 492 131 488 Q124 485 125 469
-    C124 457 108 439 101 420 C127 407 139 397 140 367 Z`],
+    C124 456 110 439 104 425 Q101 420 106 418 C128 407 139 397 140 367 Z`],
   cap: [[54,35,574,642],`M64 338 C58 229 103 116 167 93 C234 61 276 39 347 44
     C448 49 536 112 551 250 L557 310 L553 399 L556 503 L572 636
     L408 637 L361 443 Q342 447 316 428 L303 376 L276 385
@@ -39,6 +39,36 @@ const clamp=t=>Math.min(1,Math.max(0,t));
 function ramp(start,end,n){
   const t=clamp((n-start)/(end-start));
   return t*t*(3-2*t);
+}
+// The two skin plates do not share a mesh. Pair their horizontal
+// silhouettes in the same space, from the temples to the chin. A turn
+// can then cross between them without exposing either underlying jaw.
+function correspond(clean,side){
+  const canvas=createCanvas(clean.width,clean.height),g=canvas.getContext('2d');
+  g.drawImage(clean,0,0);
+  const front=g.getImageData(0,0,clean.width,clean.height);
+  const pixels=side.getImageData(0,0,side.canvas.width,side.canvas.height);
+  const scale=1024/1752;
+  function pair(im,row){
+    let left=im.width,right=-1;
+    for(let x=0;x<im.width;x++){
+      if(im.data[(row*im.width+x)*4+3]<128)continue;
+      left=Math.min(left,x);right=x;
+    }
+    if(right<left)throw new Error('No registered cheek on row '+row);
+    return [left,right+1];
+  }
+  const rows=[];
+  for(let y=312;y<=594;y+=2){
+    const [left,right]=pair(front,Math.min(604,Math.floor((y-85)*1752/1024-265)));
+    // Remove only the ear sitting outside the traced facial contour.
+    const edge=y>433&&y<525?119.4-.34*(y-444):200;
+    const x0=Math.min(edge,513-(633+left)*scale);
+    const x1=Math.min(edge,(633+right)*scale-513);
+    const [nose,ear]=pair(pixels,Math.min(428,Math.floor((y-200-1.62*ramp(516,593,y))/.758-88)));
+    rows.push([x0,x1,nose+92,ear+92].map(n=>Math.round(n*100)/100));
+  }
+  return {start:312,step:2,rows};
 }
 // Take the contour from the ink on the reference. The original line is
 // subpixel at the source resolution, so sample both sides of its centre
@@ -68,7 +98,7 @@ async function register(){
   if(art.width!==2720||art.height!==1530||clean.width!==492||clean.height!==614)
     throw Error('Profile registration requires the original sheet and clean face');
   fs.mkdirSync(dest,{recursive:true});
-  const crops={};
+  const crops={};let bridge;
   for(const [id,[bounds,shape]] of Object.entries(cut)){
     const [x,y,r,b]=bounds,w=r-x,h=b-y;
     const cv=createCanvas(w,h),g=cv.getContext('2d');
@@ -110,11 +140,13 @@ async function register(){
       }
     }
     g.putImageData(pixels,0,0);
+    if(id==='cheek')bridge=correspond(clean,g);
     const data=cv.toBuffer('image/png');
     fs.writeFileSync(path.join(dest,id+'.png'),data);
     crops[id]={bounds,sha256:hash(data)};
   }
   const manifest={reference:hash(ref),clean:hash(skin),origin:[1870,300],scale:3,crops};
-  fs.writeFileSync(path.join(dest,'registration.js'),'window.ProfileArt='+JSON.stringify(manifest,null,2)+';\n');
+  fs.writeFileSync(path.join(dest,'registration.js'),'window.ProfileArt='+JSON.stringify(manifest,null,2)+
+    ';\nwindow.ProfileArt.bridge='+JSON.stringify(bridge)+';\n');
 }
 register().catch(err=>{console.error(err);process.exitCode=1;});

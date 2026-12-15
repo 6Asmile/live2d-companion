@@ -44,6 +44,18 @@
   };
   const holdPhase={heel:.366,walk:.385,step:.365,forward:.505,backstep:.517,ankle:.447,braid:.515,cheer:.488};
   const envelope=(t,in0,in1,out0,out1)=>fade((t-in0)/(in1-in0))*fade((out1-t)/(out1-out0));
+  // Zero velocity and acceleration at both ends. Move the upper arm
+  // before the elbow bends, and let the wrist settle last on contact.
+  function travel(t){
+    const u=clamp(t);return u*u*u*(10+u*(6*u-15));
+  }
+  function approach(t){
+    return {
+      lead:travel(t/.349)*travel((1-t)/.355),
+      fold:travel((t-.023)/.334)*travel((.982-t)/.337),
+      hand:travel((t-.066)/.305)*travel((.961-t)/.324)
+    };
+  }
   function phase(action){
     if(!action||action.t<=0||!catalog[action.name])return 0;
     return clamp(action.t/action.duration);
@@ -194,7 +206,10 @@
     // the wrist or run through a resting hand en route. Return to the
     // shared body clock before the second half of the action.
     const t=act.stayUp&&primary?tick+.285*(1-fade(tick/.48)):tick;
-    const u=envelope(t,.015,.278,.712,1),v=envelope(t,.063,.298,.683,.963),h=envelope(t,.115,.33,.674,.92);
+    const touch=primary&&(n==='smile'||n==='thinking')?approach(t):null;
+    const temple=primary&&(n==='salute'||n==='braid');
+    const u=envelope(t,.015,.278,.712,1),h=envelope(t,.115,.33,.674,.92);
+    const v=touch?touch.fold:temple?travel(t/.356)*travel((.986-t)/.321):envelope(t,.063,.298,.683,.963);
     if(!src){
       relaxed.a+=u*4.6;relaxed.b+=v*6.4;relaxed.g+=h*5.2;
       relaxed.z1+=u*3;relaxed.z2+=v*8;
@@ -253,12 +268,25 @@
       else if(shape==='relax')shape='curled';
       else if(v<.36)shape=neutral;
     }
+    if(touch)return {...relaxed,shape,approach:touch,raise:raise*touch.lead,spread:mix(.18,.62,touch.hand)};
+    if(temple){
+      // Let the hand start rising just before the humerus opens out.
+      // The former late abduction drove the elbow through a second,
+      // much quicker arc immediately before touching the hair.
+      const lift=travel((t-.037)/.329)*travel((1-t)/.349);
+      const palm=travel((t-.061)/.301)*travel((.958-t)/.318);
+      const turn=mix(b0,b,v);
+      return {a:mix(a0,a,lift),b:turn,g:turn+mix(-3.4,g-b,palm)-via*5,
+        z1:mix(relaxed.z1,z1,lift)+via*4,z2:mix(relaxed.z2,z2,v)+via*42,
+        shape,spread:mix(.18,.65,palm),raise:raise*lift,
+        temple:{end:[a*rad,b*rad,z1*rad,z2*rad],lift,fold:v,roll:(g-b)*rad}};
+    }
     // Tuck the elbows against the ribs on the way up. Delay abduction
     // until the forearm is rotating through the high quadrant.
     // Bring a greeting up in front of the rib cage. Swinging a straight
     // arm out to the side made even a small finger heart read like a salute.
     const greeting=d.group==='hand'&&src[1]>150;
-    const close=n==='cheer'||n==='braid'||greeting;
+    const close=n==='cheer'||greeting;
     const tucked=greeting&&stage.viewer.cameraMode==='bust';
     const shoulder=tucked?u*mix(.25,1,fade((v-.47)/.48)):close?u*mix(.38,1,fade((v-.34)/.54)):u;
     const lift=mix(a0,a,shoulder)+2*live*sin(PI*t*3)-anticipation*3-(tucked?6*via:0);

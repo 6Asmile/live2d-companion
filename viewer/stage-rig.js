@@ -492,7 +492,7 @@
       let ox=meta?.origin?.[0]||0,oy=meta?.origin?.[1]||0,sx=1,sy=1;
       if(meta?.bindScale){sx=meta.bindScale[0];sy=meta.bindScale[1];}
       let m=leg[slot],minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
-      l.opacity=1;
+      l.opacity=l.overBodice?this.stance.deep:1;
       switch(slot){
         case 'liner':m=frame(leg.H,leg.alpha,0,leg.thighScale);break;
         case 'cap':m=a.cap;break;
@@ -546,6 +546,7 @@
         root.DailyShoulder.scale(a,this):1;
       const deltoid=l.part==='base_upper'&&root.DailyShoulder?.exposed(this)?
         root.DailyShoulder.capScale(a.cap[2]):1;
+      const seat=l.part==='base_upper'&&this.daily?root.DailyShoulder.elbowScale(a,this):1;
       const elbowPanel=this.daily&&root.DailyShoulder?.sleeveFrame(l,a,cloth);
       for(let k=0;k<uv.length;k+=2){
         const u=uv[k],v=uv[k+1];
@@ -626,6 +627,7 @@
             }
             if(y<0)y*=deltoid;
             x*=1-.14*fade((y-118)/160);
+            if(y>a.length[0])y=a.length[0]+(y-a.length[0])*seat;
           }
         }else if(slot==='shoe'&&l.role){
           if(footSkin&&(!leg.shoeHidden||leg.sockVisible)){

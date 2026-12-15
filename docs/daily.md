@@ -1,10 +1,10 @@
-# 日常版使用与验收
+# 亚丝娜的穿搭与动作
 
 [启动说明](../README.md) · [模型与语音](models.md) · [开发接口](development.md) · [PSD](../source/asuna_daily/Daily-Layers.psd) · [透明衣片](../viewer/assets/asuna/daily/patterns.zip)
 
 ## [场景、特写和月白穿搭](lighting.md)
 
-从右上角场景名或 **光影** 打开六处场景。在 **动作 → 日常** 中选 **左侧脸** 或 **右侧脸**，轻触脸颊，再试着拢头发。敬礼和拢头发时，她会先微微转回来，做完再望向原来的方向。点 **正面** 恢复朝向，底部回转箭头还会恢复全身构图。
+从右上角场景名或 **光影** 打开六处场景。在 **动作 → 日常** 中选 **左侧脸** 或 **右侧脸**，肩膀和腰会跟着转动。切到[半身镜头](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=bust&panel=body&facing=profile-left&focus=1)，轻触脸颊看她掩笑，再试试「思考」。敬礼和拢头发时，她会先转回来一些，做完再望向原来的方向。点 **正面** 恢复朝向，底部回转箭头还会恢复全身构图。
 
 ## 表情与无声互动
 
@@ -119,7 +119,7 @@
 
 ## 重建与复测
 
-`python -B scripts/check_daily.py --only profile` 在同一页切换左右侧脸，检查转头、脸颊和发束点击、闭眼、A/O/E、敬礼后回位、窄屏取景、教室站位及桌椅遮挡。
+`python -B scripts/check_daily.py --only profile` 在同一页切换左右侧脸，比较同帧显示与隐藏远眼虹膜的像素，检查头与胸廓的转角差、发束和下颌网格、脸颊点击、闭眼、A/O/E、敬礼后回位、窄屏取景、教室站位及桌椅遮挡。
 
 只看面部和手势时，运行 `python -B scripts/check_daily.py --only portrait` 输出左右转头、半闭眼，以及三套穿搭的左右手姿势。运行 `python -B scripts/check_daily.py --only acting` 可用真实按钮检查固定神态、无声互动、打断、手机尺寸点击和草稿状态。只检查动作轮廓可以选 `--only silhouettes`。这些入口都使用当前页面，不发送对话。
 

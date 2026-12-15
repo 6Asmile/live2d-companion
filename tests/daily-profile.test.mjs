@@ -2,11 +2,14 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-import {near,require,rigAt,tick} from './daily-harness.mjs';
+import {dist,near,require,rigAt,tick} from './daily-harness.mjs';
 import Profile from '../viewer/daily/profile.js';
+import Head from '../viewer/head-rig.js';
+import Portrait from '../viewer/daily/portrait.js';
 import Ground from '../viewer/daily/ground.js';
 import Scene from '../viewer/daily/scenes.js';
 require('../viewer/assets/asuna/daily/profile/registration.js');
+require('../viewer/assets/asuna/daily/portrait/registration.js');
 require('../viewer/assets/asuna/daily/relief.js');
 const file=name=>readFileSync(new URL('../'+name,import.meta.url));
 const hash=data=>createHash('sha256').update(data).digest('hex');
@@ -68,6 +71,95 @@ test('a hand can reach the temple, a drag can take over and the chosen stance re
   }
 });
 
+test('a turn is shared between the neck, chest and pelvis, including a reversal en route',()=>{
+  const rad=Math.PI/180;
+  for(const fps of [24,60,144]){
+    const s=rigAt('bust'),a=s.stance,dt=1/fps;
+    s.equip('celeste',false);tick(s,dt,30);
+    const feet=s.legs.sides.map(l=>l.world.slice());
+    for(const [key,seconds] of [['profile-left',2],['profile-right',.38],
+      ['profile-left',.62],['profile-right',2],['profile-left',2],['front',3]]){
+      a.face(key);
+      for(let n=0;n<seconds*fps;n++){
+        const prior=a.chest;
+        a.direct(dt,1);
+        s.advance(dt);s.clock+=dt;
+        const st={bodyX:a.head*6.25/15,faceX:a.head*24.5/30,bodyZ:0,faceY:0,waistZ:0,
+          waistX:0,bounceY:0,time:s.clock,smile:0,blush:0,breath:0,pCloth:.25,
+          eyeL:1,eyeR:1,browLiftL:0,browLiftR:0};
+        s.step(dt,st);
+        assert.ok(Math.abs(a.yaw-st.torsoYaw/rad)<=51.001);
+        assert.ok(Math.abs(a.chest-prior)<=dt*4.8);
+        if(Math.abs(a.yaw)>51)assert.equal(Math.sign(a.yaw),Math.sign(a.chest));
+        for(const [i,l] of s.legs.sides.entries())near(dist(l.world,feet[i]),0);
+      }
+      if(seconds<1)continue;
+      if(key==='front'){near(a.chest,0);near(a.hip,0);continue;}
+      const sign=Math.sign(a.yaw);
+      assert.ok(a.chest*sign>48*rad&&a.chest*sign<54*rad);
+      assert.ok(a.hip*sign>21*rad&&a.hip*sign<26*rad);
+      assert.ok(s.legs.sides[0].H[2]*sign>35&&s.legs.sides[1].H[2]*sign<-35);
+      const order=s.order(s.viewer.layers).map(l=>l.id);
+      const far=sign<0?'L':'R',close=sign<0?'R':'L';
+      assert.ok(order.indexOf('celeste_upper_'+far)<order.indexOf('celeste_top'));
+      assert.ok(order.indexOf('celeste_upper_'+close)>order.indexOf('celeste_top'));
+    }
+  }
+});
+
+test('the far eye is present at 49 and 52 degrees and leaves the face as the nose reaches the contour',()=>{
+  for(const dir of [-1,1]){
+    const eye={side:dir>0?'R':'L',deformType:'eye_iris'};
+    for(const degrees of [39,43,46,49,52])near(Profile.coverage(pose(dir*(degrees-27)/63),eye),1);
+    for(const degrees of [64,76,90])near(Profile.coverage(pose(dir*(degrees-27)/63),eye),0);
+  }
+});
+
+test('the side and front jaw share one moving neck throughout a breath',()=>{
+  for(const dir of [-1,1])for(const keys of [true,false]){
+    const s=rigAt('bust'),a=s.stance;
+    a.face(dir>0?'profile-right':'profile-left');
+    for(let i=0;i<60;i++)a.direct(1/60,56/90);
+    for(const breath of [-.45,0,.45])for(const faceY of [-.68,0,.68]){
+      const st={time:1,bodyX:0,bodyZ:0,waistZ:0,waistX:0,bounceY:.0015,breath,
+        faceX:dir*24.5/30,faceY,faceZ:0,smile:0,blush:0,eyeL:1,eyeR:1,browLiftL:0,browLiftR:0,pCloth:0};
+      s.advance(1/60);s.step(1/60,st);
+      const p=Profile.pose(s,{...st,head:{keys}});
+      assert.ok(p.skin>0&&p.skin<1);
+      const frontalY=608+1536*(st.bounceY-.0045*breath-.0055*breath+a.neckY-
+        .004*(keys?Math.min(0,faceY):faceY));
+      near(p.neckY,frontalY);
+      near(p.neckX,514+1024*(a.neckX+st.faceX*.007));
+    }
+  }
+});
+
+test('the same jaw surface remains oriented through the handoff with a nod and speech',()=>{
+  const cfg=CHARACTERS[0];
+  const l=Portrait.register(cfg.layers).find(l=>l.id==='head_base');
+  const {cols,rows,bbox:[x,y,r,b]}=l,stride=(cols+1)*2;
+  const uv=[];
+  for(let j=0;j<=rows;j++)for(let i=0;i<=cols;i++)uv.push(x+(r-x)*i/cols,y+(b-y)*j/rows);
+  l.mesh={baseUV:new Float32Array(uv),vertCount:uv.length/2};
+  const binding=Head.bind(cfg,l),out=new Float32Array(uv.length);
+  const area=(i,j,k)=>(out[j]-out[i])*(out[k+1]-out[i+1])-(out[j+1]-out[i+1])*(out[k]-out[i]);
+  for(const dir of [-1,1])for(const faceY of [-1,0,1])for(const jawOpen of [0,1]){
+    const src=Head.pose(cfg,{faceX:dir*24.5/30,faceY,jawOpen});
+    for(const u of [.335,.35,.371,.389,.41,.437,.439,.46,.475,.491,.504,.52]){
+      const p=pose(u*dir,faceY,jawOpen);
+      for(let k=0;k<uv.length;k+=2){
+        Head.project(binding,src,k/2,uv[k],uv[k+1],out,k);
+        Profile.project(p,l,uv[k],uv[k+1],out,k);
+      }
+      for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+        const k=j*stride+i*2;
+        if(!(area(k,k+2,k+stride)>0&&area(k+stride+2,k+stride,k+2)>0))
+          assert.fail(JSON.stringify({dir,u,faceY,jawOpen,i,j}));
+      }
+    }
+  }
+});
+
 test('a vertical drag keeps the profile and a horizontal drag has two bounded stops',()=>{
   for(const sign of [-1,1]){
     const s=rigAt('portrait'),a=s.stance;
@@ -109,6 +201,114 @@ test('profile hand contacts follow the mouth or chin on both sides, preserving j
       assert.ok(distance<6,JSON.stringify({name,side,sign,i,distance}));
     }
   }
+});
+
+test('lifting a hand to the face has one bounded elbow arc on approach and on release',()=>{
+  for(const fps of [30,60,144])for(const name of ['smile','thinking','salute','braid']){
+    const dt=1/fps;
+    for(const side of ['L','R'])for(const sign of [-1,0,1]){
+      const s=rigAt('bust'),a=s.stance,arm=s.arms[side];
+      s.equip('celeste',false);
+      a.face(sign>0?'profile-right':sign<0?'profile-left':'front');
+      const step=()=>{
+        a.direct(dt,1,s.action&&(name==='salute'||name==='braid'));
+        s.advance(dt);s.clock+=dt;
+        s.step(dt,{bodyX:a.head*6.25/15,faceX:a.head*24.5/30,bodyZ:0,faceY:0,waistZ:0,
+          waistX:0,bounceY:0,time:s.clock,smile:0,blush:0,breath:0,pCloth:.25,faceZ:0,
+          eyeL:1,eyeR:1,browLiftL:0,browLiftR:0});
+      };
+      for(let i=0;i<fps*1.5;i++)step();
+      let last=arm.E,previous=arm.bend,speed=0;
+      s.gesture(name,side);
+      const frames=Math.ceil(s.action.duration*fps);
+      for(let i=0;i<frames;i++){
+        step();
+        const omega=(arm.bend-previous)/dt;
+        const linear=Math.hypot(last[0]-arm.E[0],last[1]-arm.E[1])/dt;
+        const contact=name==='smile'||name==='thinking';
+        const tag=[name,side,sign,fps,i].join('/');
+        assert.ok(linear<(contact?550:1210),tag+' elbow speed '+linear);
+        assert.ok(Math.abs(omega)<4.6&&Math.abs(omega-speed)/dt<37,tag+' elbow acceleration');
+        assert.ok(arm.bend<=ArmControl.limits.elbow+1e-6,tag);
+        near(dist(arm.S,arm.E),arm.length[0]);near(dist(arm.E,arm.W),arm.length[1]);
+        const order=s.order(s.viewer.layers);
+        assert.equal(order.filter(l=>l.slot==='hand').length,2);
+        if(contact&&i/frames>.44&&i/frames<.55){
+          const m=arm.hand;
+          const x=-arm.sign*(name==='smile'?-14:65)*DailyShoulder.scale(arm,s);
+          const y=name==='smile'?-128:-121;
+          const tip=[m[0]+x*m[2]+y*m[3],m[1]+x*m[4]+y*m[5]];
+          assert.ok(dist(tip,arm.facePin)<3,tag+' finger contact');
+        }
+        last=arm.E;previous=arm.bend;speed=omega;
+      }
+    }
+  }
+});
+
+test('a bent knitted elbow keeps its volume as the upper arm points at the lens',()=>{
+  const s=rigAt('bust');
+  s.equip('celeste',false);tick(s);
+  for(const side of ['L','R'])for(const projection of [.47,.58,.72,.86,1]){
+    const a=s.arms[side],point=[];
+    a.bend=2.02;a.alpha=.06*a.sign;a.beta=-2.41*a.sign;
+    a.uScale=a.fScale=projection;
+    for(const key of ['upper','lower']){
+      const f=DailyShoulder.sleeveFrame(s.byId['celeste_'+key+'_'+side],a,1);
+      DailyShoulder.sleevePoint(f,0,f.fore?-55:f.elbow+52,point);
+      const radius=Math.abs(point[1]-f.elbow)*projection;
+      assert.ok(radius>=52&&radius<75,side+'/'+key+' elbow radius '+radius);
+    }
+  }
+});
+
+test('skin at the bent elbow uses the same extension on both sides of the seam',()=>{
+  const s=rigAt('bust');
+  let seat;
+  const viewer={stage:s,lightMode:1,uniforms:{elbowSeat:'seat'},gl:{
+    uniform3f(key,...v){if(key==='seat')seat=v;},
+    uniform4f(){},uniform1i(){},activeTexture(){},bindTexture(){}
+  }};
+  for(const outfit of ['silk','sailor']){
+    s.equip(outfit,false);tick(s);s.order(s.viewer.layers);
+    for(const side of ['L','R'])for(const length of [.46,.65,.81,.97]){
+      const arm=s.arms[side];
+      arm.uScale=length;arm.bend=1.9;
+      const scale=DailyShoulder.elbowScale(arm,s);
+      near(length*scale,.91);
+      seat=null;
+      DailyShoulder.bind(viewer,s.byId['base_lower_'+side]);
+      assert.ok(seat);near(seat[0],arm.length[0]);near(seat[1],scale);near(seat[2],1);
+      const y=arm.length[0]+28*scale;
+      near(seat[0]+(y-seat[0])/seat[1],arm.length[0]+28);
+      arm.bend=.12;
+      near(DailyShoulder.elbowScale(arm,s),1);
+    }
+  }
+});
+
+test('the far lock passes behind the cheek with its wisps and the earring tucks behind the near lock',()=>{
+  const s=rigAt('portrait');
+  s.equip('celeste',false);tick(s);
+  s.viewer.hasStencil=true;
+  s.viewer.hairRig={soft:true};
+  for(const l of Profile.descriptors())s.byId[l.id]=l;
+  for(const dir of [-1,1])for(const angle of [44,49,52,55,63,90]){
+    const far=dir<0?'L':'R',close=dir<0?'R':'L';
+    s.stance.profile=dir*(angle-27)/63;
+    const ids=s.order(s.viewer.layers).map(l=>l.id);
+    const index=id=>{assert.ok(ids.includes(id),id);return ids.indexOf(id);};
+    for(const id of ['wisp_'+far+'_0','wisp_'+far+'_1','front_side_'+far]){
+      assert.ok(index(id)<index('head_base'));
+      assert.ok(index(id)>index('celeste_top'));
+    }
+    assert.ok(index('profile_cap')<index('celeste_ear'+close));
+    assert.ok(index('celeste_ear'+close)<index('profile_lock'));
+    assert.ok(index('profile_lock')<index('front_hair'));
+  }
+  s.stance.profile=0;
+  const ids=s.order(s.viewer.layers).map(l=>l.id);
+  for(const side of ['L','R'])assert.ok(ids.indexOf('front_side_'+side)>ids.indexOf('head_base'));
 });
 
 function pose(profile,y=0,open=0,roll=0){
@@ -161,7 +361,7 @@ function layer(d){
 test('registered meshes keep positive winding while turning, looking up, nodding and forming vowels',()=>{
   const layers=Profile.descriptors().map(layer);
   const viewer={gl:{bindBuffer(){},bufferSubData(){}}};
-  for(const dir of [-1,1])for(const t of [.392,.416,.425,.46,.5,.6,.77,1])
+  for(const dir of [-1,1])for(const t of [.185,.22,.244,.285,.322,.392,.416,.425,.446,.46,.5,.6,.77,1])
     for(const y of [-1,0,1])for(const jaw of [0,1])for(const roll of [-.43,.43]){
       const p=pose(t*dir,y,jaw,roll);
       for(const l of layers){

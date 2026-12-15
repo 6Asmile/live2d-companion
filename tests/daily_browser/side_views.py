@@ -17,7 +17,7 @@ SETUP = """()=>{
     for(const l of active){
       const {cols,rows,deformedPos:p}=l.mesh;
       if(!p.every(Number.isFinite))throw Error('bad vertex '+l.id);
-      if(!l.profile&&!['head_base','eye_lash','eye_sclera','eye_iris','mouth_open',
+      if(!l.profile&&!['head_base','front_hair','back_hair','eye_lash','eye_sclera','eye_iris','mouth_open',
                          'mouth_closed','eyebrows'].includes(l.deformType))continue;
       const stride=(cols+1)*2;
       const det=(a,b,c)=>(p[b]-p[a])*(p[c+1]-p[a+1])-(p[c]-p[a])*(p[b+1]-p[a+1]);
@@ -28,8 +28,50 @@ SETUP = """()=>{
       }
     }
     if(v.gl.getError())throw Error('WebGL failed');
+    window.lastStep=st;
     return {ids:active.map(l=>l.id),direction:s.stance.aim,yaw:s.stance.yaw,
       action:s.action?.name,stage:v.stage===originalStage,gear:s.outfit};
+  };
+  // The stencil or the bangs can hide an iris even if its layer has
+  // full opacity. Compare the *painted* pixels with and without that
+  // iris at the same instant, without changing the pose between draws.
+  window.turnSamples=()=>{
+    const values=[],src=v.canvas,patch=document.createElement('canvas');
+    patch.width=patch.height=158;
+    const c=patch.getContext('2d',{willReadFrequently:true});
+    function painted(l){
+      const b=l.bounds,z=src.height*v.cam.zoom;
+      const x=src.width*.5+(v.charPos.x+v.cam.x)*src.height+(b[0]+b[2]-1)*z/3+s.shift[0]*z/1536;
+      const y=src.height*.5-(v.charPos.y+v.cam.y)*src.height+(b[1]+b[3]-1)*z/2+s.shift[1]*z/1536;
+      const read=()=>{
+        c.clearRect(0,0,158,158);c.drawImage(src,Math.floor(79-x),Math.floor(79-y));
+        return c.getImageData(0,0,158,158).data;
+      };
+      const original=read();
+      l.visible=false;
+      try{
+        v.render(lastStep);
+        const background=read();let pixels=0;
+        for(let i=0;i<original.length;i+=4){
+          if(Math.abs(original[i]-background[i])+Math.abs(original[i+1]-background[i+1])+
+             Math.abs(original[i+2]-background[i+2])>66)pixels++;
+        }
+        return pixels;
+      }finally{l.visible=true;v.render(lastStep)}
+    }
+    for(let i=0;i<90;i++){
+      const {yaw}=stepPose();
+      const chest=s.stance.chest*180/Math.PI,hip=s.stance.hip*180/Math.PI;
+      if(Math.abs(yaw-chest)>51.01)throw Error('unshared turn '+[yaw,chest]);
+      const frame={yaw,chest,hip};
+      if(Math.abs(yaw)>=46&&Math.abs(yaw)<=52.6){
+        const far=yaw<0?'left':'right';
+        frame.pixels=painted(s.drawList.find(l=>l.id==='eye_'+far+'_iris'));
+        if(frame.pixels<18)throw Error('premature occlusion '+JSON.stringify(frame));
+      }
+      values.push(frame);
+    }
+    return values;
   };
   // Sample the actual deformed triangle, then ask the regular picker to
   // identify its opaque ink. Both UV directions must work.
@@ -75,8 +117,11 @@ def check(browser, out):
                                              ('profile-right', 1, 'L', 'left', 'right')]:
             if sign == 1:
                 click(facing)
-                yaw = [page.evaluate('stepPose(4).yaw') for _ in range(21)]
+                turning = page.evaluate('turnSamples()')
+                yaw = [frame['yaw'] for frame in turning]
                 assert yaw == sorted(yaw) and any(abs(n) < 7 for n in yaw), yaw
+                for direction in [-1, 1]:
+                    assert any(row['yaw'] * direction > 48 and row.get('pixels', 0) >= 18 for row in turning)
             frame = page.evaluate('stepPose(120)')
             assert frame['stage'] and frame['direction'] == facing and frame['yaw'] == sign * 90, frame
             visible = set(frame['ids'])
@@ -182,7 +227,7 @@ def check(browser, out):
         assert not page.audit, page.audit
     finally:
         page.close()
-    return {'photos': photos, 'floors': floors, 'phone': phone(browser)}
+    return {'photos': photos, 'floors': floors, 'turning': turning, 'phone': phone(browser)}
 
 
 def phone(browser):
