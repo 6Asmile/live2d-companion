@@ -61,10 +61,9 @@
     v?.cancelInteraction();v?.stage?.stopGesture();v?.stage?.locomotion?.reset();
     v?.applyCameraMode('full');$('stop-gesture').click();
   };
-  let group='hand';
   const hints={hand:'轻点手掌挥手，长按松手拉钩',body:'拖动腰带试试，角色会跟着迈步',feet:'拖鞋子抬腿，长按松手转动脚踝'};
   const setGroup=id=>{
-    group=id;mark('group',id);
+    mark('group',id);
     for(const b of all('#daily-list [data-gesture]'))b.hidden=catalog[b.dataset.gesture].group!==id;
     $('daily-guidance').textContent=hints[id];
     $('daily-list').dataset.group=id;
@@ -114,15 +113,20 @@
     window.__dailyLoaded=true;
   });
   $('stage-actions').addEventListener('click',e=>{
-    const b=e.target.closest('[data-gesture]');
+    // The body also carries data-gesture to style the current pose.
+    // Only an actual gesture button may change the framing here.
+    const b=e.target.closest('button[data-gesture]');
     if(!b)return;
     const s=stage();
     if(s?.daily){
       s.idleWait=0;
       // A foot action should always be visible after inspecting the face.
-      const lower=group==='feet',mode=s.viewer.cameraMode;
+      const lower=catalog[b.dataset.gesture]?.group==='feet',mode=s.viewer.cameraMode;
       if(lower&&['bust','portrait','hands','fabric'].includes(mode))s.viewer.applyCameraMode('full');
       if(!lower&&mode==='feet')s.viewer.applyCameraMode('full');
+      // Show the reach of an explicit gesture after a face inspection.
+      // Keep the hand / garment cameras for people checking a sleeve.
+      if(!lower&&mode==='portrait')s.viewer.applyCameraMode('bust');
     }
   });
   setGroup('hand');sync(false);

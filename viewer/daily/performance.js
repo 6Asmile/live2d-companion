@@ -4,6 +4,7 @@
 ((root)=>{
   'use strict';
   const {clamp,fade}=typeof module==='object'?require('./motion.js'):root.DailyMotion;
+  const Acting=typeof module==='object'?require('./acting.js'):root.DailyActing;
   const {sin,cos,exp,hypot}=Math;
   class Spring {
     constructor(){this.reset();}
@@ -45,27 +46,65 @@
       this.ear=[new Spring(),new Spring()];this.prev=null;this.shift=new Float32Array(2);
       this.x=this.y=this.expand=this.bend=0;
       this.air=0;this.cue=null;this.phase=0;this.tone=1;
+      this.acting=new Acting();
+      this.followLight=false;this.lightTarget=null;
+      this.spot={x:0,y:0,weight:0};
       this.delivery={x:0,y:0,z:0,bx:0,bz:0,gx:0,gy:0,breath:0,dx:0,dy:0};
     }
-    reset(){
-      this.rx.reset();this.ry.reset();this.ear.forEach(e=>e.reset());this.prev=null;this.cue=null;
+    settle(){
+      this.rx.reset();this.ry.reset();this.ear.forEach(e=>e.reset());this.prev=null;
       this.x=this.y=this.expand=this.bend=this.air=0;
     }
-    play(id){
+    reset(){
+      this.settle();this.cue=null;
+      this.acting.reset();
+      this.lightTarget=null;this.spot.weight=0;
+    }
+    play(id,stage){
+      if(Acting.has(id)){
+        this.cue=Acting.start(stage,id);
+        return;
+      }
       this.cue={id,elapsed:0,duration:id==='turn'?4.05:id==='posture'?3.54:2.64};
     }
     direct(s,dt){
       const out=this.delivery;
       out.x=out.y=out.z=out.bx=out.bz=out.gx=out.gy=out.breath=out.dx=out.dy=0;
       const v=s.viewer,t=Math.max(0,dt);
+      const spot=this.spot,point=this.followLight&&!s.quiet&&this.lightTarget;
+      if(point){
+        const u=spot.weight<.001?1:-Math.expm1(-t*19);
+        spot.x+=(clamp(point[0],-2,2)-spot.x)*u;
+        spot.y+=(clamp(point[1],-1.5,1.5)-spot.y)*u;
+      }
+      spot.weight+=((point?1:0)-spot.weight)*-Math.expm1(-t*(point?12:8));
+      if(!point&&spot.weight<.001)spot.weight=0;
       this.tone+=((this.profile==='calm'?.61:1)-this.tone)*-Math.expm1(-t*7.5);
       this.phase+=t*(.88+.12*this.tone);
-      if(v.contact&&v.contact.phase!=='release')this.cue=null;
+      const acting=this.cue&&Acting.has(this.cue.id);
+      if((v.contact&&v.contact.phase!=='release')||(acting&&
+          ((s.action&&s.action!==this.cue.action)||s.motion||v.motion?.name||
+            (v.conversation&&v.conversation.state!=='idle')))){
+        if(acting&&s.action&&s.action===this.cue.action)s.stopGesture();
+        this.cue=null;
+      }
       const cue=this.cue;
+      if(cue&&acting){
+        cue.elapsed+=t*(s.settings.tempo||1);
+        this.acting.direct(cue,s,out,t);
+        if(cue.elapsed>=cue.duration)this.cue=null;
+        return out;
+      }
+      const free=!cue&&!s.quiet&&s.settings.idle&&!s.action&&!s.motion&&!v.contact&&
+        !v.pointer?.leftDown&&!v.pointer?.rightDown&&!v.motion?.name;
+      if(free&&(v.presence?.phase==='listening'||v.presence?.phase==='thinking')){
+        this.acting.attend(v.presence,out,t,this.tone);
+        return out;
+      }
+      this.acting.follow(null,t);
       if(!cue){
         // Short ballistic eye motion is independent of the slow head drift.
-        if(!s.quiet&&s.settings.idle&&!s.action&&!v.contact&&!v.pointer?.leftDown&&
-            !v.conversation&&!v.motion?.name&&v.rigOptions?.gaze!==false){
+        if(free&&(!v.conversation||v.conversation.state==='idle')&&v.rigOptions?.gaze!==false){
           const cycle=this.phase/3.73,seed=Math.floor(cycle),a=cycle-seed;
           const f=fade((a-.21)/.016)*fade((.326-a)/.036);
           out.gx=this.tone*f*.095*sin(8.77*seed+1.34);
@@ -102,6 +141,7 @@
       return out;
     }
     step(s,st,dt){
+      this.acting.apply(st,s.viewer,dt);
       const elegant=this.profile==='calm',c=st.contact;
       const active=s.viewer.toggles?.physics!==false&&s.viewer.rigOptions?.cloth!==false;
       const k=active?clamp((st.pCloth||0)*3,0,1)*this.intensity:0;

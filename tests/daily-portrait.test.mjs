@@ -17,8 +17,9 @@ test('each backdrop and preview matches the pinned Forge blob exactly',()=>{
   const source=JSON.parse(file('source/asuna_daily/forge/scenes.json'));
   assert.equal(source.revision,'8fd18e6f23bdf958601f1f5d784545f619697630');
   assert.equal(Object.keys(source.files).length,10);
-  for(const scene of Object.keys(Scene.options)){
-    if(scene==='plain')continue;
+  const forge=Object.keys(Scene.options).filter(scene=>scene!=='plain'&&!Scene.options[scene].file);
+  assert.equal(forge.length,5);
+  for(const scene of forge){
     for(const prefix of ['bg_','thumb_']){
       const name=prefix+scene+'.webp',data=file('viewer/assets/asuna/daily/scenes/'+name);
       assert.equal(data.toString('ascii',8,12),'WEBP');
@@ -26,6 +27,11 @@ test('each backdrop and preview matches the pinned Forge blob exactly',()=>{
       assert.equal(key,source.files[name]);
     }
   }
+});
+test('the classroom plate is the original full-resolution library PNG',()=>{
+  const data=file('viewer/assets/asuna/daily/scenes/'+Scene.options.classroom.file);
+  assert.equal(createHash('sha256').update(data).digest('hex'),'445b4f524cce6bd7ad17c33e5cffe940a34deafdae252868ed6dde7997ae80cb');
+  assert.deepEqual([data.readUInt32BE(16),data.readUInt32BE(20)],[1280,720]);
 });
 test('only local scene IDs are admitted and manual light survives scene changes',()=>{
   const manual={light:'moon',lux:.45};

@@ -9,6 +9,7 @@
 | 场景 | 随景调光 | 本机预览 |
 | --- | --- | --- |
 | 画室 | 柔和的暮光 | [月白开衫 · 半身](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=bust&panel=lighting&focus=1) |
+| 晨光教室 | 从右侧窗户照进来的暖光 | [月白开衫 · 向右侧身](http://127.0.0.1:8937/?scene=classroom&look=celeste&view=bust&panel=lighting&focus=1&facing=right) |
 | 雨夜书房 | 偏暖的烛火 | [月白吊带 · 伸懒腰](http://127.0.0.1:8937/?scene=rain_study&look=silk&view=bust&panel=body&focus=1&gesture=stretch) |
 | 观星台 | 偏冷的月夜提灯 | [白银骑士 · 向右侧身](http://127.0.0.1:8937/?scene=observatory&look=knight&view=portrait&facing=right&panel=lighting&focus=1) |
 | 花房 | 轻柔暮光 | [白银骑士 · 向左侧身](http://127.0.0.1:8937/?scene=conservatory&look=knight&view=portrait&facing=left&panel=lighting&focus=1) |
@@ -22,6 +23,8 @@
 
 在 **光影** 中切换 **眼神与肤色**，可以比较虹膜反光、眼睑暗部、脸颊和鼻尖受光。**动态下颌线** 可以单独开关。**贴图检查** 暂时隐藏背景和面部润色，返回后恢复当前场景。
 
+桌面上勾选 **局部补光 → 跟随鼠标**，从额头移到肩膀，观察眼中高光、刘海投影和胸针。离开画布或按下鼠标，局部补光会渐隐。打开 **减少动态效果**、查看贴图或选择 **原画** 时暂停补光。点击 **恢复原画** 会清除补光偏好。
+
 ## 在当前角色上试用
 
 - **衣橱** 里选月白吊带或月白开衫。需要自己的搭配时，打开分件搭配，分别选月白细肩带、杏色针织开衫、藏蓝织纹褶裙。耳坠、发饰可独立开关。试戴不改已保存的首饰偏好。
@@ -31,7 +34,7 @@
 
 ## 图层与还原范围
 
-[五套场景](../source/asuna_daily/forge/scenes.json) 在本地按需解码。背景独立于透明人物画布，切镜头时调整取景和景深，人物拾取与图层导出仍使用原有画布。预览链接用 `scene` 指定初始场景，`light=original|dusk|candle|moon` 可指定手动灯光。朝向接受 `facing=left|front|right`。不带这些参数打开首页即可使用本机偏好。
+[Forge 的五处场景](../source/asuna_daily/forge/scenes.json) 和[晨光教室](../ASSETS.md) 都在本地解码。背景独立于透明人物画布，切镜头时调整取景和景深，人物拾取与图层导出仍使用原有画布。预览链接用 `scene` 指定初始场景，`light=original|dusk|candle|moon` 可指定手动灯光。朝向接受 `facing=left|front|right`。不带这些参数打开首页即可使用本机偏好。
 
 [面部登记](../scripts/register_portrait.mjs) 直接读取已有 Flow 透明图层的像素边界。18 张原尺寸 PNG 共用原有头部曲面，五官、前发、眼眶蒙版和材质坐标保持对齐。光照与情绪改变瞳孔和眼中反光，远侧眼睑随头部转角收窄。半闭眼时先收起虹膜，再由闭眼线接替睫毛。
 

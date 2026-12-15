@@ -11,15 +11,45 @@ def check(browser, out):
           window.refs=[avatar,avatar.canvas,avatar.gl,avatar.stage,document.querySelector('#companion-chat'),location.href];
           document.querySelector('#chat-input').value='draft';
         }""")
+        assert p.evaluate("""()=>{
+          const s=avatar.stage,layer=s.byId.celeste_top;
+          return !!layer.prepare && s.drawList.every(l=>!l.prepare && l.mesh && l.texture);
+        }""")
         click('[data-page=clothes]')
         click('[data-outfit=celeste]')
         click('[data-view=bust]')
         p.wait_for_timeout(900)
+        assert p.evaluate("""()=>{
+          const s=avatar.stage,piece=s.byId.celeste_top;
+          return !piece.prepare && !!piece.texture && !!piece.mesh && s.extras.some(l=>l.prepare);
+        }""")
         click('[data-page=lighting]')
         p.wait_for_function("Array.from(document.querySelectorAll('[data-lamp] img')).every(x=>x.naturalWidth>0)")
+        click('[data-scene=classroom]')
+        p.wait_for_function("""document.querySelector('#daily-environment img:last-child')?.naturalWidth===1280 &&
+            avatar.stage.performance.scene==='classroom' && avatar.keyShadow<0""")
+        assert '晨光' in p.locator('#light-caption').inner_text()
+        assert not p.locator('[data-lamp=dusk][aria-pressed=true]').count()
+        click('#daily-lighting [data-facing=right]')
+        p.wait_for_function('avatar.params.faceX>15')
+        shot(p, 'morning')
+        click('#daily-lighting [data-facing=front]')
+        click('#daily-follow-light')
+        x, y = p.evaluate("""()=>{
+          const v=avatar,h=v.canvas.getBoundingClientRect();
+          return [h.left+v.frameCenter,h.top+h.height*.37];
+        }""")
+        p.mouse.move(x-135, y)
+        p.wait_for_function('avatar.stage.performance.spot.weight>.94 && avatar.keyShadow>0')
+        p.mouse.move(x+135, y)
+        p.wait_for_function('avatar.stage.performance.spot.x>.08 && avatar.keyShadow<0')
+        p.locator('[data-scene=classroom]').hover()
+        p.wait_for_function('avatar.stage.performance.spot.weight===0')
+        click('#daily-follow-light')
         for lamp in ['original', 'candle', 'dusk', 'moon']:
             click('[data-lamp='+lamp+']')
             p.wait_for_function('name=>avatar.stage.performance.light===name', arg=lamp)
+            assert p.locator('#daily-follow-light').is_disabled() == (lamp == 'original')
         shot(p, 'lighting')
         click('[data-detail=surfaces]')
         for mode in ['normal', 'depth', 'material', 'albedo']:
@@ -98,6 +128,6 @@ def check(browser, out):
         assert len({v[0] for v in stats['results'][:4]})==4
         assert len({v[1] for v in stats['results']})==1
         assert not p.audit, p.audit
-        return dict(controls=7, hold=hold, frames=90, **stats)
+        return dict(controls=7, classroom=True, cursor=True, hold=hold, frames=90, **stats)
     finally:
         p.close()

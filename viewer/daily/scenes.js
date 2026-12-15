@@ -1,4 +1,4 @@
-/* Forge's five unmodified scene plates. They live behind the existing
+/* Local, unmodified scene plates. They live behind the existing
  * transparent canvas so hit testing, chroma key and layer exports keep
  * using the avatar alone. Only load a large plate when it is selected. */
 ((root)=>{
@@ -9,6 +9,7 @@
     observatory:{label:'观星台',lamp:'moon',strength:.67},
     conservatory:{label:'花房',lamp:'dusk',strength:.36},
     balcony:{label:'露台',lamp:'dusk',strength:.24},
+    classroom:{label:'晨光教室',lamp:'dusk',strength:.57,file:'bg_classroom.png'},
     plain:{label:'纯色',lamp:'original',strength:1}
   };
   const valid=id=>typeof id==='string'&&Object.hasOwn(options,id);
@@ -23,6 +24,8 @@
     let current='',request=0;
     const canvas=$('gl-canvas');
     function still(){
+      const p=root.avatar?.stage?.performance;
+      if(p)p.lightTarget=null;
       bg.style.removeProperty('--room-x');
       bg.style.removeProperty('--room-y');
     }
@@ -30,6 +33,14 @@
     // at a grab, on touch screens or when idle movement is reduced.
     canvas.addEventListener('pointermove',e=>{
       const v=root.avatar;
+      const p=v?.stage?.performance;
+      if(p?.followLight&&!v.stage.quiet&&v.lightMode>0&&v.lightMode<4&&!e.buttons&&
+          (e.pointerType==='mouse'||e.pointerType==='pen')){
+        // Reuse the exact projection used for picking. A close-up and a
+        // panned model must receive light at the same point under the cursor.
+        const {u,v:y}=v.screenToCharUV(e.clientX,e.clientY);
+        p.lightTarget=[(u*1024-512)/625,(y*1536-715)/1060];
+      }
       if(e.pointerType!=='mouse'||e.buttons||!v?.stage||v.stage.quiet||!v.toggles.dragFollow||
          !current||current==='plain'||v.lightMode>=4)return;
       // This listener may run before the engine has recorded this event.
@@ -45,7 +56,7 @@
       button.type='button';button.dataset.scene=id;
       if(id!=='plain'){
         const thumb=new Image();
-        thumb.src=path+'thumb_'+id+'.webp';thumb.alt='';thumb.draggable=false;
+        thumb.loading='lazy';thumb.src=path+(option.file||'thumb_'+id+'.webp');thumb.alt='';thumb.draggable=false;
         button.append(thumb);
       }
       const label=document.createElement('span');
@@ -77,7 +88,7 @@
         return;
       }
       const img=new Image();
-      img.alt='';img.draggable=false;img.src=path+'bg_'+next+'.webp';
+      img.alt='';img.draggable=false;img.src=path+(options[next].file||'bg_'+next+'.webp');
       try{await img.decode();}
       catch{
         if(ticket!==request)return;

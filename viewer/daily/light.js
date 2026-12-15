@@ -5,7 +5,7 @@
   'use strict';
   const modes=['original','dusk','candle','moon','normal','depth','material','albedo'];
   const tags={face:1,hair:2,skin:3,silk:4,wool:5,gem:6,plate:7,brocade:8,cloth:9};
-  const uniforms=['relief','surfaceRect','material','mode','illumination','ink','feature','eyes','mimic',
+  const uniforms=['relief','surfaceRect','material','mode','illumination','spot','ink','feature','eyes','mimic',
     ...root.DailyShoulder.uniforms];
   const chunk=String.raw`
   uniform sampler2D u_relief;
@@ -13,6 +13,7 @@
   uniform int u_material;
   uniform int u_mode;
   uniform vec4 u_illumination; // time, head yaw, pitch, relative key strength
+  uniform vec4 u_spot; // model xy, local light strength, right-hand window
   uniform float u_ink;
   ${root.DailyPortrait.chunk}
   ${root.DailyShoulder.chunk}
@@ -20,21 +21,28 @@
   // Keep the traced lower contour one physical pen width through rotation.
   // Signed vertical distance and the screen gradient also handle foreshortening.
   vec3 jawInk(vec3 color,vec2 uv,float channel){
-    if(channel<.01||u_ink<=0.0 || uv.y<.695 || abs(uv.x-.5)>.38)return color;
     float gap=channel*48.0-16.0;
-    float px=length(vec2(dFdx(gap),dFdy(gap)));
+    // Compute derivatives before clipping to the jaw band. On the contour
+    // the adjacent fragment can fall outside the face or inside the ear.
+    vec2 gradient=vec2(dFdx(gap),dFdy(gap));
+    float px=max(.12,length(gradient));
+    vec2 inward=(dFdx(uv)*gradient.x+dFdy(uv)*gradient.y)/px;
+    if(u_ink<=0.0 || uv.y<.705 || abs(uv.x-.5)>.36 || gap>12.)return color;
     // Convert the measured coverage to screen pixels, including steep
     // receding jaw angles. The stretched near cheek keeps a finer edge.
-    float d=gap/max(.12,px);
-    float ramp=smoothstep(.699,.79,uv.y)*(1.0-smoothstep(.297,.381,abs(uv.x-.5)));
-    float width=u_ink*(1.0-.15*u_illumination.y*(.5-uv.x)*2.);
-    float line=1.0-smoothstep(width-.55,width+.55,d);
-    vec2 inner=uv+vec2((.5-uv.x)*.042,-.018);
+    float d=gap/px;
+    float ramp=smoothstep(.747,.808,uv.y)*(1.0-smoothstep(.289,.359,abs(uv.x-.5)));
+    float width=u_ink*(.90+.16*u_illumination.y*(uv.x-.5));
+    float line=1.0-smoothstep(width-.57,width+.57,d);
+    // Follow the actual inward surface normal. A fixed offset from the
+    // centre sampled the neighbouring ink again on a steep turning jaw.
+    vec2 inner=uv+normalize(inward+vec2(0.,-1.e-7))*.017;
     vec4 base=textureLod(u_tex,inner,0.);
-    vec3 local=textureLod(u_tex,uv,0.).rgb;
-    vec3 shade=clamp(color/max(vec3(.022),local/max(.02,textureLod(u_tex,uv,0.).a)),.54,1.);
-    vec3 pigment=mix(color,base.rgb/max(.05,base.a)*shade,1.0-smoothstep(2.5,5.,gap));
-    return mix(color,mix(pigment,vec3(.181,.090,.062),line*.98),ramp);
+    vec4 local=textureLod(u_tex,uv,0.);
+    vec3 shade=clamp(color/max(vec3(.055),local.rgb/max(.02,local.a)),.72,1.);
+    float coverage=(1.0-smoothstep(3.0,5.8,gap))*smoothstep(.68,.97,base.a);
+    vec3 pigment=mix(color,base.rgb/max(.05,base.a)*shade,coverage);
+    return mix(color,mix(pigment,vec3(.218,.107,.078),line),ramp);
   }
   vec3 shadeSurface(vec3 albedo,vec4 packedData,vec2 uv){
     float time=u_illumination.x;
@@ -71,6 +79,11 @@
       L=normalize(vec3(-.84,-.44,.60));
       key=vec3(1.20,.63,.34);fill=vec3(.50,.49,.68);
       rim=vec3(.83,.46,.36);flux=.72;wrap=.29;
+      if(u_spot.w>.5){
+        L=normalize(vec3(.88,-.41,.65));
+        key=vec3(1.16,.91,.67);fill=vec3(.56,.57,.62);
+        rim=vec3(.98,.78,.49);flux=.68+.15*clamp(u,-1.,1.);wrap=.37;
+      }
     }else if(u_mode==2){
       vec3 delta=vec3(-.53-u,.19-v,.60-.18*depth);
       L=normalize(delta);
@@ -83,6 +96,17 @@
       L=normalize(delta);
       key=vec3(1.04,.73,.42);fill=vec3(.26,.37,.66);
       rim=vec3(.40,.70,1.10);flux=.88/(.75+.91*dot(delta,delta));wrap=.33;
+    }
+    if(u_spot.z>0.){
+      vec2 d=(u_spot.xy-vec2(u,v))*vec2(1.,1.696);
+      float level=u_spot.z/(1.+4.2*dot(d,d));
+      vec3 local=normalize(vec3(d,.49-.10*depth));
+      // Keep the window or moon fill between the source and the shadow.
+      // The painted ink receives very little bounce.
+      L=normalize(mix(L,local,level*.78));
+      key=mix(key,vec3(1.21,.96,.71),level*.70);
+      flux+=.39*level;
+      fill+=vec3(.067,.046,.026)*level;
     }
     float ao=mix(.81,1.02,smoothstep(.10,.94,depth));
     float nl=max(.001,dot(N,L)),nv=max(.02,N.z);
@@ -113,12 +137,13 @@
     return mix(albedo,clamp(result,0.,1.),u_illumination.w);
   }
   vec3 finishSurface(vec3 tint,float alpha){
-    if((u_mode==0 && u_material!=1 && u_feature==0 && u_joinKind==0)||u_material<0)return tint;
+    if((u_mode==0 && u_material!=1 && u_feature==0 && u_joinKind==0 && u_sleeveFold.x==0.)||u_material<0)return tint;
     vec2 uv=(v_uv-u_textureRect.xy)/u_textureRect.zw;
     vec4 material=vec4(.5,.5,.66,.73);
     if(u_material>0&&(u_mode>0||u_material==1))material=textureLod(u_relief,u_surfaceRect.xy+uv*u_surfaceRect.zw,0.);
     vec3 paint=tint/max(.0039,alpha);
     if(u_joinKind!=0)paint=skinJoin(paint,uv,material);
+    if(u_sleeveFold.x>0.)paint=sleeveShade(paint,uv,material);
     // The original face and fringe use antialiased green-key edges.
     // Neutralise only leftover olive matte, keeping their coverage.
     if(u_mode<4&&(u_material==1||u_material==2)&&paint.g+.016>=paint.r&&paint.g>paint.b+.027)
@@ -148,8 +173,14 @@
     gl.uniform1i(u.relief,6);gl.uniform1i(u.mode,mode);
     gl.uniform1i(u.skinMate,7);
     const gain=p?.autoLight?root.DailyScenes.options[p.scene].strength:1;
-    gl.uniform4f(u.illumination,st.time||0,st.faceX||0,st.faceY||0,(p?.lux??1)*gain);
-    root.DailyPortrait.frame(viewer,st,mode,(p?.lux??1)*gain);
+    const exposure=(p?.lux??1)*gain,windowRight=mode===1&&p?.autoLight&&p.scene==='classroom';
+    const spot=p?.spot,weight=mode>0&&mode<4&&!viewer.stage?.quiet?spot?.weight||0:0;
+    const axis=windowRight?.88:mode===3?.76:mode===2?-.53:mode===1?-.84:-.34;
+    const incidence=axis+((Math.tanh((spot?.x||0)*2.8))-axis)*weight*.78;
+    gl.uniform4f(u.spot,spot?.x||0,spot?.y||0,weight,windowRight?1:0);
+    gl.uniform4f(u.illumination,st.time||0,st.faceX||0,st.faceY||0,exposure);
+    viewer.keyShadow=mode>0&&mode<4?-incidence*.0036*exposure:0;
+    root.DailyPortrait.frame(viewer,st,mode,exposure,incidence);
     gl.uniform1f(u.ink,p&&p.ink!==false?Math.min(2.6,
       (1.03+.58*Math.min(viewer.cam.zoom,1.42))*(viewer.canvas.width/viewer.canvas.clientWidth||1)):0);
     viewer.lightMode=mode;

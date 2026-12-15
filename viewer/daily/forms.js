@@ -313,11 +313,11 @@
     if(!m)return u<0||u>1||v<0||v>1?0:alpha;
     const turn=atPin(m.b,pin);
     if(layer.slot==='hand'){
-      const t=m.w,paint=t*t/(t*t+(1-t)*(1-t));
+      const t=m.w;
       const d=mix(bilinear(map,u,v,map.signedEdge),atPin(m.b,pin,true),t);
       // The GPU uses derivatives for antialiasing. Use a narrow, fixed
       // edge tolerance for pointer events, independent of frame rate.
-      const visible=fade((d-.465)/.07)*fade((mix(alpha,turn,paint)-.021)/.129);
+      const visible=fade((d-.465)/.07)*fade((mix(alpha,turn,t)-.021)/.129);
       return mix(alpha,visible,fade((t-.006)/.119));
     }
     const a=1-m.w-m.z,w=a**1.7,y=m.w**1.7,z=m.z**1.7;

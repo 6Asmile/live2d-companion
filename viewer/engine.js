@@ -98,7 +98,15 @@
     }
     // Filter and composite associated alpha. Bilinear and mip samples should
     // never pull the hidden RGB of neighbouring transparent texels on screen.
-    vec4 tex = texture(u_tex, (v_uv-u_textureRect.xy) / u_textureRect.zw, u_shadow > 0.0 ? 1.5 : 0.0);
+    vec2 texUV=(v_uv-u_textureRect.xy)/u_textureRect.zw;
+    vec4 tex = texture(u_tex, texUV, u_shadow > 0.0 ? 1.5 : 0.0);
+    if(u_maskThreshold>0.0){
+      // Filter the small painted eye masks in source space, before
+      // stencil writes. Average premultiplied colour and alpha together.
+      vec2 q=.71/vec2(textureSize(u_tex,0));
+      tex=.40*tex+.15*(texture(u_tex,texUV+q)+texture(u_tex,texUV-q)
+          +texture(u_tex,texUV+vec2(q.x,-q.y))+texture(u_tex,texUV+vec2(-q.x,q.y)));
+    }
     if (u_thread.r>0.0) tex.rgb*=mix(vec3(1.0),u_thread,texture(u_edgeA,v_uv).g);
     if (u_poseMix.x + u_poseMix.y > 0.0) {
       vec4 alt = texture(u_turnTex,v_poseUV.xy);
@@ -115,7 +123,9 @@
         float paint=t*t/(t*t+(1.0-t)*(1.0-t));
         vec4 ink=mix(tex,alt,paint);
         vec3 rgb=ink.rgb/max(.001,ink.a);
-        float support=smoothstep(.021,.15,ink.a);
+        // Colour follows the dominant painting. Coverage follows the same
+        // linear interpolation as the signed contour and the pointer mask.
+        float support=smoothstep(.021,.15,mix(tex.a,alt.a,t));
         float alpha=mix(tex.a,cover*support,smoothstep(.006,.125,t));
         tex=vec4(rgb*alpha,alpha);
       } else {
@@ -172,14 +182,14 @@
         float ax = abs(q.x);
         float jaw = q.y + .52*(sqrt(ax*ax+.012)-.084) + .56*ax*ax*ax;
         float plane = side + .23*smoothstep(.24,.89,q.y);
-        float cheek = turn * (.48*smoothstep(.16,.76,plane)
-                      + .52*smoothstep(.51,.60,plane));
-        float under = smoothstep(.944-.056*up,1.01-.05*up,jaw+.104*side*turn)
+        float cheek = turn * (.69*smoothstep(.13,.81,plane)
+                      + .31*smoothstep(.39,.77,plane));
+        float under = smoothstep(.905-.056*up,1.04-.05*up,jaw+.072*side*turn)
                     * smoothstep(.29,.68,q.y);
         float shade = max(cheek,under*(.42*turn+.54*up));
         vec2 nose = (q-vec2(-.018-.031*u_faceLight.x,.386))/vec2(.063,.048);
         shade += .31 * turn * (1.0-smoothstep(.15,1.52,dot(nose,nose)));
-        tex.rgb *= vec3(1.0)-shade*vec3(.084,.26,.32);
+        tex.rgb *= vec3(1.0)-shade*vec3(.085,.203,.251);
       }
       if (abs(u_sheen) > .001) {
         // Follow the painted silk folds. Slightly adjust their local contrast
@@ -456,6 +466,36 @@
     });
   }
 
+  // The wardrobe shares images across left and right meshes. Keep original
+  // decoded sources available, but avoid allocating a texture, pick mask,
+  // signed contour and vertex buffers for every outfit at the loading screen.
+  function layerResource(gl,descriptor,img,aspect,materials,defer) {
+    const layer={...descriptor,visible:descriptor.visible!==false,opacity:1,
+      texels:img.width*img.height};
+    function prepare(){
+      if(!materials.has(img))materials.set(img,{
+        alphaMap:layer.procedural?null:buildAlphaMap(img,layer.cropped?img.width/img.height:aspect),
+        texture:createTextureFromImage(gl,img)
+      });
+      const {texture,alphaMap}=materials.get(img);
+      const mesh=buildMesh(gl,layer.cols,layer.rows,layer.bbox,
+        layer.cropped&&!layer.procedural&&!window.DailyForms?.active(layer)?img:null);
+      window.DailyForms?.register(gl,layer,mesh,alphaMap);
+      for(const [key,value] of Object.entries({mesh,alphaMap,texture}))
+        Object.defineProperty(layer,key,{value,enumerable:true,writable:true,configurable:true});
+      layer.prepare=null;
+    }
+    if(defer){
+      layer.prepare=prepare;
+      // Inspectors can also ask for a piece before its first visible frame.
+      for(const key of ['mesh','alphaMap','texture']){
+        Object.defineProperty(layer,key,{enumerable:true,configurable:true,
+          get(){prepare();return layer[key];}});
+      }
+    }else prepare();
+    return layer;
+  }
+
   // =========================================================
   // 3. 预设表情与互动部位标签
   // =========================================================
@@ -466,6 +506,14 @@
     wink:      { eyeL: 1.00, eyeR: 0.04, brow:  0.22, mouth: 0.45, blush: 0.35, faceX:  7, faceY:  3, faceZ: -8 },
     surprised: { eyeL: 1.00, eyeR: 1.00, brow:  0.95, mouth: 0.82, blush: 0.24, faceX:  0, faceY:  8, faceZ:  2 },
     sleepy:    { eyeL: 0.00, eyeR: 0.00, brow:  0.18, mouth: 0.05, blush: 0.25, faceX: -2, faceY: -10, faceZ: 8 },
+    joy:       { eyeL: 0.74, eyeR: 0.78, brow:  0.22, mouth: 0.56, blush: 0.55, faceX:  3, faceY:  4, faceZ: -4 },
+    curious:   { eyeL: 1.00, eyeR: 0.89, brow:  0.16, mouth: 0.16, blush: 0.17, faceX: -6, faceY:  1, faceZ:  8 },
+    concerned: { eyeL: 0.87, eyeR: 0.91, brow:  0.03, mouth: 0.00, blush: 0.18, faceX:  3, faceY: -3, faceZ: -4 },
+    confident: { eyeL: 0.91, eyeR: 0.81, brow: -0.27, mouth: 0.00, blush: 0.25, faceX:  7, faceY:  6, faceZ: -2 },
+    hesitant:  { eyeL: 0.89, eyeR: 0.78, brow: -0.19, mouth: 0.09, blush: 0.32, faceX: -8, faceY: -1, faceZ: -6 },
+    sad:       { eyeL: 0.61, eyeR: 0.63, brow: -0.11, mouth: 0.00, blush: 0.31, faceX: -2, faceY: -9, faceZ:  4 },
+    relieved:  { eyeL: 0.00, eyeR: 0.00, brow:  0.04, mouth: 0.00, blush: 0.39, faceX:  1, faceY:  2, faceZ: -3 },
+    expectant: { eyeL: 1.00, eyeR: 1.00, brow:  0.45, mouth: 0.23, blush: 0.43, faceX: -2, faceY:  5, faceZ:  3 },
   };
 
   const PART_LABELS = {
@@ -732,6 +780,7 @@
       this.restoreGarments();
       const originals=new Map();
       for(const [layer,props] of entries){
+        layer.prepare?.();
         const {texture,alphaMap,mesh,texels}=layer;
         originals.set(layer,{texture,alphaMap,mesh,texels});
         Object.assign(layer,props);
@@ -794,6 +843,7 @@
       this.restoreGarments();
       const released=new Set();
       for(const l of [...this.layers,...(this.stage?.extras||[])]){
+        if(l.prepare)continue;
         if(!released.has(l.texture)){gl.deleteTexture(l.texture);released.add(l.texture);
           if(l.alphaMap?.contourField)gl.deleteTexture(l.alphaMap.contourField);}
         gl.deleteVertexArray(l.mesh.vao);
@@ -810,19 +860,10 @@
         ? HeadRig.templeMaterial(layers,images) : 0;
       this.articulation.reset();
       document.querySelector('[data-motion="talk"]').textContent=cfg.voice?'语音示范':'口型演示';
-      const materials=new Map();
-      const loaded=defs.map((l,i)=>{
-        const img=images[i];
-        if(!materials.has(img))materials.set(img,{
-          alphaMap:l.procedural?null:buildAlphaMap(img,l.cropped?img.width/img.height:cfg.aspect),
-          texture:createTextureFromImage(gl,img)
-        });
-        const {texture,alphaMap}=materials.get(img);
-        const mesh=buildMesh(gl,l.cols,l.rows,l.bbox,l.cropped&&!l.procedural&&!window.DailyForms?.active(l)?img:null);
-        window.DailyForms?.register(gl,l,mesh,alphaMap);
-        return {...l,visible:l.visible!==false,texture,alphaMap,mesh,opacity:1,
-          texels:img.width*img.height};
-      });
+      // Unused entries must not keep already-uploaded image objects alive.
+      const materials=new WeakMap();
+      const loaded=defs.map((l,i)=>layerResource(gl,l,images[i],cfg.aspect,materials,
+        useStage&&i>=layers.length&&l.part!=='base_upper'));
       this.layers=loaded.slice(0,layers.length);
       this.stage=useStage?new AsunaStageRig(this,loaded.slice(layers.length)):null;
       document.body.classList.toggle('stage-enabled',Boolean(this.stage));
@@ -864,6 +905,7 @@
     applyCameraMode(mode, instant = false) {
       this.cameraMode = mode;
       this.autoHand = mode==='hands';
+      this.autoPortrait=mode==='portrait';
       this.autoFit=mode==='full';
       this.autoBust=mode==='bust';
       if(this.stage)this.stage.framed=this.stage.action;
@@ -980,13 +1022,7 @@
 
       document.querySelectorAll('#expression-list .preset-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
-          document.querySelectorAll('#expression-list .preset-btn').forEach((b) => b.classList.remove('active'));
-          window.dispatchEvent(new Event('avatar-manual-control'));
-          btn.classList.add('active');
-          const key = btn.dataset.expr;
-          this.activeExpr = key;
-          this.exprTarget = { ...EXPRESSIONS[key] };
-          this.manualOverride.clear();
+          this.selectExpression(btn.dataset.expr);
         });
       });
 
@@ -1015,9 +1051,7 @@
         this.vowel.value='a';
         this.activeExpr = 'normal';
         this.exprTarget = { ...EXPRESSIONS.normal };
-        document.querySelectorAll('#expression-list .preset-btn').forEach((b) => {
-          b.classList.toggle('active', b.dataset.expr === 'normal');
-        });
+        this.markExpression('normal');
         Object.assign(this.params, {
           faceX: 0, faceY: 0, faceZ: 0,
           eyeL: 1, eyeR: 1, gazeX: 0, gazeY: 0,
@@ -1034,6 +1068,29 @@
       });
     }
 
+    markExpression(key) {
+      document.querySelectorAll('#expression-list .preset-btn').forEach(b=>{
+        const selected=b.dataset.expr===key;
+        b.classList.toggle('active',selected);
+        b.setAttribute('aria-pressed',String(selected));
+      });
+    }
+
+    selectExpression(key) {
+      if (!Object.hasOwn(EXPRESSIONS,key))return;
+      // Releasing a conversation clears its pose. Keep the actual brow
+      // and mouth offsets as the starting key of a manual cross-fade.
+      const from=this.stage?.daily?{...this.presence.details}:null;
+      window.dispatchEvent(new Event('avatar-manual-control'));
+      this.activeExpr=key;
+      this.exprTarget={...EXPRESSIONS[key]};
+      this.manualOverride.clear();
+      const pose=this.stage?.daily?DailyActing.detail[key]:null;
+      if(from)Object.assign(this.presence.details,from);
+      this.presence.transition({state:'idle',pose});
+      this.markExpression(key);
+    }
+
     triggerMotion(name, btnEl = null) {
       this.performancePlayer?.stop();
       this.stage?.stopGesture();
@@ -1046,7 +1103,7 @@
         this.activeExpr='normal';this.exprTarget={...EXPRESSIONS.normal};
         this.manualOverride.delete('mouth');this.params.mouth=0;
         this.articulation.reset();
-        document.querySelectorAll('#expression-list .preset-btn').forEach(b=>b.classList.toggle('active',b.dataset.expr==='normal'));
+        this.markExpression('normal');
         document.querySelectorAll('#motion-list .preset-btn').forEach(b=>b.classList.remove('active'));
         this.showBadge('动作已停止，回到待机',1.2);return;
       }
@@ -1103,7 +1160,8 @@
       if(value?.pose)for(const key of Object.keys(this.exprTarget)) {
         const n=value.pose[key];if(Number.isFinite(n))this.exprTarget[key]=clamp(n,key.startsWith('face')?-8:key==='brow'?-1:0,key.startsWith('face')?8:1);
       }
-      document.querySelectorAll('#expression-list .preset-btn,#motion-list .preset-btn').forEach(b=>b.classList.remove('active'));
+      this.markExpression(!value||value.state==='idle'&&value.emotion==='neutral'?'normal':null);
+      document.querySelectorAll('#motion-list .preset-btn').forEach(b=>b.classList.remove('active'));
     }
 
     refocus() {
@@ -1438,7 +1496,7 @@
           // Pan directly under the right button. Apply the same displacement
           // to both ends of an active zoom so the next wheel tick cannot
           // cancel a pan that was still waiting for camera interpolation.
-          this.autoHand=this.autoFit=this.autoBust=false;
+          this.autoPortrait=this.autoHand=this.autoFit=this.autoBust=false;
           this.cam.x+=dx*scale;
           this.cam.y-=dy*scale;
           this.camTarget.x+=dx*scale;
@@ -1641,7 +1699,7 @@
         const x=(e.clientX-rect.left-rect.width/2)/rect.height;
         const y=.5-(e.clientY-rect.top)/rect.height;
         const factor = e.deltaY < 0 ? 1.09 : 1 / 1.09;
-        this.autoHand=this.autoFit=this.autoBust=false;
+        this.autoPortrait=this.autoHand=this.autoFit=this.autoBust=false;
         AvatarMotion.zoomAt(this.camTarget,this.cam,this.charPos,x,y,factor,this.stage?this.stage.camera('stage').zoom*.55:.55);
       }, { passive: false });
     }
@@ -1940,18 +1998,24 @@
       this.bodyMotion.lower(this.params,dt,!dynamic ||
         this.manualOverride.has('bodyX') || this.manualOverride.has('bodyZ'));
       // 自动眨眼
-      let blinkMul = 1.0;
+      let blinkMul = 1.0, blinkR = 1.0;
+      const liveLids=this.stage?.daily && director?.detail;
       if (this.toggles.autoBlink && this.activeExpr !== 'sleepy') {
         if (!this.blink.active) {
           this.blink.timer -= dt;
           if (this.blink.timer <= 0) {
             this.blink.active = true;
             this.blink.phase = 0;
+            this.blink.lead=this.params.gazeX>0?'R':'L';
+            this.blink.slow=(director?.profile==='calm'||focus.phase==='listening') ? .85 : .12;
           }
         } else {
           this.blink.phase += dt;
           const closeT = 0.078, holdT = 0.033, openT = 0.123;
-          if (this.blink.phase < closeT) {
+          if(liveLids && this.blink.phase < .258+.083*this.blink.slow){
+            blinkMul=DailyPortrait.blink(this.blink.phase,'L',this.blink.lead,this.blink.slow);
+            blinkR=DailyPortrait.blink(this.blink.phase,'R',this.blink.lead,this.blink.slow);
+          }else if (this.blink.phase < closeT) {
             blinkMul = 1 - smoothstep(0,closeT,this.blink.phase);
           } else if (this.blink.phase < closeT + holdT) {
             blinkMul = 0.0;
@@ -2074,8 +2138,8 @@
         waistX:this.bodyMotion.waistX/15,
         waistZ:this.bodyMotion.waistZ*Math.PI/180,
         charX:this.charPos.x,charY:this.charPos.y,
-        eyeL: clamp(this.params.eyeL * blinkMul * eyeSquint * (this.manualOverride.has("eyeL") ? 1 : lidFollow*(1-feedback.left)), 0, 1),
-        eyeR: clamp(this.params.eyeR * blinkMul * eyeSquint * (this.manualOverride.has("eyeR") ? 1 : lidFollow*(1-feedback.right)), 0, 1),
+        eyeL: clamp(this.params.eyeL * (this.manualOverride.has("eyeL") ? 1 : blinkMul*eyeSquint*lidFollow*(1-feedback.left)), 0, 1),
+        eyeR: clamp(this.params.eyeR * (this.manualOverride.has("eyeR") ? 1 : (liveLids?blinkR:blinkMul)*eyeSquint*lidFollow*(1-feedback.right)), 0, 1),
         gazeX: this.params.gazeX,
         gazeY: this.params.gazeY,
         ...focus.details,
@@ -2083,9 +2147,9 @@
         browLiftL:clamp((focus.details.browLiftL||0)+feedback.browL,-1,1),
         browLiftR:clamp((focus.details.browLiftR||0)+feedback.browR,-1,1),
         brow: clamp(this.params.brow + motionBrow + this.react.surprise * 0.65, -1, 1),
-        mouth,lipOpen:speaking?lips.aperture:mouth,speechShape:speaking?lips.shape:0,
+        mouth,voiced:speaking,lipOpen:speaking?lips.aperture:mouth,speechShape:speaking?lips.shape:0,
         lips:speaking?AvatarSpeech.lips(speechRig,lips.shape,lips.aperture):null,
-        jawOpen:speaking?lips.jaw:0,
+        jawOpen: speaking ? lips.jaw : (liveLids && this.rigOptions.speech ? .63*smoothstep(.11,.9,mouth) : 0),
         blush: clamp(this.params.blush + this.react.blushBoost + feedback.blush, 0, 1),
         breath: breathVal,breathAnchor:dynamic?breathVal:0,
         wind: effWind,
@@ -2606,7 +2670,9 @@
           // ===================================================
 
           // 1) 在投影之前处理眼睑、注视、眉形和口型。
-          if(type==='eye_sclera'||type==='eye_lash'){
+          if(softLids&&(type==='eye_sclera'||type==='eye_lash'||type==='eye_closed')){
+            y=DailyPortrait.lidY(type,eye,x,y,open,st.smile,st.gazeY);
+          }else if(type==='eye_sclera'||type==='eye_lash'){
             const arch=clamp((x-eye.x)/eye.rx,-1,1);
             const lidY=eye.y+eye.ry*(.49-.26*arch*arch);
             const aperture=type==='eye_lash' ? .18+.82*open : open*smoothstep(.055,.16,open);
@@ -2644,7 +2710,10 @@
                  +.32*(1-d*d)*(st['browArch'+side]||0));
             }
           } else if (type === 'mouth_closed' && st.smile) {
-            y-=st.smile*.006*((x-lm.mouth.x)/.027)**2;
+            if(softLids){
+              DailyPortrait.articulate(out,idx,lm.mouth,x,y,st);
+              x=out[idx];y=out[idx+1];
+            }else y-=st.smile*.006*((x-lm.mouth.x)/.027)**2;
           } else if (type === 'mouth_open') {
             const m = lm.mouth;
             const lips=st.lips;
@@ -2662,9 +2731,13 @@
             }else{
               const openS = lerp(0.28, 1.12, st.mouth);
               y = m.y + (y - m.y) * openS;
+              if(softLids)y+=st.jawOpen*.0018*smoothstep(-.009,.008,y-m.y);
               x = m.x + (x - m.x) * lerp(0.88, 1.04, st.mouth);
             }
-            if(st.smile)y-=st.smile*.004*((x-m.x)/.027)**2;
+            if(softLids){
+              DailyPortrait.articulate(out,idx,m,x,y,st);
+              x=out[idx];y=out[idx+1];
+            }else if(st.smile)y-=st.smile*.004*((x-m.x)/.027)**2;
           } else if (type === 'front_hair' && !lock) {
             // 发根锁定在头骨上，发梢随物理弹簧运动。
             const pH = st.pHair;
@@ -2779,7 +2852,7 @@
     bindSurface(layer){
       const gl=this.gl, u=this.uniforms;
       DailyLight.surface(this,layer);
-      gl.uniform1f(u.maskThreshold,layer.deformType==='eye_sclera' ? .32 : 0);
+      gl.uniform1f(u.maskThreshold,layer.deformType==='eye_sclera' ? .15 : 0);
       const r=layer.cropped?layer.bbox:null;
       if(r)gl.uniform4f(u.textureRect,r[0],r[1],r[2]-r[0],r[3]-r[1]);
       else gl.uniform4f(u.textureRect,0,0,1,1);
@@ -2860,6 +2933,13 @@
         if(!this.rigOptions.gaze)st.gazeX=st.gazeY=0;
       }
       const drawList=this.stage?this.stage.order(this.layers):this.layers;
+      // All sides of a morph are needed before deforming the dominant mesh.
+      // Finish allocation before binding any texture units for the draw.
+      if(this.stage)for(const layer of drawList){
+        layer.prepare?.();
+        layer.mix?.b?.prepare?.();
+        layer.mix?.c?.prepare?.();
+      }
       // Deform in model space for hit testing even when an attachment is
       // offscreen. Skip its upload and draw if it lies beyond the frustum.
       if(this.stage){
@@ -2882,7 +2962,7 @@
         if(layer.opacity<.005||layer.outside)continue;
         this.bindSurface(layer);
         if(faceBit && this.rigOptions.shadows && layer.id==='front_hair'){
-          const lit=this.usePortrait?(this.lightMode===3?-.0028:.0021):0;
+          const lit=this.usePortrait?this.keyShadow:0;
           this.castShadow(layer,faceBit,lit-.003*st.faceX,this.usePortrait?.0044:.0037,this.usePortrait?.19:.15);
         }
         if(bodyBit){
@@ -2894,7 +2974,7 @@
           if(lock || plate || lash){
             const gate=lash?(layer.side==='L'?2:4):plate?bodyBit:bodyBit|8|faceBit;
             const lift=lock?Math.min(1,Math.abs(this.hairRig?.chains[layer.id]?.pullX||0)*45):0;
-            const dx=lash ? .0005 : plate ? .0017 : .0026+.0018*st.faceX;
+            const dx=lash ? .0005 : plate ? .0017+this.keyShadow*.8 : .0026+.0018*st.faceX+this.keyShadow;
             const dy=lash ? .0021 : plate ? .0025 : .0041+.0026*lift;
             const strength=lash ? .115*layer.opacity : plate ? .18 : .18-.045*lift;
             this.castShadow(layer,gate,dx,dy,strength);
@@ -2912,7 +2992,7 @@
           this.deformLayer(face,st);
           preparedFace=face;
           this.bindSurface(face);
-          this.castShadow(face,8,-.005*st.faceX,.006+.005*st.head.strength,.21+.09*st.head.strength);
+          this.castShadow(face,8,-.005*st.faceX+this.keyShadow,.006+.005*st.head.strength,.21+.09*st.head.strength);
         }
       }
 
@@ -2947,7 +3027,9 @@
       if(rawDt>.24){
         this.bodyMotion.vx=this.bodyMotion.vy=0;
         this.bodyMotion.coast=null;
-        this.stage?.performance?.reset();
+        // A slow first frame or switching tabs should discharge springs
+        // without losing a reaction that the user just started.
+        this.stage?.performance?.settle();
         this.hairRig?.reset();
         this.garmentRig?.reset();
         Object.values(this.springs).forEach(s=>s.reset());

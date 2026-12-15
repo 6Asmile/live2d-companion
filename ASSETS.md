@@ -14,6 +14,12 @@
 - `viewer/assets/asuna/stage/score.json` 是两套新编单人练习数据，动作解算见 `viewer/stage-motion.js`。`scripts/rhythm.js` 生成两种速度的练习伴奏。预设名称标示风格来源，未附电影片段、原曲、原唱或他人的舞蹈录屏。
 - `viewer/assets/asuna/stage/audio/` 中的中文开场和收尾采用 Windows Microsoft Yaoyao 本机合成。语音来源及文本见 `playlist.json`。本地选择的伴奏和个人录音只在浏览器页面内使用。
 
+## 0.8.0 日常版
+
+晨光教室使用 Summer Engine 素材库中 toa lalalalalalal 发布的 [VN Background · Classroom Morning](https://www.summerengine.com/asset-store/vn-background-classroom-morning-51fe8de0)。页面标注为 Free，并注明原作者使用 Grok Imagine 制作。项目直接使用库中既有的 1280 × 720 PNG，预览按钮与场景共用原文件。文件为 [bg_classroom.png](viewer/assets/asuna/daily/scenes/bg_classroom.png)，SHA-256 为 `445b4f524cce6bd7ad17c33e5cffe940a34deafdae252868ed6dde7997ae80cb`。素材沿用来源页条件，不纳入代码的 MIT 许可。
+
+人物继续使用下文登记的 Flow 图层和衣装素材。下颌轮廓、表情、衣袖与随动光源由查看器计算，未另行生成角色或替换源画。
+
 ## 0.7.0 日常版
 
 画室、雨夜书房、观星台、花房和露台取自 Peng Xiao 的 [Live2D Forge 场景库](https://github.com/pengx17/live2d-forge/tree/8fd18e6f23bdf958601f1f5d784545f619697630/stage/relight_maps)。[场景清单](source/asuna_daily/forge/scenes.json) 记录上游版本及十个 Git blob 的 SHA-1。五张原图和对应的五张缩略图原样放在 `viewer/assets/asuna/daily/scenes/`，沿用[上游 MIT 许可](source/asuna_daily/forge/LICENSE)。

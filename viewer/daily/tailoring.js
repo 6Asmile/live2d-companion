@@ -75,7 +75,7 @@
       for(const id of sideIds){
         const a=s.arms[id],b=this[id],p=s.body(a.art.shoulder);
         b.x=clamp(a.S[0]-p[0],-16,16);
-        b.y=clamp(a.S[1]-p[1],-37,8);
+        b.y=clamp(a.S[1]-p[1],-44,8);
         b.weight=toward(b.weight,-b.y,dt,16/k);
         const dir=id==='L'?-1:1;
         const lead=touch*(.76+.24*dir*clamp(((c?.grabU??.5)-.5)*7,-1,1));
@@ -90,7 +90,7 @@
       // The medial end of a clavicle is seated at the sternum. Its outer
       // third rises with the shoulder socket, carrying the strap and the
       // exposed skin together. Retain the small rigid armour response.
-      const clavicle=fade((d-.041)/.118)*fade((v-.383)/.040);
+      const clavicle=fade((d-.029)/.139)*fade((v-.393)/.031);
       const cap=(plate?fade((d-.047)/.11)*fade((v-.399)/.048):clavicle)*fade((.612-v)/.135);
       // Attach the outer seam, then decay toward the placket and belt.
       // Do not drag the metal plate or stretch the calibration grid.
@@ -99,8 +99,13 @@
       const flex=base||plate?0:this.softness*(l.part==='training_top'?.57:.95);
       const fold=tension*fade((d-.06)/.085)*(b.weight+b.y*.35);
       const x=side*this.stretch*tension;
-      out[k]+=cap*b.x*(plate?.10:.78)/1024 + x*(plate?.12:1);
-      out[k+1]+=cap*b.y*(plate?.10:.90)/1536;
+      // The clavicle pivots about the sternum. Keep the painted skin and
+      // the thin straps on one surface through the entire lift/release.
+      const ridge=fade((d-.022)/.076)*fade((.162-d)/.066)
+        *fade((v-.399)/.042)*fade((.525-v)/.065);
+      const rise=clamp(-b.y,0,44);
+      out[k]+=(cap*b.x*(plate?.10:.87)-Math.sign(side)*rise*ridge*(plate?0:.108))/1024+x*(plate?.12:1);
+      out[k+1]+=(cap*b.y*(plate?.10:.969)-ridge*rise*(plate?0:.10))/1536;
       if(l.sewn&&this.placket&&side>.125){
         const edge=fade((side-.125)/.053)*fade((v*1536-650)/75)*fade((914-v*1536)/171);
         out[k]+=edge*this.placket*49/1024;

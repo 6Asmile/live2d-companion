@@ -121,8 +121,25 @@
               <label class="daily-check"><input id="daily-joints" type="checkbox">关节引导</label>
             </section>
             <section id="daily-faces" class="daily-panel" hidden>
+              <div id="face-takes" hidden>
+                <div class="daily-row"><span>无声互动</span><button type="button" class="daily-text" id="end-take" disabled>停止</button></div>
+                <div class="daily-switch" role="group" aria-label="无声互动">
+                  <button type="button" data-cue="welcome" aria-pressed="false">迎接</button>
+                  <button type="button" data-cue="listen" aria-pressed="false">倾听</button>
+                  <button type="button" data-cue="comfort" aria-pressed="false">安慰</button>
+                </div>
+                <div class="daily-row"><span>保持表情</span></div>
+              </div>
               <div class="preset-list" id="expression-list">
                 <button class="preset-btn active" data-expr="normal">通常</button>
+                <button class="preset-btn" data-expr="joy" data-local hidden>欢笑</button>
+                <button class="preset-btn" data-expr="curious" data-local hidden>好奇</button>
+                <button class="preset-btn" data-expr="expectant" data-local hidden>期待</button>
+                <button class="preset-btn" data-expr="concerned" data-local hidden>关切</button>
+                <button class="preset-btn" data-expr="relieved" data-local hidden>释然</button>
+                <button class="preset-btn" data-expr="hesitant" data-local hidden>犹豫</button>
+                <button class="preset-btn" data-expr="sad" data-local hidden>难过</button>
+                <button class="preset-btn" data-expr="confident" data-local hidden>自信</button>
                 <button class="preset-btn" data-expr="tsun">傲娇</button>
                 <button class="preset-btn" data-expr="shy">害羞</button>
                 <button class="preset-btn" data-expr="wink">眨眼</button>
@@ -141,7 +158,7 @@
               <div id="scene-list" role="group" aria-label="场景背景"></div>
               <p id="scene-message" role="status" hidden></p>
               <div class="facing-options daily-switch" role="group" aria-label="朝向"></div>
-              <div class="daily-row"><span>人物光照</span><button class="daily-text" id="light-reset">恢复原画</button></div>
+              <div class="daily-row"><span id="light-caption">人物光照</span><button class="daily-text" id="light-reset">恢复原画</button></div>
               <div class="light-grid" aria-label="场景光照">
                 <button data-lamp="original"><img src="assets/asuna/daily/previews/light-original.png" loading="lazy" alt=""><span>原画</span></button>
                 <button data-lamp="dusk"><img src="assets/asuna/daily/previews/light-dusk.png" loading="lazy" alt=""><span>暮光</span></button>
@@ -149,6 +166,9 @@
                 <button data-lamp="moon"><img src="assets/asuna/daily/previews/light-moon.png" loading="lazy" alt=""><span>月夜提灯</span></button>
               </div>
               <label class="daily-range">光照强度<input type="range" data-tune="lux" min="0" max="100" step="5" value="100"><output>100%</output></label>
+              <div class="daily-row light-status cursor-light"><span>局部补光</span>
+                <label class="daily-check"><input type="checkbox" id="daily-follow-light">跟随鼠标</label>
+              </div>
               <div class="daily-row light-status"><span>面部</span><label class="daily-check"><input type="checkbox" id="daily-detail" checked>眼神与肤色</label></div>
               <div class="daily-row light-status"><span>轮廓</span>
                 <label class="daily-check"><input type="checkbox" id="daily-ink" checked>动态下颌线</label>
@@ -451,6 +471,7 @@
   <script src="daily/portrait.js"></script>
   <script src="daily/shoulder.js"></script>
   <script src="daily/light.js"></script>
+  <script src="daily/acting.js"></script>
   <script src="daily/performance.js"></script>
   <script src="daily/stance.js"></script>
   <script src="daily/tailoring.js"></script>

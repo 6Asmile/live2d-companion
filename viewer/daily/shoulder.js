@@ -3,7 +3,39 @@
  * copies, extra meshes, image generation or per-pixel CPU work. */
 ((root)=>{
   'use strict';
-  const uniforms=['skinMate','joinKind','armL','armR','armScale'];
+  const uniforms=['skinMate','joinKind','armL','armR','armScale','sleeveFold'];
+  const fade=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x);};
+  // Work in each sleeve's own bone axes. sin(beta-alpha) is continuous
+  // across the +/-pi seam and picks the inside of both elbow panels.
+  function sleeveFrame(l,a,cloth){
+    const fore=l.slot==='fore';
+    if((!fore&&l.slot!=='cap')||!l.part||l.part.startsWith('base_')||l.part==='sailor_bridge')return null;
+    const knit=l.part.startsWith('celeste_');
+    const flex=fade(((a.bend||0)-.12)/1.72);
+    const direction=Math.sin(a.beta-a.alpha);
+    const angle=fore?a.beta:a.alpha;
+    const elbow=fore?0:a.length[0];
+    const frame=l.foldFrame||={};
+    frame.knit=knit;frame.flex=flex;frame.inside=direction;frame.fore=fore;
+    frame.elbow=elbow;frame.weight=cloth*(knit?1:.5);
+    frame.gravity=-Math.sin(angle)*frame.weight;
+    frame.strength=flex*(knit?1:.39);
+    return frame;
+  }
+  function sleevePoint(f,x,y,out){
+    const distance=f.fore?y:f.elbow-y;
+    const patch=1-fade((distance-12)/185);
+    const inside=fade(.5+x*f.inside/145);
+    const center=fade((distance-12)/100)*fade((274-distance)/116);
+    // Compress the inner material where the two knitted pieces overlap.
+    // The outer edge remains round. Folds stop before the ribbed cuff.
+    const pinch=f.strength*patch;
+    const taper=f.knit?(.064+.051*f.flex)*fade((distance+55)/105)*fade((271-distance)/82):0;
+    const crease=Math.sin(distance/17+x*f.inside*.012)*center*f.weight*f.strength;
+    out[0]=x*(1-pinch*(.155+.178*inside)-taper)+center*f.gravity*(f.knit?7:3)
+      +crease*1.96*f.inside;
+    out[1]=y+(f.fore?1:-1)*(pinch*inside*distance*.13+crease*(1.4+2.9*inside));
+  }
   const visible=(s,id)=>!s.hiddenParts?.has(id);
   function exposed(s){
     return s.baseOnly||['bare','celeste','knight'].includes(s.gear.sleeves);
@@ -30,6 +62,13 @@
   function bind(v,l){
     const {gl,uniforms:u,stage:s}=v;
     let kind=0,tex;
+    const folds=s?.daily&&v.lightMode<4&&l.foldFrame;
+    if(folds){
+      const scale=l.meta.bindScale?.[1]||1;
+      const sign=folds.fore?1:-1;
+      gl.uniform4f(u.sleeveFold,folds.strength,folds.inside*(l.mirror||1),
+        l.meta.h*scale*sign,(-l.meta.origin[1]*scale-folds.elbow)*sign);
+    }else gl.uniform4f(u.sleeveFold,0,0,0,0);
     if(s?.daily&&v.lightMode<4){
       const core=l.part==='base_core';
       const elbow=l.part==='base_lower'&&['bare','short'].includes(s.gear.sleeves)&&!s.baseOnly;
@@ -57,6 +96,19 @@
   uniform sampler2D u_skinMate;
   uniform int u_joinKind;
   uniform vec4 u_armL,u_armR,u_armScale;
+  uniform vec4 u_sleeveFold;
+
+  vec3 sleeveShade(vec3 pigment,vec2 uv,inout vec4 relief){
+    float y=uv.y*u_sleeveFold.z+u_sleeveFold.w;
+    float side=(uv.x-.5)*u_sleeveFold.y;
+    float compression=u_sleeveFold.x*smoothstep(-.28,.34,side)
+      *smoothstep(-53.,14.,y)*(1.-smoothstep(66.,172.,y));
+    // Creases track the elbow in the two local UV frames. The cuff and
+    // shoulder do not inherit any of this knit's ambient occlusion.
+    float ridge=sin(y/17.+side*2.4);
+    relief.g=clamp(relief.g+compression*ridge*.075,0.,1.);
+    return pigment*(1.-compression*(.106+.066*ridge));
+  }
 
   vec3 skinJoin(vec3 color,vec2 uv,inout vec4 relief){
     vec2 board=v_uv*vec2(1024.,1536.);
@@ -110,6 +162,6 @@
     return mix(color,skin,join);
   }
   `;
-  const api={uniforms,chunk,exposed,scale,capScale,socket,bind};
+  const api={uniforms,chunk,exposed,scale,capScale,socket,sleeveFrame,sleevePoint,bind};
   if(typeof module==='object')module.exports=api;else root.DailyShoulder=api;
 })(globalThis);

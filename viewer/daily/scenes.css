@@ -46,6 +46,13 @@ body.stage-enabled #app .companion-presence{
   border:1px solid #ffffff23;background:#312938;color:#fffcff
 }
 #scene-list button img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1}
+#stage-dock #scene-list button[data-scene=plain]{grid-column:1/-1;height:30px;align-items:center}
+#stage-dock #scene-list button[data-scene=plain] span{background:none;padding:0}
+#app[data-environment=classroom] #daily-environment img{object-position:57% 48%}
+#stage-dock #daily-lighting .cursor-light:has(:disabled){opacity:.55}
+@media (hover:none) and (pointer:coarse) {
+  #stage-dock #daily-lighting .cursor-light{display:none}
+}
 #stage-dock #scene-list button span {
   width:100%;background:linear-gradient(transparent,#170f1fe3 85%);
   font-size:11.5px;padding:16px 0 6px;line-height:1.25
