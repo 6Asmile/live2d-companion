@@ -5,7 +5,7 @@
   'use strict';
   const modes=['original','dusk','candle','moon','normal','depth','material','albedo'];
   const tags={face:1,hair:2,skin:3,silk:4,wool:5,gem:6,plate:7,brocade:8,cloth:9,profile:10};
-  const uniforms=['relief','surfaceRect','material','mode','illumination','spot','floorLight','ink','feature','eyes','mimic',
+  const uniforms=['relief','surfaceRect','material','mode','illumination','spot','floorLight','ink','feature','eyes','mimic','profileExtent',
     ...root.DailyShoulder.uniforms];
   const chunk=String.raw`
   uniform sampler2D u_relief;
@@ -52,8 +52,8 @@
     // Follow the actual inward surface normal. A fixed offset from the
     // centre sampled the neighbouring ink again on a steep turning jaw.
     vec2 inner=uv+normalize(inward+vec2(0.,-1.e-7))*.017;
-    vec4 base=textureLod(u_tex,inner,0.);
-    vec4 local=textureLod(u_tex,uv,0.);
+    vec4 base=profileInk(inner);
+    vec4 local=profileInk(uv);
     vec3 shade=clamp(color/max(vec3(.055),local.rgb/max(.02,local.a)),.72,1.);
     float coverage=(1.0-smoothstep(3.0,5.8,gap))*smoothstep(.68,.97,base.a);
     vec3 pigment=mix(color,base.rgb/max(.05,base.a)*shade,coverage);

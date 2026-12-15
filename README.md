@@ -26,7 +26,7 @@ python -B scripts/serve_asuna.py
 
 | [花房里的白银骑士](http://127.0.0.1:8937/?look=knight&scene=conservatory&view=portrait&facing=profile-left&panel=lighting&focus=1) | [画室里的月白开衫](http://127.0.0.1:8937/?look=celeste&scene=atelier&view=bust&panel=lighting&focus=1) | [雨夜书房](http://127.0.0.1:8937/?look=silk&scene=rain_study&view=bust&panel=body&focus=1) |
 | --- | --- | --- |
-| 从左侧脸切回正面，再看向右侧。留意刘海下的眼神和耳后的编发。 | 选「左侧脸」，点一下脸颊。她会侧过肩膀，抬手掩笑。 | 点「伸懒腰」或「展开双臂」，观察锁骨、肩带和手臂怎样一起抬起。 |
+| 从「左侧脸」切到「左 55°」，看远处那只眼睛怎样从鼻梁后露出来。 | 播放[转头颌线](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=portrait&panel=body&focus=1&gesture=turn)，再切到半身，轻触脸颊看她掩笑。 | 点「伸懒腰」或「展开双臂」，观察锁骨、肩带和手臂怎样一起抬起。 |
 
 勾选 **随景调光**，人物会随环境改变受光。想保留喜欢的灯光，直接选一盏灯再换背景。切到 **特写**，可以看清眼睑投下的阴影、随视线移动的眼中高光和转头时的下颌线。
 

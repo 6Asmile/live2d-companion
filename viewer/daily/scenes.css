@@ -88,9 +88,9 @@ body.stage-enabled #app .companion-presence{
 #stage-dock #scene-list button[aria-pressed=true] span{color:#ffd4c7}
 #stage-dock #scene-list button:hover,#scene-shortcut:hover{border-color:#f6c7bd}
 #scene-message {font-size:12px;color:var(--rose)}
-#stage-dock .facing-options{margin:0 0 11px;display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
-#stage-dock .facing-options [data-facing]{grid-column:span 2}
-#stage-dock .facing-options [data-facing^="profile-"]{grid-column:span 3}
+#stage-dock .facing-options{margin:0 0 11px;display:grid;grid-template-columns:repeat(12,minmax(0,1fr))}
+#stage-dock .facing-options [data-facing]{grid-column:span 4}
+#stage-dock .facing-options [data-facing*="-"]{grid-column:span 3}
 #stage-dock .facing-options button{padding:7px 2px;font-size:12px}
 #stage-dock .facing-options [aria-pressed=true]{background:#573d48;color:#ffd0c4}
 #stage-dock .light-grid {gap:5px;margin-block:5px 10px}

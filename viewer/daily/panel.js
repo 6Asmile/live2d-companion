@@ -15,7 +15,7 @@
     albedo:'查看绘制的底色和原有明暗。'};
   const tips={hair:'轻拨耳边的长发，观察发梢跟随。',posture:'试试轻触脸颊或来回摸头。',
     volume:'拖住衣服前襟再松手。拉腰带可以带动脚步。',
-    turn:'横向拖脸转头，上下拖动试试抬头和低头。',
+    turn:'依次看向两侧，在 55° 和正侧脸稍停。拖动脸颊可以随时接手。',
     speech:'正在播放本地语音。再点一次可停止。',
     jewels:'耳坠跟着转头摆动。首饰可在衣橱开关。'};
   const instruction='点击演示，也可以直接拖动角色。';
@@ -45,10 +45,11 @@
   }
   for(const row of all('.facing-options')){
     for(const [id,label] of [['left','向左侧身'],['front','正面'],['right','向右侧身'],
-        ['profile-left','左侧脸'],['profile-right','右侧脸']]){
+        ['profile-left','左侧脸'],['oblique-left','左 55°'],['oblique-right','右 55°'],['profile-right','右侧脸']]){
       const b=document.createElement('button');
       b.type='button';b.textContent=label;b.dataset.facing=id;
-      if(id.startsWith('profile-'))b.title='转到画面'+label[0]+'侧，查看完整侧脸';
+      const degrees=root.DailyStance.directions[id];
+      if(degrees)b.title='朝画面'+(degrees<0?'左':'右')+'转 '+Math.abs(degrees)+'°';
       b.onclick=()=>{
         frameFace();
         facing(id);
@@ -75,7 +76,7 @@
     Object.assign(p,DailyScenes.resolve(p,p.scene,prefs.autoLight));
     sync(true);
   };
-  let choice='',preview=null,ownsSpeech=null,first=true,next=0,tipTimer=0;
+  let choice='',preview=null,ownsSpeech=null,first=true,next=0,tipTimer=0,shownFacing=null;
   function mark(group,value){
     for(const b of all('[data-'+group+']'))b.setAttribute('aria-pressed',String(b.dataset[group]===value));
   }
@@ -115,6 +116,10 @@
   }
   const clearCue=()=>{
     if(!choice)return;
+    if(choice==='turn'){
+      shownFacing=null;
+      mark('facing',root.avatar?.stage?.stance?.aim);
+    }
     choice='';mark('cue',choice);$('end-take').disabled=true;
     if(preview){
       if(active()===preview.p)preview.p.jewels=preview.saved;
@@ -141,6 +146,10 @@
   function finished(){
     const v=root.avatar,p=active();
     if(!p||!choice)return;
+    if(choice==='turn'&&p.cue){
+      const id=p.delivery.facing||v.stage.stance.aim;
+      if(shownFacing!==id){mark('facing',id);shownFacing=id;}
+    }
     if(choice==='speech'&&ownsSpeech&&v.voice===ownsSpeech&&v.motion?.name==='talk'&&!ownsSpeech.ended)return;
     if(!p.cue){ownsSpeech=null;clearCue();}
   }
@@ -197,10 +206,12 @@
         preview={p,saved:p.jewels};p.jewels=true;sync();
       }
       if(id==='posture')s.gesture('breath',s.settings.side,'sample');
-      p.play(id);
+      if(id==='turn')facing(s.stance.aim);
+      p.play(id,s);
     }
     if(['speech','turn','hair','jewels','posture'].includes(id))frameFace(id==='posture');
-    choice=id;mark('cue',id);note(tips[id],id==='speech'?6500:3900);
+    choice=id;mark('cue',id);note(tips[id],id==='turn'?6800:id==='speech'?6500:3900);
+    if(id==='turn')root.DailyDrawer.closeIfCompact();
   }
   function updateTune(i){
     const p=active(),k=i.dataset.tune;if(!p)return;
@@ -238,7 +249,7 @@
   $('end-map').onclick=endMap;
   $('end-cue').onclick=stop;
   $('end-take').onclick=stop;
-  root.addEventListener('avatar-manual-control',()=>{if(DailyActing.has(choice))stop();});
+  root.addEventListener('avatar-manual-control',()=>{if(choice==='turn'||DailyActing.has(choice))stop();});
   for(const id of ['daily-reset','stop-gesture'])$(id).addEventListener('click',stop);
   $('to-daily-body').onclick=()=>{
     DailyDrawer.select('actions');$('daily-actions').querySelector('[data-group=body]').click();
@@ -286,19 +297,20 @@
     setLabels(false);note('');sync();
     if(first&&p){
       first=false;
-      facing(['left','right','profile-left','profile-right'].includes(query.get('facing'))?query.get('facing'):'front');
+      const initial=query.get('facing');
+      facing(own(root.DailyStance.directions,initial)?initial:'front');
       // Compatibility for links from the early preview: open only the
       // ordinary daily drawer, with all its input and chat state intact.
       if(query.get('panel')==='lighting'||query.get('studio')==='1')DailyDrawer.select('lighting');
       if(query.get('panel')==='body')$('to-daily-body').click();
       if(query.get('panel')==='faces')DailyDrawer.select('faces');
-      if(v.stage.stance?.aim.startsWith('profile-'))DailyDrawer.closeIfCompact();
+      if(Math.abs(root.DailyStance.directions[v.stage.stance?.aim])>27)DailyDrawer.closeIfCompact();
       // A shared preview can demonstrate a single silent, built-in gesture.
       // Honour reduced motion and never replace an active conversation.
       const demo=query.get('gesture');
       if(!v.stage.quiet&&!v.stage.action&&!v.stage.speaking&&(!v.conversation||v.conversation.state==='idle')){
         if(own(DailyMotion.catalog,demo))v.stage.gesture(demo,v.stage.settings.side,'sample',.48);
-        else if(DailyActing.has(demo))play(demo);
+        else if(demo==='turn'||DailyActing.has(demo))play(demo);
         if(v.stage.action?.source==='sample'||p.cue)DailyDrawer.closeIfCompact();
       }
     }else if(p)facing('front');

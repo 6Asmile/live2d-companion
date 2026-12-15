@@ -9,6 +9,7 @@ import Portrait from '../viewer/daily/portrait.js';
 import Ground from '../viewer/daily/ground.js';
 import Scene from '../viewer/daily/scenes.js';
 require('../viewer/assets/asuna/daily/profile/registration.js');
+require('../viewer/assets/asuna/daily/profile/views.js');
 require('../viewer/assets/asuna/daily/portrait/registration.js');
 require('../viewer/assets/asuna/daily/relief.js');
 const file=name=>readFileSync(new URL('../'+name,import.meta.url));
@@ -31,6 +32,58 @@ test('profile crops and their surface maps come from the registered Asuna sheet 
     const {kind,rect:[x,y,w,h]}=DailyRelief[l.src];
     assert.equal(kind,l.profile==='cheek'?'profile':'hair');
     assert.ok(x>0&&y>0&&w>0&&h>0&&x+w<1&&y+h<1);
+  }
+});
+
+test('all four full-resolution Flow views feed independent registered texture tiles',()=>{
+  const source=JSON.parse(file('source/asuna_refined/profiles/prompts.json'));
+  assert.equal(hash(file(source.source)),source.sourceSha256);
+  assert.deepEqual([source.width,source.height],[1752,2336]);
+  assert.deepEqual(ProfileViews.order,['P55-L','P55-R','P90-L','P90-R']);
+  assert.equal(new Set(Object.values(ProfileViews.files)).size,4);
+  for(const [idx,id] of ProfileViews.order.entries()){
+    const view=source.views[id];
+    assert.equal(view.file,id+'.jpg');
+    assert.equal(view.sha256,ProfileViews.files[id]);
+    const jpg=file('source/asuna_refined/profiles/'+view.file);
+    assert.equal(hash(jpg),ProfileViews.files[id]);
+    const {start,step,rows}=ProfileArt.bridge;
+    const outline=ProfileViews.edges[idx];
+    assert.equal(outline.length,rows.length);
+    for(let j=1;j<rows.length;j++){
+      const height=start+j*step,delta=outline[j]-outline[j-1];
+      assert.ok(Number.isFinite(delta)&&Math.abs(delta)<5,id+' profile step at '+height);
+      if(height>=552)assert.ok(delta<=.5&&delta>=-2.8,id+' chin at '+height);
+    }
+    const peak=outline[(488-start)/step];
+    assert.ok(id.startsWith('P55')?peak>139&&peak<145:peak>161&&peak<170);
+  }
+  const layers=Profile.descriptors();
+  assert.equal(new Set(layers.map(l=>l.pigment)).size,4);
+  for(const l of layers){
+    assert.ok(l.viewAtlas&&l.pigment!==l.src);
+    const png=file('viewer/'+l.pigment),[a,b,c,d]=l.boundsOnSheet;
+    assert.equal(hash(png),ProfileViews.tiles[l.profile].sha256);
+    assert.equal(png.readUInt32BE(16),(c-a)*2*ProfileViews.density);
+    assert.equal(png.readUInt32BE(20),(d-b)*2*ProfileViews.density);
+    assert.ok(Math.max(png.readUInt32BE(16),png.readUInt32BE(20))<=4096);
+  }
+});
+
+test('the picker samples the same side and angle as the animated pigment, including the crown',()=>{
+  const read=(_,x,y)=>1+Number(x>=.5)+2*Number(y>=.5);
+  for(const dir of [-1,1]){
+    const l={flipProfile:dir>0};
+    for(const u of [.03,.5,.97])for(const v of [.02,.44,.98]){
+      let previous=0;
+      for(let angle=55;angle<=90;angle++){
+        l.turnKey=(angle-27)/63;
+        const value=Profile.sample(read,l,u,v);
+        assert.ok(value>=previous);
+        if(angle===55||angle===90)near(value,1+Number(dir>0)+2*Number(angle===90));
+        previous=value;
+      }
+    }
   }
 });
 
@@ -71,6 +124,65 @@ test('a hand can reach the temple, a drag can take over and the chosen stance re
   }
 });
 
+test('the two 55-degree stops are exact and turn timing is stable across frame rates',()=>{
+  const sample=new Map();
+  for(const hz of [24,30,60,144]){
+    const a=new DailyStance();
+    for(const [key,end] of [['oblique-left',-55],['profile-left',-90],
+                             ['profile-right',90],['oblique-right',55],['front',0]]){
+      assert.equal(a.face(key),true);
+      const sign=Math.sign(end-a.yaw);
+      for(let i=1;i<=2*hz;i++){
+        const prev=a.yaw;
+        a.direct(1/hz,1);
+        assert.ok(sign*(a.yaw-prev)>=0&&sign*(end-a.yaw)>=0);
+        if(i%(hz/6)===0){
+          const row=key+'/'+(i*6/hz);
+          if(!sample.has(row))sample.set(row,a.yaw);
+          near(a.yaw,sample.get(row));
+        }
+        if(key==='profile-right'&&Math.abs(prev)>48&&Math.abs(prev)<60)
+          assert.ok(Math.abs(a.yaw-prev)*hz<103);
+      }
+      assert.equal(a.yaw,end);
+      near(a.profile,Math.sign(end)*Math.max(0,(Math.abs(end)-27)/63));
+    }
+    a.face('oblique-right');
+    for(let i=0;i<hz;i++)a.direct(1/hz,1,true);
+    near(a.yaw,27);
+    for(let i=0;i<hz;i++)a.direct(1/hz,1);
+    near(a.yaw,55);
+  }
+});
+
+test('the turn demonstration stops on all four keys and gives the original direction back',()=>{
+  for(const initial of ['front','profile-left','oblique-right','profile-right']){
+    const s=rigAt('portrait'),a=s.stance,p=s.performance;
+    const advance=()=>{
+      const d=p.direct(s,1/60);
+      a.direct(1/60,1,false,null,d.facing);
+      assert.equal(a.aim,initial);
+    };
+    a.face(initial);
+    for(let i=0;i<120;i++)advance();
+    p.play('turn',s);
+    const holds=new Map();
+    for(let i=0;i<500&&p.cue;i++){
+      advance();
+      holds.set(a.yaw,1+(holds.get(a.yaw)||0));
+    }
+    assert.equal(p.cue,null);
+    for(const key of [-90,-55,55,90])assert.ok(holds.get(key)>=14,initial+'/'+key);
+    near(a.yaw,DailyStance.directions[initial]);
+    p.play('turn',s);
+    for(let i=0;i<96;i++)advance();
+    s.viewer.contact={phase:'drag'};
+    advance();
+    assert.equal(p.cue,null);
+    assert.equal(p.delivery.facing,null);
+  }
+});
+
 test('a turn is shared between the neck, chest and pelvis, including a reversal en route',()=>{
   const rad=Math.PI/180;
   for(const fps of [24,60,144]){
@@ -107,11 +219,34 @@ test('a turn is shared between the neck, chest and pelvis, including a reversal 
   }
 });
 
-test('the far eye is present at 49 and 52 degrees and leaves the face as the nose reaches the contour',()=>{
+test('the far eye is present through 55 degrees and leaves the face as the nose reaches the contour',()=>{
   for(const dir of [-1,1]){
     const eye={side:dir>0?'R':'L',deformType:'eye_iris'};
-    for(const degrees of [39,43,46,49,52])near(Profile.coverage(pose(dir*(degrees-27)/63),eye),1);
+    for(const degrees of [39,43,46,49,52,55])near(Profile.coverage(pose(dir*(degrees-27)/63),eye),1);
     for(const degrees of [64,76,90])near(Profile.coverage(pose(dir*(degrees-27)/63),eye),0);
+  }
+});
+
+test('the eye occlusion plane follows the bridge through pitch, roll and both turn directions',()=>{
+  for(const dir of [-1,1])for(const pitch of [-1,0,1])for(const roll of [-.43,.43]){
+    const p=pose(dir*28/63,pitch,0,roll),q=[];
+    let plane=null;
+    const v={profileSweep:p.sweep,profileAmount:p.t,uniforms:{eyePlane:'eye'},
+      gl:{uniform4f(){},uniform3f(key,...n){assert.equal(key,'eye');plane=n;}}};
+    for(const deformType of ['eye_sclera','eye_lash','eye_iris','eye_closed','eyebrows']){
+      const far={side:dir<0?'L':'R',deformType},close={side:p.near,deformType};
+      Profile.bind(v,far);
+      for(const lateral of [114,137]){
+        Profile.point(p,514+dir*lateral,441,q,0);
+        const depth=plane[0]*q[0]+plane[1]*q[1]+plane[2];
+        const visible=Number(lateral<120);
+        near(Profile.visible(p.sweep,far,...q),visible);
+        assert.equal(depth>0,!!visible);
+        near(Profile.visible(p.sweep,close,...q),1);
+      }
+      Profile.bind(v,close);
+      assert.deepEqual(plane,[0,0,0]);
+    }
   }
 });
 
@@ -206,10 +341,10 @@ test('profile hand contacts follow the mouth or chin on both sides, preserving j
 test('lifting a hand to the face has one bounded elbow arc on approach and on release',()=>{
   for(const fps of [30,60,144])for(const name of ['smile','thinking','salute','braid']){
     const dt=1/fps;
-    for(const side of ['L','R'])for(const sign of [-1,0,1]){
+    for(const side of ['L','R'])for(const facing of ['profile-left','oblique-left','front','oblique-right','profile-right']){
       const s=rigAt('bust'),a=s.stance,arm=s.arms[side];
       s.equip('celeste',false);
-      a.face(sign>0?'profile-right':sign<0?'profile-left':'front');
+      a.face(facing);
       const step=()=>{
         a.direct(dt,1,s.action&&(name==='salute'||name==='braid'));
         s.advance(dt);s.clock+=dt;
@@ -226,7 +361,7 @@ test('lifting a hand to the face has one bounded elbow arc on approach and on re
         const omega=(arm.bend-previous)/dt;
         const linear=Math.hypot(last[0]-arm.E[0],last[1]-arm.E[1])/dt;
         const contact=name==='smile'||name==='thinking';
-        const tag=[name,side,sign,fps,i].join('/');
+        const tag=[name,side,facing,fps,i].join('/');
         assert.ok(linear<(contact?550:1210),tag+' elbow speed '+linear);
         assert.ok(Math.abs(omega)<4.6&&Math.abs(omega-speed)/dt<37,tag+' elbow acceleration');
         assert.ok(arm.bend<=ArmControl.limits.elbow+1e-6,tag);
@@ -243,6 +378,39 @@ test('lifting a hand to the face has one bounded elbow arc on approach and on re
         last=arm.E;previous=arm.bend;speed=omega;
       }
     }
+  }
+});
+
+test('the far forearm clears the bodice before supporting the near elbow and returns on release',()=>{
+  for(const look of ['celeste','silk','knight'])for(const turn of ['oblique','profile'])for(const side of ['L','R']){
+    const s=rigAt('bust'),a=s.arms[side];
+    s.equip(look,false);
+    s.stance.face(turn+(side==='L'?'-left':'-right'));
+    const parts=['base_lower_'+side];
+    if(look==='celeste')parts.push('celeste_lower_'+side);
+    if(look==='knight')parts.push('sleeve_'+side);
+    const advance=frames=>{
+      for(let i=0;i<frames;i++){
+        s.stance.direct(1/60,1);
+        tick(s);
+      }
+      const order=s.order(s.viewer.layers);
+      assert.equal(order.filter(l=>l.slot==='hand').length,2);
+      const passes=s.paintPasses||order;
+      const bodice=passes.findIndex(l=>l.id===(look==='knight'?'body_base':'celeste_top'));
+      assert.ok(bodice>=0);
+      return parts.map(id=>{
+        const index=passes.findIndex(l=>l.id===id);
+        assert.ok(index>=0,id);
+        return index>bodice;
+      });
+    };
+    assert.ok(advance(120).every(front=>!front));
+    s.gesture('thinking',side==='L'?'R':'L');
+    assert.ok(advance(82).every(Boolean));
+    assert.ok(a.sign*(a.E[0]-a.W[0])>.8*a.length[1]);
+    assert.ok(advance(64).every(Boolean));
+    assert.ok(advance(116).every(front=>!front));
   }
 });
 
@@ -346,10 +514,12 @@ test('the braid emerges behind the temple before the bangs with no transparent s
       const incoming=p.cap*Profile.visible(p.sweep,next,x,357);
       assert.ok(1-(1-out)*(1-incoming)>.99);
     }
-    if(i===455){
+    if(i===333){
       near(Profile.visible(p.sweep,next,p.neckX-dir*135,357),1);
       near(Profile.visible(p.sweep,next,p.neckX+dir*135,357),0);
     }
+    if(i===445)for(const side of [-1,1])
+      near(Profile.visible(p.sweep,next,p.neckX+side*135,357),1);
   }
 });
 

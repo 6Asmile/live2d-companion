@@ -29,7 +29,9 @@
 
 ![花房中的左侧脸，耳前长发在身前，编发和后发自然垂在衣领后方](assets/asuna-profile.jpg)
 
-在 **光影** 或 **动作 → 日常** 选择朝向。**向左侧身** 和 **向右侧身** 保留较小的转幅。**左侧脸** 和 **右侧脸** 让鼻尖指向屏幕相应一边。试试从[左侧脸](http://127.0.0.1:8937/?scene=conservatory&look=knight&view=portrait&panel=lighting&focus=1&facing=profile-left)望向[右侧](http://127.0.0.1:8937/?scene=conservatory&look=knight&view=portrait&panel=lighting&focus=1&facing=profile-right)，再切回正面。
+在 **光影** 或 **动作 → 日常** 选择朝向。左右按屏幕方向区分。第一排是小幅侧身和正面，第二排可以停在 [左 55°](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=portrait&panel=lighting&focus=1&facing=oblique-left)、[右 55°](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=portrait&panel=lighting&focus=1&facing=oblique-right) 和两边的完整侧脸。
+
+想看连续转向，点击 **动作 → 日常 → 转头颌线**，或直接[在画室播放](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=portrait&panel=body&focus=1&gesture=turn)。她会在两边的 55° 和 90° 各停片刻，最后回到原来的朝向。演示途中选择一个朝向或拖动脸颊，就能接手控制。
 
 选择侧脸后，上下拖动脸颊可以抬头、点头，向屏幕中间横拖可以慢慢转回正面。松手后回到所选朝向。切到 **半身**，点一下脸颊看她掩笑，或者在 **动作 → 日常** 点「思考」观察手指如何托住下巴。大幅伸展时镜头会自动退开。用滚轮缩放或右键平移可固定自己的构图。
 
@@ -48,11 +50,11 @@
 
 ## 图层与还原范围
 
-[Forge 的五处场景](../source/asuna_daily/forge/scenes.json) 和[晨光教室](../ASSETS.md) 都在本地解码。背景独立于透明人物画布，教室前景只在全身视图裁切显示和点击区域。预览链接用 `scene` 指定初始场景，`light=original|dusk|candle|moon` 可指定手动灯光。朝向接受 `facing=profile-left|left|front|right|profile-right`。不带这些参数打开首页即可使用本机偏好。
+[Forge 的五处场景](../source/asuna_daily/forge/scenes.json) 和[晨光教室](../ASSETS.md) 都在本地解码。背景独立于透明人物画布，教室前景只在全身视图裁切显示和点击区域。预览链接用 `scene` 指定初始场景，`light=original|dusk|candle|moon` 可指定手动灯光。朝向接受 `facing=profile-left|oblique-left|left|front|right|oblique-right|profile-right`。不带这些参数打开首页即可使用本机偏好。
 
 [面部登记](../scripts/register_portrait.mjs) 直接读取已有 Flow 透明图层的像素边界。18 张原尺寸 PNG 共用原有头部曲面，五官、前发、眼眶蒙版和材质坐标保持对齐。光照与情绪改变瞳孔和眼中反光，远侧眼睑随头部转角收窄。半闭眼时先收起虹膜，再由闭眼线接替睫毛。
 
-头部的侧视轮廓来自[同一张设定图](../source/asuna_refined/source/reference.png)。正面和侧面按高度逐行对齐鼻梁、嘴唇与下巴。转头时，远眼随透视收窄，逐渐被鼻梁遮住。近眼仍能眨动，嘴角跟着表情变化。设定图只有一个侧视角，右侧脸镜像复用这份轮廓。约 55° 时的刘海与编发依靠两套图层交接，放大慢看时仍有画风和清晰度差异。[后续设计](roadmap.md) 介绍了补图顺序。
+左右两侧各有 [55° 与 90° 两张 Flow 原画](../source/asuna_refined/profiles/)，共用正面的眉眼和口型。转头时，鼻梁、唇线、下巴和耳根按同一组高度对齐，远眼随透视收窄，在 55° 还能看见一部分，继续转动才被鼻梁遮住。近眼仍能眨动，嘴角跟着表情变化。刘海、编发和耳前长发分开移动，放大慢看时仍能看出个别发丝的交接。
 
 视线先行，头部、胸廓和骨盆依次跟上。在站立侧望的姿势里，头朝向屏幕一侧 90°，胸廓转约 52°，骨盆转约 25°，双脚踩在原地。转向途中，头和胸廓的角度差限制在 51° 以内。远肩退到领口后面，近侧手臂随肩膀转到衣身前。
 

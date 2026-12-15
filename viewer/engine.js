@@ -101,7 +101,7 @@
     // Filter and composite associated alpha. Bilinear and mip samples should
     // never pull the hidden RGB of neighbouring transparent texels on screen.
     vec2 texUV=(v_uv-u_textureRect.xy)/u_textureRect.zw;
-    vec4 tex = texture(u_tex, texUV, u_shadow > 0.0 ? 1.5 : 0.0);
+    vec4 tex = sampleProfile(texUV, u_shadow > 0.0 ? 1.5 : 0.0);
     if(u_profileSweep.w!=0.)tex*=hairExposure(v_model);
     if(u_turnMask.x!=0.)tex=frontSkin(tex,texUV);
     if(u_turnMask.y!=0.)tex*=1.-u_turnMask.y*smoothstep(673.,681.,v_uv.x*1024.)
@@ -179,6 +179,7 @@
       float pixel=clamp(fwidth(d),1.,4.);
       tex*=smoothstep(-pixel,pixel,d);
     }
+    if(u_eyePlane.x!=0.)tex*=smoothstep(-.6,.86,dot(u_eyePlane,vec3(v_model,1.)));
     float a = tex.a * u_opacity;
     // Low-alpha mip fringes can round to zero in the resolved framebuffer.
     // Do not allow those samples to punch holes in the iris stencil.
@@ -380,8 +381,7 @@
   }
 
   // 构建轻量 Alpha 命中图（用于精准区分空白区域拖拽 vs 人物不同部位拖拽）
-  function buildAlphaMap(img, aspect) {
-    const w = 160;
+  function buildAlphaMap(img, aspect, w=160) {
     const h = Math.round(w / aspect);
     const cv = document.createElement('canvas');
     cv.width = w;
@@ -491,7 +491,7 @@
       texels:img.width*img.height};
     function prepare(){
       if(!materials.has(img))materials.set(img,{
-        alphaMap:layer.procedural?null:buildAlphaMap(img,layer.cropped?img.width/img.height:aspect),
+        alphaMap:layer.procedural?null:buildAlphaMap(img,layer.cropped?img.width/img.height:aspect,layer.viewAtlas?320:160),
         texture:createTextureFromImage(gl,img)
       });
       const {texture,alphaMap}=materials.get(img);
@@ -573,7 +573,7 @@
       this.texProg = createProgram(this.gl, VERT_SRC, FRAG_SRC);
       this.wireProg = createProgram(this.gl, VERT_SRC, WIRE_FRAG_SRC);
       this.uniforms={};
-      for(const name of ['resolution','camOffset','camZoom','charAspect','opacity','clipUV','profileSweep','turnMask','depthCut',
+      for(const name of ['resolution','camOffset','camZoom','charAspect','opacity','clipUV','profileSweep','profileViews','turnMask','eyePlane','depthCut',
           'maskThreshold','textureRect','tex','cast','shadow','faceFrame','faceLight','pressure','skinContact','sheen','turnTex','flexTex','poseMix','thread','edgeA','edgeB','edgeC',...DailyLight.uniforms]){
         this.uniforms[name]=this.gl.getUniformLocation(this.texProg,'u_'+name);
       }
@@ -1239,6 +1239,7 @@
         const [u0,v0,u1,v1]=l.cropped?l.bbox:[0,0,1,1];
         const ink=l.mesh.jointXY&&window.DailyForms
           ?255*window.DailyForms.coverage(l,x,y,pin)
+          :l.viewAtlas?DailyProfile.sample(sampleAlphaMap,l,l.flipProfile?1-x:x,y)
           :sampleAlphaMap(l.alphaMap,l.flipProfile?1-x:(x-u0)/(u1-u0),(y-v0)/(v1-v0),0);
         // Interpolated edges have wider low-opacity fringes than flat
         // sprites. Keep them available to the background drag instead.
@@ -1991,11 +1992,11 @@
       }
       const stance=this.stage?.stance;
       if(stance){
-        const blocked=headDrag||director?.cue?.id==='turn'||this.manualOverride.has('faceX');
+        const blocked=headDrag||this.manualOverride.has('faceX');
         const yieldToStep=Math.min(1,Math.abs(this.stage.locomotion.turn)*2);
         const gesture=this.stage.action;
         const greet=gesture&&(gesture.name==='salute'||gesture.name==='braid');
-        const a=stance.direct(dt,blocked?0:1-yieldToStep,greet,headDrag?this.contact:null);
+        const a=stance.direct(dt,blocked?0:1-yieldToStep,greet,headDrag?this.contact:null,live?.facing);
         if(a.gripped){
           const turn=clamp(a.yaw/27,-1,1);
           targetFaceX=turn*24.5;

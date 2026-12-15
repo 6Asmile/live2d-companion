@@ -82,7 +82,8 @@
         const stance=viewer.stage.stance;
         // Hold framing through a left-to-right turn. The profile extends
         // behind the ear as well as in front of the nose on narrow screens.
-        const side=stance?.aim.startsWith('profile-')?1:fade(Math.abs(stance?.profile||0)*1.53);
+        const wide=viewer.stage.performance?.cue?.id==='turn'||stance?.aim.startsWith('profile-');
+        const side=wide?1:fade(Math.abs(stance?.profile||0)*1.53);
         const z=Math.min((h-inset-bottom)/595,clear/(492+154*side));
         const mid=445+clamp(((h-inset-bottom)/z-595)*.32,0,146);
         // Reserve space in front of the eyes at the end of a turn. Only
