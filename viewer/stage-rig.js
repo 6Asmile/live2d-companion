@@ -67,7 +67,7 @@
     wave:692,peace:720,heart:652,thumb:646,ok:751,point:825,present:668,
     promise:635,salute:696,cheer:679,open_arms:876,braid:715,breath:726
   };
-  function camera(viewer,mode){
+  function camera(viewer,mode,atRest=false){
     if(viewer.stage?.daily&&mode!=='stage'){
       const cv=viewer.canvas,h=Math.max(1,cv.clientHeight),w=cv.clientWidth;
       const small=window.innerWidth<=680;
@@ -78,9 +78,17 @@
         // Include the crown, the clavicles and the earrings with room for
         // the near lock to swing. Use the same support foot as full view.
         const inset=small?Math.min(top,49):top;
-        const z=Math.min((h-inset-bottom)/595,Math.max(1,viewer.frameWidth||w)/492);
+        const clear=Math.max(1,viewer.frameWidth||w);
+        const stance=viewer.stage.stance;
+        // Hold framing through a left-to-right turn. The profile extends
+        // behind the ear as well as in front of the nose on narrow screens.
+        const side=stance?.aim.startsWith('profile-')?1:fade(Math.abs(stance?.profile||0)*1.53);
+        const z=Math.min((h-inset-bottom)/595,clear/(492+154*side));
         const mid=445+clamp(((h-inset-bottom)/z-595)*.32,0,146);
-        return {x:(viewer.frameShift||0)-(viewer.stage.locomotion?.base||0)*z/h,
+        // Reserve space in front of the eyes at the end of a turn. Only
+        // follow the sustained pose, never chase the gaze or a cheek drag.
+        const lead=(stance?.head||0)*(26+38*fade((800-clear/z)/300)*(1-side)-16*side);
+        return {x:(viewer.frameShift||0)-((viewer.stage.locomotion?.base||0)+lead)*z/h,
           y:(bottom-inset)*.5/h+(mid-768)*z/h,zoom:z*1536/h};
       }
       if(mode==='fabric'){
@@ -96,14 +104,14 @@
       }
       let head=feet?1244:hand?460:bust?143:118;
       const foot=feet?2725:hand?1550:bust?1355:2697;
-      if((mode==='full'||bust)&&viewer.stage.action?.name==='stretch')head=-84;
+      const stage=viewer.stage,action=atRest?null:stage.action;
+      if((mode==='full'||bust)&&action?.name==='stretch')head=-84;
       let mid=(head+foot)*.5,cx=512;
       if(hand){
         const a=viewer.stage.arms[viewer.stage.settings.side];
         const palm=a.palm||a.W;
         cx=.26*512+.74*palm[0];mid=.22*824+.78*palm[1];
       }
-      const stage=viewer.stage,action=stage.action;
       let span=hand?839:feet?1136:bust?926:w<500?1376:1780;
       if((mode==='full'||bust)&&action&&sweepRadius[action.name]){
         const side=action.side==='L'?-1:1;
@@ -168,7 +176,7 @@
     static layers=enabledLayers;
     static descriptors=descriptors;
     static shade=floorShade;
-    camera(mode){return camera(this.viewer,mode);}
+    camera(mode,atRest=false){return camera(this.viewer,mode,atRest);}
     fitFullBodyPan(){
       const v=this.viewer;
       if(!this.daily||v.cameraMode!=='full'||!v.autoFit||!v.charPosTarget||v.pointer?.leftDown||v.pointer?.rightDown)return;
@@ -207,6 +215,7 @@
       this.action=null;
     }
     press(c){
+      if((c.part==='cheek'||c.part==='crown')&&this.stance?.profile)c.startYaw=this.stance.yaw;
       const limb=['hand','wrist','elbow','upper','shoulder','forearm','sleeve'];
       if((this.daily?limb:['hand','wrist']).includes(c.part))this.arms[c.side]?.press(c);
       // The outfit's upper panel has a local, clavicle-pinned drag. The
@@ -272,7 +281,7 @@
       if(this.daily&&this.action&&Object.values(this.arms).some(arm=>arm.grip?.contact.phase==='drag'))this.stopGesture();
       this.locomotion?.preview(this,dt);
       if(this.daily){
-        const v=this.viewer,free=!this.action&&!this.quiet&&!this.speaking&&!v.contact&&!this.motion&&!v.motion?.name;
+        const v=this.viewer,free=!this.action&&!this.performance?.cue&&!this.quiet&&!this.speaking&&!v.contact&&!this.motion&&!v.motion?.name;
         if(free&&this.settings.idle&&!v.pointer?.leftDown){
           this.idleWait=(this.idleWait||0)+dt;
           if(this.idleWait>(this.idleNext||18)){
@@ -288,6 +297,8 @@
           Object.assign(v.camTarget,this.camera(v.cameraMode));
         }
         this.fitFullBodyPan();
+        if(v.autoPortrait&&v.cameraMode==='portrait'&&!v.pointer?.leftDown&&!v.pointer?.rightDown)
+          Object.assign(v.camTarget,this.camera('portrait'));
         if(v.cameraMode==='hands'&&v.autoHand&&!v.pointer?.leftDown&&!v.pointer?.rightDown){
           const target=this.camera('hands');
           v.camTarget.x=target.x;v.camTarget.y=target.y;
@@ -481,7 +492,7 @@
       let ox=meta?.origin?.[0]||0,oy=meta?.origin?.[1]||0,sx=1,sy=1;
       if(meta?.bindScale){sx=meta.bindScale[0];sy=meta.bindScale[1];}
       let m=leg[slot],minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
-      l.opacity=1;
+      l.opacity=l.overBodice?this.stance.deep:1;
       switch(slot){
         case 'liner':m=frame(leg.H,leg.alpha,0,leg.thighScale);break;
         case 'cap':m=a.cap;break;
@@ -535,6 +546,8 @@
         root.DailyShoulder.scale(a,this):1;
       const deltoid=l.part==='base_upper'&&root.DailyShoulder?.exposed(this)?
         root.DailyShoulder.capScale(a.cap[2]):1;
+      const seat=l.part==='base_upper'&&this.daily?root.DailyShoulder.elbowScale(a,this):1;
+      const elbowPanel=this.daily&&root.DailyShoulder?.sleeveFrame(l,a,cloth);
       for(let k=0;k<uv.length;k+=2){
         const u=uv[k],v=uv[k+1];
         let x=(u*width-ox)*sx,y=(v*height-oy)*sy;
@@ -594,13 +607,19 @@
           }
         }else if(slot==='cap'||slot==='fore'){
           const fore=slot==='fore',fabric=!l.part.startsWith('base_');
-          const flex=Math.sin((a.beta-a.alpha)*.5);
+          const flex=Math.sin(a.beta-a.alpha);
           if(fabric){
             const free=fade((v-.08)/.55)*(1-.87*fade((v-.61)/.26));
             const drift=(a.cuff*29+st.wind*3.8*sin(st.time*2.6+v*4+s))*free*cloth;
-            const fold=Math.exp(-(((fore?y:y-353)/74)**2));
-            x+=drift+fold*flex*7;
-            y+=fold*(sin(y/28)*7+flex*x*.10)*cloth;
+            x+=drift;
+            if(elbowPanel){
+              root.DailyShoulder.sleevePoint(elbowPanel,x,y,delta);
+              x=delta[0];y=delta[1];
+            }else{
+              const fold=Math.exp(-(((fore?y:y-a.length[0])/74)**2));
+              x+=fold*flex*7;
+              y+=fold*(sin(y/28)*7+flex*x*.10)*cloth;
+            }
           }else if(!fore){
             if(sleeved){
               const cover=1-fade((y-50)/137);
@@ -608,6 +627,7 @@
             }
             if(y<0)y*=deltoid;
             x*=1-.14*fade((y-118)/160);
+            if(y>a.length[0])y=a.length[0]+(y-a.length[0])*seat;
           }
         }else if(slot==='shoe'&&l.role){
           if(footSkin&&(!leg.shoeHidden||leg.sockVisible)){

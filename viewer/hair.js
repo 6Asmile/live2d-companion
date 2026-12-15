@@ -88,7 +88,7 @@
     reset(){
       for(const q of this.links)q.theta=q.speed=q.x=q.y=q.twist=0;
       this.pullX=this.pullY=this.vx=this.vy=this.grip=0;
-      this.near=0;this.contact=null;this.curve?.fill(0);this.wave.fill(0);
+      this.near=this.shoulderLift=this.drape=0;this.contact=null;this.curve?.fill(0);this.wave.fill(0);
       this.sweep=0;this.trail=0;this.tv=0;
       this.released=false;
       this.strokeU=.493;
@@ -315,6 +315,12 @@
           // Only a moving forearm close to this lock contributes. Pressure
           // falls to zero away from the shoulder and never translates roots.
           const a=st.arms?.[g.side<0?'L':'R'];
+          // Rest on the raised clavicle. The lower lock catches up after
+          // the point of contact. Do not pull against a hand holding it.
+          const raised=hit||!g.extended?0:smooth(4,43,a?.control?.lift||0);
+          const prev=g.shoulderLift;
+          g.shoulderLift=mix(prev,raised,-Math.expm1(-dt*(raised>prev?19:10)));
+          g.drape=mix(g.drape,prev,-Math.expm1(-dt*8.3));
           let pressure=0;
           if(a&&a.front){
             const dx=a.W[0]-a.E[0],dy=a.W[1]-a.E[1],dd=dx*dx+dy*dy+1;
@@ -369,6 +375,10 @@
         const t=smooth(.36,.60,v);
         x+=g.near*g.side*.017*t*gain;
         y-=Math.abs(g.near)*.006*t*gain;
+        const shoulder=b.shoulder*g.shoulderLift;
+        const tail=smooth(.48,.636,v)*g.drape;
+        x-=g.side*(shoulder*.0059+tail*.0036)*gain;
+        y-=(shoulder*.0097+tail*.0046)*gain;
       }
       if(this.soft&&(g.fringe||(g.back&&this.strands[g.id]))){
         const strands=this.strands[g.id];

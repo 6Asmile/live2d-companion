@@ -7,7 +7,7 @@
   const active=()=>root.avatar?.stage?.performance;
   const key='companion.daily.lighting.v1',query=new URLSearchParams(location.search);
   const defaults={light:'original',profile:'lively',ink:true,detail:true,scene:'atelier',autoLight:true,
-    jewels:null,wave:1,intensity:1,lux:1};
+    jewels:null,wave:1,intensity:1,lux:1,followLight:false};
   const lamps={original:'原画',dusk:'暮光',candle:'烛火',moon:'月夜提灯'};
   const maps={normal:'法线显示表面朝向。转动手臂可观察袖子的朝向变化。',
     depth:'灰度显示局部起伏，越亮的部分越靠前。',
@@ -28,7 +28,7 @@
     if(record.profile==='calm')prefs.profile='calm';
     if(DailyScenes.valid(record.scene))prefs.scene=record.scene;
     if(record.autoLight==null&&prefs.light!=='original')prefs.autoLight=false;
-    for(const k of ['ink','detail','autoLight','jewels'])if(typeof record[k]==='boolean')prefs[k]=record[k];
+    for(const k of ['ink','detail','autoLight','jewels','followLight'])if(typeof record[k]==='boolean')prefs[k]=record[k];
     for(const i of tunes){
       const k=i.dataset.tune;
       if(Number.isFinite(record[k])&&record[k]>=0&&record[k]<=Number(i.max)/100)prefs[k]=record[k];
@@ -44,10 +44,16 @@
     mark('facing',id);
   }
   for(const row of all('.facing-options')){
-    for(const [id,label] of [['left','向左侧身'],['front','正面'],['right','向右侧身']]){
+    for(const [id,label] of [['left','向左侧身'],['front','正面'],['right','向右侧身'],
+        ['profile-left','左侧脸'],['profile-right','右侧脸']]){
       const b=document.createElement('button');
       b.type='button';b.textContent=label;b.dataset.facing=id;
-      b.onclick=()=>facing(id);
+      if(id.startsWith('profile-'))b.title='转到画面'+label[0]+'侧，查看完整侧脸';
+      b.onclick=()=>{
+        frameFace();
+        facing(id);
+        root.DailyDrawer.closeIfCompact();
+      };
       row.append(b);
     }
   }
@@ -79,15 +85,24 @@
   }
   function sync(save=false){
     const p=active();
+    $('face-takes').hidden=!p;
+    for(const b of all('[data-expr][data-local]'))b.hidden=!p;
     if(!p){delete app.dataset.light;backdrop();return;}
     if(save){
       try{localStorage.setItem(key,JSON.stringify(prefs));}catch{}
     }
-    mark('style',p.profile);mark('lamp',p.light);
+    const morning=p.scene==='classroom'&&p.autoLight&&p.light==='dusk';
+    $('light-caption').textContent=morning?'人物光照 · 右窗晨光':'人物光照';
+    mark('style',p.profile);mark('lamp',morning?'':p.light);
     app.dataset.light=own(lamps,p.light)?p.light:'map';
     backdrop();
     $('daily-ink').checked=p.ink;
     $('daily-detail').checked=p.detail;
+    const follow=$('daily-follow-light');
+    follow.disabled=$('stage-reduced').checked||p.light==='original'||!own(lamps,p.light);
+    follow.checked=p.followLight&&!follow.disabled;
+    follow.parentElement.title=follow.disabled?'请选择场景光照并关闭「减少动态效果」':'在画布上移动鼠标，移出画布后恢复场景光照';
+    if(!follow.checked)p.lightTarget=null;
     $('daily-jewels').checked=!!dressed();
     $('mark-points').textContent=p.labels?'隐藏标注':'显示标注';
     $('mark-points').setAttribute('aria-pressed',String(p.labels));
@@ -100,7 +115,7 @@
   }
   const clearCue=()=>{
     if(!choice)return;
-    choice='';mark('cue',choice);
+    choice='';mark('cue',choice);$('end-take').disabled=true;
     if(preview){
       if(active()===preview.p)preview.p.jewels=preview.saved;
       preview=null;sync();
@@ -144,11 +159,27 @@
       sync();
     }
   }
+  function frameFace(withArms=false){
+    const v=root.avatar,mode=v.cameraMode;
+    if(['hands','feet','fabric'].includes(mode)||(withArms&&mode==='portrait'))
+      v.applyCameraMode('bust');
+  }
   function play(id){
     const v=root.avatar,s=v?.stage,p=s?.performance;
     if(!p)return;
     const last=choice;stop();
     if(last===id)return;
+    if(DailyActing.has(id)){
+      v.performancePlayer?.stop();
+      v.selectExpression('normal');
+      p.play(id,s);
+      if(!p.cue)return;
+      // A listening close-up stays close. A wave or a hand on the
+      // chest needs both the face and the hand in the same frame.
+      frameFace(!!p.cue.action);
+      choice=id;mark('cue',id);$('end-take').disabled=false;
+      return;
+    }
     if(id==='light'){
       const modes=Object.keys(lamps);
       lamp(modes[(modes.indexOf(p.light)+1)%modes.length]);
@@ -168,6 +199,7 @@
       if(id==='posture')s.gesture('breath',s.settings.side,'sample');
       p.play(id);
     }
+    if(['speech','turn','hair','jewels','posture'].includes(id))frameFace(id==='posture');
     choice=id;mark('cue',id);note(tips[id],id==='speech'?6500:3900);
   }
   function updateTune(i){
@@ -188,8 +220,14 @@
     if(!active())return;
     active().detail=prefs.detail=e.target.checked;sync(true);
   };
+  $('daily-follow-light').onchange=e=>{
+    if(!active())return;
+    active().followLight=prefs.followLight=e.target.checked;sync(true);
+  };
+  $('stage-reduced').addEventListener('change',()=>queueMicrotask(()=>sync()));
   $('light-reset').onclick=()=>{
     const p=active();if(!p)return;
+    p.followLight=prefs.followLight=false;
     p.lux=prefs.lux=1;p.ink=prefs.ink=true;lamp('original');
   };
   $('daily-defaults').addEventListener('click',()=>{
@@ -199,6 +237,8 @@
   });
   $('end-map').onclick=endMap;
   $('end-cue').onclick=stop;
+  $('end-take').onclick=stop;
+  root.addEventListener('avatar-manual-control',()=>{if(DailyActing.has(choice))stop();});
   for(const id of ['daily-reset','stop-gesture'])$(id).addEventListener('click',stop);
   $('to-daily-body').onclick=()=>{
     DailyDrawer.select('actions');$('daily-actions').querySelector('[data-group=body]').click();
@@ -221,13 +261,18 @@
       }else lamp(data.lamp);
     }
     if(data.cue)play(data.cue);
+    if(data.expr||data.motion&&data.motion!=='stop')frameFace();
     if(data.gesture||data.motion)stop();
     if(data.motion==='stop')facing('front');
     if(data.group)$('drawer-scroll').scrollTop=0;
   });
-  root.addEventListener('daily-dressed',()=>{if(active()){clearCue();sync();}});
+  root.addEventListener('daily-dressed',()=>{
+    if(!active())return;
+    if(DailyActing.has(choice))stop();else clearCue();
+    sync();
+  });
   root.addEventListener('avatar-loaded',()=>{
-    const old=choice;choice='';preview=ownsSpeech=null;
+    const old=choice;choice='';preview=ownsSpeech=null;$('end-take').disabled=true;
     if(old)mark('cue','');
     const v=root.avatar,p=active();
     if(p){
@@ -241,16 +286,20 @@
     setLabels(false);note('');sync();
     if(first&&p){
       first=false;
-      facing(['left','right'].includes(query.get('facing'))?query.get('facing'):'front');
+      facing(['left','right','profile-left','profile-right'].includes(query.get('facing'))?query.get('facing'):'front');
       // Compatibility for links from the early preview: open only the
       // ordinary daily drawer, with all its input and chat state intact.
       if(query.get('panel')==='lighting'||query.get('studio')==='1')DailyDrawer.select('lighting');
       if(query.get('panel')==='body')$('to-daily-body').click();
+      if(query.get('panel')==='faces')DailyDrawer.select('faces');
+      if(v.stage.stance?.aim.startsWith('profile-'))DailyDrawer.closeIfCompact();
       // A shared preview can demonstrate a single silent, built-in gesture.
       // Honour reduced motion and never replace an active conversation.
       const demo=query.get('gesture');
-      if(own(DailyMotion.catalog,demo)&&!v.stage.quiet&&!v.stage.action&&!v.stage.speaking){
-        v.stage.gesture(demo,v.stage.settings.side,'sample',.48);
+      if(!v.stage.quiet&&!v.stage.action&&!v.stage.speaking&&(!v.conversation||v.conversation.state==='idle')){
+        if(own(DailyMotion.catalog,demo))v.stage.gesture(demo,v.stage.settings.side,'sample',.48);
+        else if(DailyActing.has(demo))play(demo);
+        if(v.stage.action?.source==='sample'||p.cue)DailyDrawer.closeIfCompact();
       }
     }else if(p)facing('front');
   });
@@ -297,12 +346,19 @@
     const top=q[s.gear.top+'_top']||v.layers.find(l=>l.id==='body_base');
     const samples=[[hair,386,565],[q.collar_bridge,367,670],[top,469,770],[face,580,555],
       [face,536,526],[face,633,492],[top,640,975]];
+    if(st.sidePose?.hair>.5){
+      const pin=root.DailyProfile.marker;
+      samples[0]=pin(q.profile_lock,281,602);
+      samples[3]=pin(q.profile_cheek,197,554);
+      samples[4]=pin(q.profile_cheek,159,486);
+      samples[5]=pin(q.profile_cap,358,440);
+    }
     const nudge=choice?1:.82;
     for(let j=0;j<marks.length;j++){
       const {group,line,dot,text,at}=marks[j],r=j>=3;
       const [layer,x,y]=samples[j];
       const on=layer?.visible!==false&&(j!==5||dressed())&&(j!==2&&j!==6||!s.baseOnly);
-      if(!on||!layer){group.style.display='none';continue;}
+      if(!on||!layer||!s.drawList?.includes(layer)){group.style.display='none';continue;}
       DailyPerformance.follow(layer,x,y,at);
       const tx=Math.round(ox+at[0]*z),ty=Math.round(oy+at[1]*z);
       const end=r?right-13:left+13,side=r?-1:1;

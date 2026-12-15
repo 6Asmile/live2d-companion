@@ -23,7 +23,7 @@
     const seat=new Float32Array(n);
     const locks=front?{temple:new Float32Array(n),sweep:new Float32Array(n)}:null;
     const skin=front||back||isEye||lip?null:{
-      jawBand:new Float32Array(n),ear:new Float32Array(n),edge:new Float32Array(n),
+      jawBand:new Float32Array(n),jawArc:new Float32Array(n),ear:new Float32Array(n),edge:new Float32Array(n),
       nose:new Float32Array(n),tip:new Float32Array(n),mandible:new Float32Array(n)
     };
     const nose=m.noseTip||{x:m.faceCenter.x,y:m.faceCenter.y+.36*h};
@@ -73,12 +73,17 @@
         const sockets=bell((ax-.42)/.24,y/.16);
         const cheek=bell((ax-.5)/.31,(y-.39)/.29);
         const jaw=ease(.5,1.02,y);
-        z=skull+.104*ridge+.112*tip-.038*sockets+.025*cheek-.13*jaw;
+        z=skull+.096*ridge+.088*tip-.038*sockets+.025*cheek-.13*jaw;
         // Separate cheek, ear and mandibular turn keys fade out at neutral.
         curve=(1-jaw)*ease(.38,.98,ax);
         foreshorten=1-.85*curve;
         sideWeight=jaw;
-        skin.jawBand[i]=ease(.08,.64,y)*(1-ease(.86,1.32,y));
+        // The side of the jaw starts *above* the bottom of the ear.
+        // A common continuous profile avoids a second corner where the
+        // cheek bulge, ear and chin used to pull in different directions.
+        // Keep the nose and the cheek pads on the original skull surface.
+        skin.jawBand[i]=ease(.22,.78,y)*(1-ease(.75,1.02,ax))*(1-tip);
+        skin.jawArc[i]=.532-.44*ax*ax-.074*ax**4;
         skin.edge[i]=ease(.16,.69,ax)*(1-ease(.46,1.02,y));
         skin.ear[i]=Math.max(0,ax-.65)*(1-ease(.41,1.08,y));
         skin.nose[i]=bell((u-nose.x)/(.21*r),(v-nose.y)/(.22*h));
@@ -130,17 +135,21 @@
       }
       dy*=1-.83*ease(.1,2,y);
     }else if(skin&&p.keys){
-      // The near mandibular angle stays under the ear. The chin turns
-      // less than the lips, leaving a visible cheek between jaw and mouth.
-      const nearJaw=skin.jawBand[i]*ease(-.14,.76,-x*p.dir);
+      const band=skin.jawBand[i];
+      const near=ease(-.12,.76,-x*p.dir);
       dx-=p.sx*(region*.068*p.key.chin+curve*(far ? .07 : .18)*p.key.cheek
-                +nearJaw*.255*p.key.cheek
+                +ease(.05,.57,y)*near*.243*p.key.cheek
                 +skin.edge[i]*(far ? .096*ease(.12,.58,y) : .118)
                 +skin.ear[i]*(far ? .46 : .24));
-      dy+=p.strength*(curve*(far ? -.035 : .028)+nearJaw*.102);
+      // Keep a single rounded turn from the ear to the menton. Project
+      // the far half deeper than the near half, even when speaking.
+      const arc=skin.jawArc[i]-.055*(p.key.chin-1)-.14*(p.key.cheek-1)*x*x;
+      const jawX=arc*p.sx+x*(p.cx-1)*.62;
+      dx+=band*(jawX-dx);
+      dy+=p.strength*(curve*(far ? -.028 : .018)+band*(near*.034-.009));
       dy+=p.up*.085*skin.nose[i];
       // Level the point of the chin as its underside becomes visible.
-      dy-=(.03*p.strength+.066*p.up)*skin.tip[i];
+      dy-=(.012*p.strength+.066*p.up)*skin.tip[i];
       if(p.jaw){
         const hinge=p.jaw*skin.mandible[i];
         dy+=hinge*p.cy;
@@ -181,11 +190,15 @@
     let count=0;
     for(let y=4;y<h-4;y++)for(let x=4;x<w-4;x++){
       const k=4*(y*w+x);
-      if(lower[k+3]<250 || p[k+3]<8 || p[k]<112 || lower[k]<145)continue;
+      if(lower[k+3]<250 || p[k+3]<8 || p[k]<102 || lower[k]<130)continue;
       const matte=lower[k]-lower[k+1]-p[k]+p[k+1];
-      if(matte<9 || Math.abs(p[k+1]-lower[k+1])>30 || Math.abs(p[k]-lower[k])>64)continue;
+      // At the cut a saturated green key can clamp the two bright
+      // channels together. Compare with the ochre lock directly below
+      // instead of rejecting these translucent highlights as white hair.
+      const keyed=p[k]-p[k+1]<6 && p[k+1]-p[k+2]>41 && matte>29;
+      if(matte<9||(!keyed&&(Math.abs(p[k+1]-lower[k+1])>30||Math.abs(p[k]-lower[k])>64)))continue;
       if(Math.min(p[k+3],p[k+3-16],p[k+3+16],p[k+3-16*w],p[k+3+16*w])>135)continue;
-      const weight=ease(9,24,matte)*ease(110,160,p[k]);
+      const weight=keyed?1:ease(9,24,matte)*ease(110,160,p[k]);
       for(let j=k;j<k+3;j++)p[j]+=weight*(lower[j]-p[j]);
       count++;
     }

@@ -113,6 +113,10 @@ body #app #stage-actions {
   background:#513945;color:#ffdad4;border-color:#f6b7b16b
 }
 #stage-dock #daily-faces .drawer-link{margin-top:12px;border-bottom:none;border-top:1px solid var(--daily-line)}
+#face-takes .daily-switch{display:grid;grid-template-columns:repeat(3,1fr);margin:3px 0 11px}
+#face-takes .daily-switch button{min-height:38px}
+#face-takes .daily-row:last-child{margin-bottom:5px}
+#end-take:disabled{visibility:hidden}
 #stage-dock .switch-grid{margin:16px 0 10px}
 #stage-dock .switch-grid button{min-height:38px}
 #daily-feel .hair-choice{display:flex;align-items:center;justify-content:space-between}

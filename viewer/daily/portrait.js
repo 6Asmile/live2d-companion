@@ -17,6 +17,7 @@
       const [file,x,y,r,b]=crop;
       const bbox=[x/w,project(y),r/w,project(b)];
       const l={...layer,bbox,pigment:'assets/asuna/daily/portrait/'+file};
+      if(l.id==='head_base')l.rows=96;
       const rect=maps?.[l.src]?.rect;
       if(rect){
         const [x0,y0,x1,y1]=layer.bbox;
@@ -28,14 +29,16 @@
     });
   }
   function kind(l){
+    if(l.profile)return l.profile==='cheek'?7:8;
     const t=types[l.deformType]||0;
     return (t===2||t===3)&&l.side==='L'?-t:t;
   }
   // Model the pupil, not the complete eye. Smoothly expand the painted
   // pupil inside the limbal ring in dim scenes and during a curious look.
+  const pupilTarget=emotion=>emotion==='curious'?.055:emotion==='surprised'?-.065:0;
   function pupil(st,mode,exposure,emotion){
     const dim=mode===2?.106:mode===3?.084:mode===1?-.032:0;
-    const attention=emotion==='curious'?.055:emotion==='surprised'?-.065:0;
+    const attention=st.pupilBias??pupilTarget(emotion);
     const pulse=.009*Math.sin((st.time||0)*1.81)+.005*Math.sin((st.time||0)*3.5);
     return Math.max(.90,Math.min(1.17,1+dim*exposure+attention+pulse+.025*(st.smile||0)));
   }
@@ -49,6 +52,51 @@
       const k=st[id];
       st[id]=k*(1-k*(.095*far*far+.064*smile));
     }
+  }
+  const clamp=(t,low=0,high=1)=>Math.min(high,Math.max(low,t));
+  // Time is measured from the first lid movement. The short offset is
+  // shared by closing and reopening, with an overlap at full occlusion.
+  function blink(time,side,lead,slow=0){
+    const t=time-(side===lead?0:.008);
+    const closed=.080+slow*.016,hold=.036+slow*.024,reopen=.134+slow*.043;
+    const ease=x=>{x=clamp(x);return x*x*(3-2*x);};
+    return t<closed?1-ease(t/closed):ease((t-closed-hold)/reopen);
+  }
+  // Source-space contact line measured on the pair of closed lash cels.
+  // Keeping it common to both layers lets a smile raise the lower lid
+  // even in the middle of a blink without compressing the iris.
+  function lidY(type,eye,x,y,open,smile=0,look=0){
+    const d=clamp((x-eye.x)/eye.rx,-1,1),arch=1-d*d;
+    const lift=clamp(smile)*(.12+.29*arch);
+    const rest=eye.y+eye.ry*(.225+.267*arch-lift);
+    if(type==='eye_closed')return y-eye.ry*lift;
+    const t=clamp((open-.105)/.895);
+    const top=eye.y-eye.ry*(.26+.53*arch);
+    const follow=clamp(look,-1,1)*.085;
+    if(type==='eye_lash'){
+      // The lash retains thickness and rolls with the lid. Downward
+      // glances lower the lid without moving either corner as much.
+      return rest+(top-rest)*t+(y-top)*(.66+.34*t)
+        -eye.ry*arch*t*(follow+.044*clamp(smile));
+    }
+    const lower=clamp((y-top)/(eye.ry*1.48));
+    return rest+(y-rest)*t-eye.ry*arch*t*(follow*(1-.72*lower)+lift*(.12+.58*lower));
+  }
+  // Re-use the registered vowel artwork. A rounded vowel keeps the
+  // commissures in, while the lower lip carries more of a wide vowel.
+  function articulate(out,k,m,x,y,st){
+    const span=(x-m.x)/.027;
+    const corner=clamp(span*span,0,1.36);
+    const open=clamp(st.lipOpen||0),shape=clamp(st.speechShape||0,-1,1);
+    const low=clamp((y-m.y)/.017+.52);
+    const round=clamp(-shape),wide=clamp(shape);
+    const smile=clamp(st.smile||0,-1,1);
+    const pull=(.042*smile+.034*wide-.061*round)*open;
+    const soft=clamp(1-.43*corner);
+    out[k]=x+(x-m.x)*(pull+.031*Math.abs(smile));
+    out[k+1]=y+soft*open*(.00128*low*low-.00037*(1-low))
+      -corner*(.0057-.0015*open+.0023*clamp(-smile)*(1-open))*smile*(1-.54*round*open)
+      -.00074*span*((st.browLiftL||0)-(st.browLiftR||0))*Math.abs(smile);
   }
   const chunk=String.raw`
   uniform int u_feature;
@@ -74,9 +122,13 @@
     vec2 shift=-axis*vec2(.036,.032);
     vec2 g=vec2(.285-.009*s,.341);
     vec2 local=uv-(uv-c)*(u_mimic.x-1.)*(1.-smoothstep(.30,.72,r));
+    // Separate depth for the dark centre and corneal reflection. The
+    // original iris contains both pigments. Sample each only once.
+    float pupilMask=1.-smoothstep(.18,.54,length((uv-c)*vec2(1.7,1.08)));
+    local+=(u_eyes.xy*vec2(.019,-.011)+vec2(.014*u_illumination.y,0.))*pupilMask;
     // Move the original window reflection with the corneal normal instead
     // of painting a duplicate point over the highlight already in the cel.
-    local-=shift*(1.-smoothstep(.11,.216,length(uv-g)));
+    local=mix(local,uv-shift,1.-smoothstep(.13,.227,length(uv-g)));
     // A full-body shot may only have a dozen pixels per eye. Use the
     // footprint before the local shift to keep the reflection stable.
     vec4 texel=textureGrad(u_tex,local,dFdx(uv),dFdy(uv));
@@ -100,13 +152,14 @@
   }
   vec3 scleraPaint(vec3 paint,vec2 uv,float alpha,float aperture){
     // The lower rim is a thin penumbra inside the actual eye mask.
-    float edge=1.-smoothstep(.12,1.40,(alpha-.34)/max(.045,fwidth(alpha)));
+    float edge=1.-smoothstep(.32,.99,alpha);
     float upper=1.-smoothstep(.13,.51,uv.y-.074*pow(2.*abs(uv.x-.5),2.));
     float corner=smoothstep(.24,.46,abs(uv.x-.5));
     float lower=smoothstep(.46,.77,uv.y)*smoothstep(.16,.72,aperture);
     vec3 tint=paint*(1.-upper*vec3(.19,.165,.103)-corner*vec3(.035,.086,.095));
     float unlit=u_mode==3&&u_feature<0?.096:u_mode==2&&u_feature>0?.06:0.;
-    return mix(tint*(1.-unlit*u_illumination.w),vec3(.46,.232,.206),edge*lower*.69);
+    float lowerLash=lower*edge*(.54+.38*smoothstep(.0,.42,abs(uv.x-.5)));
+    return mix(tint*(1.-unlit*u_illumination.w),vec3(.39,.187,.146),lowerLash);
   }
   vec3 complexion(vec3 paint){
     // Face landmarks are measured in the same UV frame as HeadRig. This
@@ -116,20 +169,29 @@
     vec2 both=vec2(abs(p.x),p.y);
     float open=p.x<0.?u_eyes.z:u_eyes.w;
     float cheek=falloff(both,vec2(.488,.334),vec2(.222,.111));
-    float orbit=falloff(both,vec2(.43,.164+.06*(1.-open)),vec2(.241,.076));
+    float lift=max(0.,u_mimic.y);
+    float orbit=falloff(both,vec2(.43,.184-.04*lift),vec2(.237,.065));
+    // Fold follows the top of the eye socket and softens as it closes.
+    float socket=(both.x-.42)/.259;
+    float arc=socket*socket;
+    float foldY=-.236+.109*arc+.199*(1.-open)-.021*u_eyes.y;
+    float fold=falloff(vec2(socket,p.y),vec2(0.,foldY),vec2(.70,.015));
+    float pad=falloff(vec2(socket,p.y),vec2(0.,foldY),vec2(.85,.075));
     float temple=smoothstep(.508,.9,both.x)*smoothstep(-.60,.15,p.y);
     float warmth=clamp(u_mimic.z+.40*max(0.,u_mimic.y),0.,1.);
     float shade=falloff(both,vec2(.41,-.15),vec2(.275,.122));
     float skin=smoothstep(.41,.83,paint.r);
     vec3 tint=paint;
-    tint*=1.-vec3(.034,.112,.113)*(cheek*(.51+.66*warmth)+.46*orbit+.69*shade);
+    tint*=1.-vec3(.034,.112,.113)*(cheek*(.46+.62*warmth)+.63*orbit+.69*shade);
+    tint*=1.-vec3(.113,.205,.197)*(fold*(.14+.64*open)+.17*pad);
     tint*=1.-vec3(.048,.106,.092)*temple;
     float key=u_mimic.w;
     float rim=falloff(both,vec2(.66,.31),vec2(.087,.265))*(.61+.36*key*sign(p.x));
     float shine=falloff(both,vec2(.55,.266),vec2(.082,.024));
     // Controlled nose-plane separation and soft reflected light at the lip.
-    float ridge=falloff(p,vec2(-.012+.027*key,.302),vec2(.029,.061));
-    float alar=falloff(p,vec2(-.011-.042*turn,.402),vec2(.067,.026));
+    float frontal=1.-bridgeToProfile();
+    float ridge=frontal*falloff(p,vec2(-.012+.027*key,.302),vec2(.029,.061));
+    float alar=frontal*falloff(p,vec2(-.011-.042*turn,.402),vec2(.067,.026));
     float lip=falloff(p,vec2(.009,.724),vec2(.087,.023));
     float chin=falloff(p,vec2(.006,.83),vec2(.15,.073));
     tint+=vec3(.044,.048,.035)*rim+vec3(.050,.066,.052)*shine;
@@ -150,18 +212,30 @@
     }
     if(kind==5)return mix(paint,vec3(.45,.155,.127),.39);
     if(kind==6)return paint*vec3(1.03,.974,.95);
+    if(kind==7){
+      float flush=falloff(uv,vec2(.47,.623),vec2(.22,.116));
+      float lid=falloff(uv,vec2(.35,.399),vec2(.31,.12));
+      float open=u_illumination.y<0.?u_eyes.w:u_eyes.z;
+      float outer=(uv.x-.32)/.173;
+      float line=.405+.041*outer*outer+.067*(1.-open);
+      float crease=falloff(uv,vec2(.303,line),vec2(.121,.007))*open;
+      float temple=smoothstep(.43,.75,uv.x)*(1.-smoothstep(.62,.928,uv.y));
+      return paint*(1.-vec3(.022,.137,.15)*flush*(.69+u_mimic.z)
+                     -vec3(.025,.067,.071)*lid-vec3(.149,.258,.26)*crease
+                     -vec3(.046,.082,.106)*temple);
+    }
+    if(kind==8)return paint*vec3(1.,.977,.962);
     return paint;
   }
   `;
-  function frame(v,st,mode,exposure){
+  function frame(v,st,mode,exposure,incidence){
     const {gl,uniforms:u}=v;
     v.usePortrait=!!(v.stage?.daily&&v.stage.performance?.detail!==false&&mode<4);
     if(!v.usePortrait)return;
     gl.uniform4f(u.eyes,v.rigOptions.gaze?st.gazeX:0,v.rigOptions.gaze?st.gazeY:0,st.eyeL,st.eyeR);
-    const incidence=mode===3?.76:mode===2?-.53:mode===1?-.84:-.34;
-    gl.uniform4f(u.mimic,pupil(st,mode,exposure,v.conversation?.emotion),st.smile||0,st.blush||0,
+    gl.uniform4f(u.mimic,pupil(st,mode,exposure,v.conversation?.emotion??v.activeExpr),st.smile||0,st.blush||0,
       -.34+(incidence+.34)*Math.min(exposure,1));
   }
-  const api={kind,chunk,pupil,frame,register,lids};
+  const api={kind,chunk,pupil,pupilTarget,frame,register,lids,lidY,blink,articulate};
   if(typeof module==='object')module.exports=api;else root.DailyPortrait=api;
 })(globalThis);

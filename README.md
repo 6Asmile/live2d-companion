@@ -2,11 +2,11 @@
 
 **在浏览器里，和亚丝娜一起度过一段日常。**
 
-[快速开始](#快速开始) · [场景与光影](docs/lighting.md) · [穿搭与动作](docs/daily.md) · [模型与语音](docs/models.md) · [开发说明](docs/development.md)
+[快速开始](#快速开始) · [场景与光影](docs/lighting.md) · [穿搭与动作](docs/daily.md) · [模型与语音](docs/models.md) · [后续设计](docs/roadmap.md) · [开发说明](docs/development.md)
 
-把场景从午后的画室切到雨夜书房，窗边的暖光会换成烛光。点一下她的手掌，她会朝你挥手。在对话框里说一句「比个心」，她会抬手、眨眼，再把手放下。聊天、换装、调整镜头都在同一个画面里完成。
+清晨的教室里，阳光从右边的窗户照进来。点「迎接」，亚丝娜先朝你看过来，再抬手挥一挥。想安静待一会儿，切到雨夜书房，试试「倾听」。聊天、换装和调整镜头都在同一个画面里完成。
 
-![亚丝娜在花房侧身，左侧可切换场景与灯光](docs/assets/asuna-portrait.jpg)
+![晨光教室里，亚丝娜穿月白开衫挥手，左侧可切换无声互动和固定表情](docs/assets/asuna-classroom.jpg)
 
 Live2D Companion 使用本地 WebGL2 渲染。开箱即可试用内置对话和动作，也可以连接 OpenAI 兼容服务，使用自己的模型与声音。
 
@@ -22,13 +22,15 @@ python -B scripts/serve_asuna.py
 
 ## 选一处场景
 
-启动服务后，点下方任意一个链接。桌面端点击右上角的场景名即可换景，手机上点 **角色工具 → 光影**。
+启动服务后，可以先去[晨光教室](http://127.0.0.1:8937/?look=celeste&scene=classroom&view=bust&panel=faces&focus=1&gesture=welcome)。桌面端点击右上角的场景名即可换景，手机上点 **角色工具 → 光影**。
 
-| [花房里的白银骑士](http://127.0.0.1:8937/?look=knight&scene=conservatory&view=portrait&facing=left&panel=lighting&focus=1) | [画室里的月白开衫](http://127.0.0.1:8937/?look=celeste&scene=atelier&view=bust&panel=lighting&focus=1) | [雨夜书房](http://127.0.0.1:8937/?look=silk&scene=rain_study&view=bust&panel=body&focus=1) |
+| [花房里的白银骑士](http://127.0.0.1:8937/?look=knight&scene=conservatory&view=portrait&facing=profile-left&panel=lighting&focus=1) | [画室里的月白开衫](http://127.0.0.1:8937/?look=celeste&scene=atelier&view=bust&panel=lighting&focus=1) | [雨夜书房](http://127.0.0.1:8937/?look=silk&scene=rain_study&view=bust&panel=body&focus=1) |
 | --- | --- | --- |
-| 切到正面，再向右侧身。视线先移，头、双肩和腰依次转动。 | 试试挥手和拢头发，留意针织袖口和发梢的回摆。 | 点「伸懒腰」或「展开双臂」，观察锁骨、肩带和手臂怎样一起抬起。 |
+| 从左侧脸切回正面，再看向右侧。留意刘海下的眼神和耳后的编发。 | 选「左侧脸」，点一下脸颊。她会侧过肩膀，抬手掩笑。 | 点「伸懒腰」或「展开双臂」，观察锁骨、肩带和手臂怎样一起抬起。 |
 
 勾选 **随景调光**，人物会随环境改变受光。想保留喜欢的灯光，直接选一盏灯再换背景。切到 **特写**，可以看清眼睑投下的阴影、随视线移动的眼中高光和转头时的下颌线。
+
+回到[教室的过道](http://127.0.0.1:8937/?scene=classroom&look=celeste&view=full&panel=lighting&focus=1)，在空白处横向拖动，让她经过前排课桌。点 **脚步** 可以单独看脚跟离地和落下时的变化。
 
 ## 穿搭和互动
 
@@ -38,6 +40,7 @@ python -B scripts/serve_asuna.py
 
 | 位置 | 操作与观察 |
 | --- | --- |
+| 表情 | 「迎接」「倾听」「安慰」各演一次。选「好奇」或「关切」能保留神态，再选「通常」恢复。无声互动可以随时停下。 |
 | 手掌与肩肘 | 在动作里选角色右侧，切换到手部镜头，点加油，再到日常里点拢头发。角色右手在画面左侧。回到全身后拖手腕绕过头顶，肩关节会在活动边界停住。 |
 | 膝盖与脚踝 | 点脚步，按 1.45 倍速试换重心、向前迈步、后撤一步。按住鞋子向上拖，再看另一侧的支撑脚。 |
 | 衣橱 | 依次选晴空运动、训练服和校准服，打开关节引导。拖动运动短裤一侧的裤脚，观察外层与内衬。点分件搭配，单独选上衣、衣袖、下装、大腿、膝部、小腿和鞋子。 |
@@ -48,7 +51,7 @@ python -B scripts/serve_asuna.py
 
 ## 分层方式
 
-亚丝娜采用 Live2D 风格的 **2.5D** 绑定。WebGL2 绘制透明图层和可变形网格。脸和发束有局部深度，手脚以三维关节点求解，再按投影缩短和遮挡顺序绘制。前臂、手、衣袖、大腿、膝、小腿、脚掌、袜子和鞋可以分层查看。肩膀有角度上限，单张正面原画的可用视角有限。此版本不提供背面漫游或 Cubism 的 `.moc3` 文件。
+亚丝娜采用 Live2D 风格的 **2.5D** 绑定。WebGL2 绘制透明图层和可变形网格。脸和发束有局部深度，手脚以三维关节点求解，再按投影缩短和遮挡顺序绘制。正面与侧脸共用可活动的眉眼和口型。视线转向一侧时，头、肩膀和腰依次跟上，站立时双脚留在原地。此版本不提供背面漫游或 Cubism 的 `.moc3` 文件。
 
 [分层 PSD](source/asuna_daily/Daily-Layers.psd) 供看层和对位。[透明衣片模板](viewer/assets/asuna/daily/patterns.zip) 供实际导入。日常版默认角色使用全身绑定，其余五个上游示例角色保留原绑定。本版关闭舞蹈入口，排练动作数据和文档仅供旧版对照。日常版压缩包未附舞蹈音轨。3D 样机单独保存。
 
@@ -56,4 +59,4 @@ python -B scripts/serve_asuna.py
 
 项目沿用 [6Asmile/live2d-companion](https://github.com/6Asmile/live2d-companion) 的对话和角色工程。角色渲染与拆层工作流基于 [dongpen-max/live2d-agent-kit](https://github.com/dongpen-max/live2d-agent-kit)，部分素材处理沿用 [fanhhh1103/nano-banana-3-live2d-rig](https://github.com/fanhhh1103/nano-banana-3-live2d-rig) 的流程。
 
-月白系列的服装、饰品和五处场景取自 Peng Xiao 的 [Live2D Forge](https://github.com/pengx17/live2d-forge)。代码采用 [MIT License](LICENSE)，保留上游署名。角色和美术资源的来源与使用范围见 [素材说明](ASSETS.md)。
+月白系列的服装、饰品和五处场景取自 Peng Xiao 的 [Live2D Forge](https://github.com/pengx17/live2d-forge)。清晨教室来自 [Summer Engine 素材库](https://www.summerengine.com/asset-store/vn-background-classroom-morning-51fe8de0)。代码采用 [MIT License](LICENSE)，保留上游署名。角色和美术资源的来源与使用范围见 [素材说明](ASSETS.md)。

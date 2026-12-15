@@ -94,7 +94,7 @@
     e.preventDefault();focus(choices[next]);
   });
   tools.addEventListener('click',e=>{
-    if(e.target.closest('[data-expr],[data-motion]')&&phone.matches)close();
+    if(e.target.closest('[data-expr],[data-motion],#face-takes [data-cue]')&&phone.matches)close();
   });
   root.addEventListener('keydown',e=>{
     if(!opened||e.defaultPrevented||e.key!=='Escape'||document.querySelector('dialog[open]'))return;

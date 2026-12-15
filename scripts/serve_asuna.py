@@ -13,7 +13,7 @@ from studio_voice import handle_studio_voice
 from companion_api import CompanionAPI, load_config, public_config
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '0.7.0'
+VERSION = '0.9.0'
 
 
 class PreviewServer(ThreadingHTTPServer):

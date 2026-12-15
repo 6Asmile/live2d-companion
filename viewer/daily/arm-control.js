@@ -4,6 +4,7 @@
   'use strict';
   const {sin,cos,PI,abs,hypot,atan2,acos,asin}=Math;
   const {clamp,fade,mix,rad,phase,envelope}=typeof module==='object'?require('./motion.js'):root.DailyMotion;
+  const head=typeof module==='object'?require('../head-rig.js'):root.HeadRig;
   const MAX_BEND=142*rad;
   const limits={upper:[-23*rad,139*rad],fore:[-153*rad,235*rad],wrist:34*rad,elbow:MAX_BEND};
   const arc=x=>atan2(sin(x),cos(x));
@@ -145,6 +146,94 @@
     return q;
   }
   const toward=(a,b,dt,speed,decay)=>a+clamp((b-a)*-Math.expm1(-decay*dt),-speed*dt,speed*dt);
+  // A salute meets the temple, slightly above the outer end of the brow.
+  // Attach the target to the same skull and collar frame as the face. No
+  // screen position, camera scale or result of a previous draw is used.
+  function temple(stage,st,arm){
+    const cfg=stage.viewer.currentChar,m=cfg.landmarks,side=arm.side;
+    const x=m['eyeOuter'+side].x+.011*arm.sign,y=m['brow'+side].y-.003;
+    const pin=arm.temple||=head.bind(cfg,{deformType:'head_base',mesh:{vertCount:1,baseUV:[x,y]}});
+    const faceX=st.faceX||0,faceY=st.faceY||0;
+    const pose=head.pose(cfg,{faceX,faceY},stage.viewer.rigOptions);
+    const uv=[];
+    head.project(pin,pose,0,x,y,uv,0);
+    const pivot=m.headPivot,joint=stage.body([pivot.x*1024,pivot.y*1536]);
+    const dx=(uv[0]-pivot.x)*1024,dy=(uv[1]-pivot.y)*1536;
+    const roll=(st.faceZ||0)*.82+st.bodyZ*.35;
+    return [joint[0]+dx*cos(roll)-dy*sin(roll)+faceX*7.168,
+            joint[1]+dy*cos(roll)+dx*sin(roll)-Math.min(0,faceY)*6.144];
+  }
+  function contactPose(stage,st,arm,target,S,roll,theta,templeKey=false){
+    const salute=stage.action.name==='salute';
+    const amount=templeKey?1:envelope(phase(stage.action),.19,.37,.61,.795);
+    if(!amount)return;
+    // Align the fingertip with the turning temple or the centre of the
+    // palm with the upper sternum, in the current deformed body frame.
+    const s=arm.sign,[tx,ty]=salute?temple(stage,st,arm):stage.body([512,742]);
+    const upper=arm.length[0]*cos(target[2]),fore=arm.length[1]*cos(target[3]);
+    const tip=salute?169:96,origin=target[0],elbow=target[1];
+    let a=origin,b=elbow;
+    for(let i=0;i<3;i++){
+      const u=a-s*theta,f=b-s*theta,g=f+roll;
+      const ax=upper*cos(u),ay=-upper*sin(u);
+      const bx=fore*cos(f)+tip*cos(g),by=-fore*sin(f)-tip*sin(g);
+      const dx=s*(tx-S[0])+ay+by,dy=ty-S[1]-ax-bx;
+      const det=ax*by-bx*ay;
+      if(Math.abs(det)<12000)break;
+      a=clamp(a+(dx*by-dy*bx)/det,origin-.21,origin+.46);
+      b=clamp(b+(dy*ax-dx*ay)/det,elbow-.24,elbow+.24);
+    }
+    target[0]=mix(origin,a,amount);target[1]=mix(elbow,b,amount);
+  }
+  // Sample the actual moving lip or chin. Frontal controls are in the
+  // portrait's source UVs, while the side drawing pivots at the ear.
+  const profile=typeof module==='object'?require('./profile.js'):null;
+  function faceAnchor(stage,st,arm,smile){
+    const sideView=profile||root.DailyProfile;
+    const cfg=stage.viewer.currentChar,m=cfg.landmarks;
+    const src=smile?m.mouth:m.chinTip,kind=smile?'mouth_closed':'head_base';
+    const key=smile?'mouthPin':'chinPin';
+    const skin=arm[key]||=head.bind(cfg,{deformType:kind,mesh:{vertCount:1,baseUV:[src.x,src.y]}});
+    const pose=head.pose(cfg,{faceX:st.faceX||0,faceY:st.faceY||0,jawOpen:st.jawOpen||0},stage.viewer.rigOptions);
+    const uv=arm.faceUV||=[0,0],pin=arm.facePin||=[0,0];
+    head.project(skin,pose,0,src.x,src.y,uv,0);
+    const p=sideView.pose(stage,{...st,profile:st.profile||0});
+    if(p.t)sideView.project(p,{deformType:kind},src.x,src.y,uv,0);
+    const dx=uv[0]*1024-514,dy=uv[1]*1536-608+(smile?7:3);
+    const x=p.neckX+dx*p.cs-dy*p.sn,y=p.neckY+dx*p.sn+dy*p.cs;
+    sideView.point(p,514+p.dir*((smile?119:98)-p.settle*(smile?11:21)),
+      (smile?547:595)+p.open*12,pin,0);
+    const turn=fade((p.t-.32)/.38);
+    pin[0]=mix(x,pin[0],turn);pin[1]=mix(y,pin[1],turn);
+    return pin;
+  }
+  // Solve one endpoint for the whole approach, instead of switching
+  // from free motion to a different elbow solution near the mouth.
+  function faceContact(stage,st,arm,target,S,roll,theta,pose){
+    const {lead,fold,hand}=pose.approach;
+    if(lead+fold+hand===0)return roll;
+    const smile=stage.action.name==='smile',pin=faceAnchor(stage,st,arm,smile);
+    const side=arm.sign,lateral=(smile?-14:65)*root.DailyShoulder.scale(arm,stage);
+    const tip=(smile?128:121)*(arm.handDepth||1);
+    const towardSide=fade((side*(pin[0]-S[0])+196)/247);
+    const elbow=mix(smile?-140:-148,-151,towardSide)*rad;
+    const depth=(smile?14+22*towardSide:15+27*towardSide)*rad;
+    const wrist=(smile?-13:-23)*rad;
+    const fore=elbow-side*theta,g=fore+wrist,length=arm.length[1]*cos(depth);
+    const dx=side*(pin[0]-S[0])-(arm.control.socketX||0)-length*sin(fore)-tip*sin(g)-lateral*cos(g);
+    const dy=pin[1]-S[1]+(arm.control.lift||0)-pose.raise-length*cos(fore)-tip*cos(g)+lateral*sin(g);
+    const reach=hypot(dx,dy);
+    const upper=clamp(atan2(dx,dy)+side*theta,-21*rad,46*rad);
+    const lift=acos(clamp(reach/arm.length[0],cos(61*rad),cos(21*rad)));
+    // Depth keeps the forearm clear of the chest without pulling the
+    // elbow underneath the opposite shoulder. Delay the wrist slightly.
+    const arc=sin(PI*fold);
+    target[0]=mix(target[0],upper,lead);
+    target[1]=mix(target[1],elbow,fold);
+    target[2]=mix(target[2],lift,lead);
+    target[3]=mix(target[3],depth,fold)+arc*mix(.52,.32,towardSide);
+    return mix(roll,wrist,hand)-.079*arc;
+  }
   function apply(arm,st,stage,dt,S,pose,a,b,g,shape,spread){
     const {sign:s,grip:grab}=arm,theta=st.bodyZ*.45;
     const q=arm.control?.q||[arm.rest[0],arm.rest[1],rad,6*rad];
@@ -153,6 +242,22 @@
     // Reconstruct the authored, unwrapped forearm key at the ±180 seam.
     if(!stage.danceWeight)target[1]+=Math.round((pose.b*rad-target[1])/(2*PI))*2*PI;
     let roll=arc(g*s+s*theta-target[1]),holding=false;
+    if(stage.stance?.deep&&!stage.danceWeight&&!grab){
+      const low=1-fade((Math.max(abs(target[0]-.17),abs(target[1]-.18))-.18)/.56);
+      const resting=stage.stance.resting(s);
+      target[0]+=resting.upper*low;
+      target[1]+=resting.fore*low;
+    }
+    if(pose.temple&&!grab&&stage.action.name==='salute'){
+      const {end,lift,fold,roll}=pose.temple;
+      const result=end.slice();
+      contactPose(stage,st,arm,result,S,roll,theta,true);
+      target[0]+=(result[0]-end[0])*lift;
+      target[1]+=(result[1]-end[1])*fold;
+    }else if(stage.action?.name==='hand_to_heart'&&stage.action.side===arm.side&&!grab)
+      contactPose(stage,st,arm,target,S,roll,theta);
+    if(pose.approach&&!grab)
+      roll=faceContact(stage,st,arm,target,S,roll,theta,pose);
     // A pinch is a two-handed constraint. Aim the valley between thumb
     // and index at the moving cuff instead of pinning it to the screen.
     if(stage.action?.name==='sleeve'&&stage.action.side!==arm.side&&!grab){
@@ -244,17 +349,26 @@
     const velocity=arc(q[1]-before)/Math.max(.001,dt);
     state.angular=mix(state.angular||0,holding?velocity:0,1-Math.exp(-dt*24));
     state.roll=toward(state.roll,clamp(roll,-limits.wrist,limits.wrist),dt,5.9,holding?15:23);
-    // A clavicle can slide a little, but remains connected to the torso.
-    const shrug=fade((q[0]-.64)/1.48);
+    // Raise the shoulder girdle progressively after the arm leaves the
+    // flank. In a greeting, the upper arm points partly toward the viewer:
+    // its screen angle alone would keep the clavicle nearly horizontal.
+    const elevation=acos(clamp(cos(q[0])*cos(q[2]),-1,1));
+    const shrug=fade((elevation-.34)/1.69);
+    const overhead=fade((elevation-1.14)/1.07);
     const across=fade((-q[0]-.02)/.38);
     const intent=holding?fade((Math.abs(q[1])-.48)/1.41):0;
     const extend=holding?fade((q[0]-.22)/1.16):0;
     state.reach=mix(state.reach||0,extend,1-Math.exp(-dt*12));
-    const liftTarget=Math.max(pose.raise||0,shrug*34)+across*6+intent*6;
+    const liftTarget=Math.min(44,Math.max((pose.raise||0)*1.12,shrug*36)
+      +6.8*shrug*(1-overhead)+across*6+intent*5);
     const request=h?mix(h.lift||0,liftTarget,w):liftTarget;
-    state.lift=toward(state.lift||0,request,dt,158,18);
+    const current=state.lift||0;
+    state.lift=toward(current,request,dt,173,request>current?20:14);
     const lift=state.lift;
-    S[0]+=s*(shrug*8-across*11+state.reach*6);
+    // The scapula rolls inward at the top. A reaching drag retains its
+    // own lateral travel so the hand does not slide off its grip target.
+    state.socketX=shrug*6-overhead*10-across*11+state.reach*6;
+    S[0]+=s*state.socketX;
     S[1]+=pose.raise-lift;
     const dir=(a,z)=>[sin(a)*cos(z),cos(a)*cos(z),sin(z)];
     const upper=s*q[0]-theta,fore=s*q[1]-theta;
@@ -266,6 +380,6 @@
     arm.handDepth=toward(arm.handDepth||1,reach,dt,.46,21);
     return {a:dir(upper,q[2]),b:dir(fore,q[3]),g:fore+s*state.roll,shape,spread};
   }
-  const api={start,solve,restrict,apply,limits,projection};
+  const api={start,solve,restrict,apply,limits,projection,temple};
   if(typeof module==='object')module.exports=api;else root.ArmControl=api;
 })(globalThis);

@@ -158,7 +158,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--port', type=int, default=8937)
     ap.add_argument('--out', type=Path, default=ROOT/'work'/'daily-check')
-    ap.add_argument('--only', choices=('pointer', 'layout', 'fitting', 'voice', 'surfaces', 'continuity', 'drawer', 'recovery', 'fabric', 'palms', 'pressure', 'lighting', 'all'), default='all')
+    cases = ('fitting', 'pointer', 'voice', 'layout', 'surfaces', 'continuity', 'drawer', 'recovery',
+             'fabric', 'palms', 'pressure', 'lighting', 'portrait', 'profile', 'acting')
+    ap.add_argument('--only', choices=(*cases, 'silhouettes', 'all'), default='all')
     args = ap.parse_args()
     os.environ['DAILY_QA_PORT'] = str(args.port)
     out = args.out.resolve()
@@ -173,9 +175,7 @@ def main():
               args=['--mute-audio', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required',
                     '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'])
         try:
-            for case in ('fitting', 'pointer', 'voice', 'layout', 'surfaces', 'continuity', 'drawer', 'recovery', 'fabric', 'palms', 'pressure', 'lighting'):
-                if args.only not in ('all', case):
-                    continue
+            for case in cases if args.only == 'all' else (args.only,):
                 if case == 'fitting':
                     page = launch(browser)
                     fitting.check(page)
@@ -186,6 +186,15 @@ def main():
                 elif case == 'lighting':
                     import lighting
                     report[case] = lighting.check(browser, out)
+                elif case == 'portrait':
+                    import portrait
+                    report[case] = portrait.check(browser, out)
+                elif case == 'profile':
+                    import side_views
+                    report[case] = side_views.check(browser, out)
+                elif case == 'acting':
+                    import acting
+                    report[case] = acting.check(browser, out)
                 elif case == 'pressure':
                     import pressure
                     report[case] = pressure.check(browser, out)
@@ -207,6 +216,9 @@ def main():
                 elif case == 'surfaces':
                     from surfaces import check
                     report[case] = check(browser, out)
+                elif case == 'silhouettes':
+                    from surfaces import check_silhouettes
+                    report[case] = check_silhouettes(browser, out)
                 elif case == 'layout':
                     report[case] = layout(browser)
                 else:

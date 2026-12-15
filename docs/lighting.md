@@ -9,18 +9,35 @@
 | 场景 | 随景调光 | 本机预览 |
 | --- | --- | --- |
 | 画室 | 柔和的暮光 | [月白开衫 · 半身](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=bust&panel=lighting&focus=1) |
+| 晨光教室 | 从右侧窗户照进来的暖光 | [月白开衫 · 站在过道](http://127.0.0.1:8937/?scene=classroom&look=celeste&view=full&panel=lighting&focus=1) |
 | 雨夜书房 | 偏暖的烛火 | [月白吊带 · 伸懒腰](http://127.0.0.1:8937/?scene=rain_study&look=silk&view=bust&panel=body&focus=1&gesture=stretch) |
 | 观星台 | 偏冷的月夜提灯 | [白银骑士 · 向右侧身](http://127.0.0.1:8937/?scene=observatory&look=knight&view=portrait&facing=right&panel=lighting&focus=1) |
-| 花房 | 轻柔暮光 | [白银骑士 · 向左侧身](http://127.0.0.1:8937/?scene=conservatory&look=knight&view=portrait&facing=left&panel=lighting&focus=1) |
+| 花房 | 轻柔暮光 | [白银骑士 · 左侧脸](http://127.0.0.1:8937/?scene=conservatory&look=knight&view=portrait&facing=profile-left&panel=lighting&focus=1) |
 | 露台 | 接近原画的暖光 | [星海学院 · 全身](http://127.0.0.1:8937/?scene=balcony&look=sailor&view=full&panel=lighting&focus=1) |
 
 **随景调光** 会按场景选择灯光和基础强度。滑块按这个基础强度增减。手动点一盏灯会关闭联动，之后换场景沿用所选灯光。调整后的偏好保存在当前浏览器。选择 **纯色** 收起场景，或从 **参数 → 背景** 循环切到浅色、绿幕和上次选中的背景。
 
-**特写** 保留面部和锁骨，在 **光影** 或 **动作 → 日常** 可选向左、正面和向右。方向按屏幕左右理解。选择朝向后可以继续做动作，拖动脸部时由手势暂时接管，松手后回到所选朝向。想看完整手势时切到 **半身**，大幅伸展时镜头会自动退开。用滚轮缩放或右键平移可固定自己的构图。
+## 全身镜头里的过道
+
+![全身镜头下，亚丝娜站在两排课桌之间](assets/asuna-aisle.jpg)
+
+在 **全身** 镜头下横拖空白处，让人物靠近桌沿。前排课桌会挡住后方的腿和影子，透过桌腿间的空隙仍能看见鞋子。切到 **脚步** 可以无遮挡地检查鞋面。要回到过道中央，重新点一次 **全身**。
+
+六处房间各有适合站立的地面位置。镜头按这个位置和当前可视区域取景。换重心时背景保持稳定，脚下投影跟随脚跟、脚尖和身体移动。关掉 **脚下阴影** 可隐藏投影。**随景调光** 还会控制全身和脚步镜头中的地面反光。手动选灯后只保留所选灯光。
+
+## 侧脸和近景
+
+![花房中的左侧脸，耳前长发在身前，编发和后发自然垂在衣领后方](assets/asuna-profile.jpg)
+
+在 **光影** 或 **动作 → 日常** 选择朝向。**向左侧身** 和 **向右侧身** 保留较小的转幅。**左侧脸** 和 **右侧脸** 让鼻尖指向屏幕相应一边。试试从[左侧脸](http://127.0.0.1:8937/?scene=conservatory&look=knight&view=portrait&panel=lighting&focus=1&facing=profile-left)望向[右侧](http://127.0.0.1:8937/?scene=conservatory&look=knight&view=portrait&panel=lighting&focus=1&facing=profile-right)，再切回正面。
+
+选择侧脸后，上下拖动脸颊可以抬头、点头，向屏幕中间横拖可以慢慢转回正面。松手后回到所选朝向。切到 **半身**，点一下脸颊看她掩笑，或者在 **动作 → 日常** 点「思考」观察手指如何托住下巴。大幅伸展时镜头会自动退开。用滚轮缩放或右键平移可固定自己的构图。
 
 [在画室观察肩颈](http://127.0.0.1:8937/?look=silk&scene=atelier&light=original&view=portrait&panel=body&facing=right&focus=1&gesture=stretch) 会播放一次伸展。链接中的 `gesture=stretch` 可以换成 `wave`、`heart` 或 `open_arms`。开启减少动态效果时，可从动作面板手动播放。勾选 **保持姿势** 再点动作，可以停在关键姿势观察细节。
 
 在 **光影** 中切换 **眼神与肤色**，可以比较虹膜反光、眼睑暗部、脸颊和鼻尖受光。**动态下颌线** 可以单独开关。**贴图检查** 暂时隐藏背景和面部润色，返回后恢复当前场景。
+
+桌面上勾选 **局部补光 → 跟随鼠标**，从额头移到肩膀，观察眼中高光、刘海投影和胸针。离开画布或按下鼠标，局部补光会渐隐。打开 **减少动态效果**、查看贴图或选择 **原画** 时暂停补光。点击 **恢复原画** 会清除补光偏好。
 
 ## 在当前角色上试用
 
@@ -31,11 +48,15 @@
 
 ## 图层与还原范围
 
-[五套场景](../source/asuna_daily/forge/scenes.json) 在本地按需解码。背景独立于透明人物画布，切镜头时调整取景和景深，人物拾取与图层导出仍使用原有画布。预览链接用 `scene` 指定初始场景，`light=original|dusk|candle|moon` 可指定手动灯光。朝向接受 `facing=left|front|right`。不带这些参数打开首页即可使用本机偏好。
+[Forge 的五处场景](../source/asuna_daily/forge/scenes.json) 和[晨光教室](../ASSETS.md) 都在本地解码。背景独立于透明人物画布，教室前景只在全身视图裁切显示和点击区域。预览链接用 `scene` 指定初始场景，`light=original|dusk|candle|moon` 可指定手动灯光。朝向接受 `facing=profile-left|left|front|right|profile-right`。不带这些参数打开首页即可使用本机偏好。
 
 [面部登记](../scripts/register_portrait.mjs) 直接读取已有 Flow 透明图层的像素边界。18 张原尺寸 PNG 共用原有头部曲面，五官、前发、眼眶蒙版和材质坐标保持对齐。光照与情绪改变瞳孔和眼中反光，远侧眼睑随头部转角收窄。半闭眼时先收起虹膜，再由闭眼线接替睫毛。
 
-身体从视线、头部、胸廓到骨盆依次转动。左右肩点与衣片共用同一条曲面。抬手时锁骨的外端、肩带和肩峰一起上移，内端留在胸骨附近。手臂位于衣带下方，皮肤重叠处从实际手臂贴图取色，保留外轮廓。转身由正面分层投影得到，适合小幅侧身，无法展示完整的 90° 侧面。
+头部的侧视轮廓来自[同一张设定图](../source/asuna_refined/source/reference.png)。正面和侧面按高度逐行对齐鼻梁、嘴唇与下巴。转头时，远眼随透视收窄，逐渐被鼻梁遮住。近眼仍能眨动，嘴角跟着表情变化。设定图只有一个侧视角，右侧脸镜像复用这份轮廓。约 55° 时的刘海与编发依靠两套图层交接，放大慢看时仍有画风和清晰度差异。[后续设计](roadmap.md) 介绍了补图顺序。
+
+视线先行，头部、胸廓和骨盆依次跟上。在站立侧望的姿势里，头朝向屏幕一侧 90°，胸廓转约 52°，骨盆转约 25°，双脚踩在原地。转向途中，头和胸廓的角度差限制在 51° 以内。远肩退到领口后面，近侧手臂随肩膀转到衣身前。
+
+掩笑时指尖朝嘴角靠拢，思考时手指托住下巴。两个落点都随脸移动。上臂先抬起，锁骨外端、肩带和肩峰一起上移，前臂绕肘部收拢，手腕最后转到位。针织袖的两段共用肘部支点，屈肘时内侧收紧，外侧保留圆弧。
 
 月白系列沿用 [Live2D Forge](https://github.com/pengx17/live2d-forge) 原创演示角色 Celeste 的服装与首饰原始图层。分件 SHA256、上游坐标和模型版本见 [登记表](../source/asuna_daily/forge/layers.json) 和 [许可](../source/asuna_daily/forge/LICENSE)。脚本只读取列出的图层。角色本身仍用本项目的日常骨架、眼睛、嘴型、头发和肢体。演示上衣原图是有窄滚边的缎面细肩带，使用单独的缎带领结。
 
@@ -43,6 +64,6 @@
 
 [材质工具](../scripts/build_materials.cjs) 从每张绑定后的贴图估算表面起伏。2048 × 2048 的图集复用原画 UV，RG 存法线分量，B 存局部深度，A 存粗糙度。下颌用这一通道存轮廓距离，皮肤采用固定粗糙度。WebGL2 着色器使用屏幕导数按缩放补偿下颌墨线，并按材质计算光泽。深度为分层浮雕估计，原画中的光影仍然保留。正面贴图无法提供完整背面或任意角度的真实反射。
 
-## 验收
+## 开发时如何复查
 
-运行 `python -B scripts/check_daily.py --port 8937 --only lighting`。它检查界面状态、配音、灯光读回、领结拖动、转头和各层位置。使用 `node --test tests/daily-portrait.test.mjs tests/daily-performance.test.mjs` 检查素材一致性、换景、眼睑和关节。重建数据贴图需要 Node 20.15 或更新版本。修改原始衣片后，按[重建顺序](daily.md#重建与复测)执行。
+运行 `python -B scripts/check_daily.py --port 8937 --only lighting` 检查界面、灯光和配音。把 `lighting` 换成 `profile` 可检查左右转头、拖动、点击、取景和前景遮挡。使用 `node --test tests/daily-profile.test.mjs tests/daily-portrait.test.mjs tests/daily-performance.test.mjs` 检查素材一致性、换景、眼睑和关节。重建数据贴图需要 Node 20.15 或更新版本。修改原始衣片后，按[重建顺序](daily.md#重建与复测)执行。

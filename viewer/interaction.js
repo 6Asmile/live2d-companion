@@ -6,6 +6,10 @@
   const coarse=part=>head(part)||part==='sideHair'?'head':part==='backHair'?'hair_back':'torso';
   function region(cfg,l,u,v) {
     const m=cfg.landmarks,side=l.side||(u<m.faceCenter.x?'L':'R');
+    if(l.profile){
+      if(l.profile==='lock')return {part:'sideHair',side};
+      return {part:l.profile==='cheek'?'cheek':'crown',side};
+    }
     if(l.role){
       const hit=window.DailyWardrobe?.region(l,u,v,side);
       if(hit)return hit;

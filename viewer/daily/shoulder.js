@@ -3,7 +3,58 @@
  * copies, extra meshes, image generation or per-pixel CPU work. */
 ((root)=>{
   'use strict';
-  const uniforms=['skinMate','joinKind','armL','armR','armScale'];
+  const uniforms=['skinMate','joinKind','armL','armR','armScale','elbowSeat','sleeveFold'];
+  const fade=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x);};
+  // Work in each sleeve's own bone axes. sin(beta-alpha) is continuous
+  // across the +/-pi seam and picks the inside of both elbow panels.
+  function sleeveFrame(l,a,cloth){
+    const fore=l.slot==='fore';
+    if((!fore&&l.slot!=='cap')||!l.part||l.part.startsWith('base_')||l.part==='sailor_bridge')return null;
+    const knit=l.part.startsWith('celeste_');
+    const flex=fade(((a.bend||0)-.12)/1.72);
+    const direction=Math.sin(a.beta-a.alpha);
+    const angle=fore?a.beta:a.alpha;
+    const elbow=fore?0:a.length[0];
+    const frame=l.foldFrame||={};
+    frame.knit=knit;frame.flex=flex;frame.inside=direction;frame.fore=fore;
+    frame.elbow=elbow;frame.weight=cloth*(knit?1:.5);
+    frame.projected=fore?a.fScale:a.uScale;
+    frame.sign=a.sign;
+    frame.gravity=-Math.sin(angle)*frame.weight;
+    frame.strength=flex*(knit?1:.39);
+    return frame;
+  }
+  function sleevePoint(f,x,y,out){
+    const distance=f.fore?y:f.elbow-y;
+    const patch=1-fade((distance-12)/185);
+    const inside=fade(.5+x*f.inside/145);
+    const center=fade((distance-12)/100)*fade((274-distance)/116);
+    // Compress the inner material where the two knitted pieces overlap.
+    // The outer edge remains round. Folds stop before the ribbed cuff.
+    const pinch=f.strength*patch;
+    const taper=f.knit?(.064+.051*f.flex)*fade((distance+55)/105)*fade((271-distance)/82):0;
+    const crease=Math.sin(distance/17+x*f.inside*.012)*center*f.weight*f.strength;
+    out[0]=x*(1-pinch*(.155+.178*inside)-taper)+center*f.gravity*(f.knit?7:3)
+      +crease*1.96*f.inside;
+    out[1]=y+(f.fore?1:-1)*(pinch*inside*distance*.13+crease*(1.4+2.9*inside));
+    if(!f.knit||distance>135)return;
+    // The round end of a sleeve is a volume, not a continuation of the
+    // shortened bone. Register the two cut edges on one elbow. The
+    // lower knitted pieces are offset in opposite directions on the atlas.
+    const seated=f.flex*fade((135-distance)/133);
+    const origin=f.fore?(f.sign>0?25:-27):(f.sign>0?11:-14);
+    const span=f.fore?55:52;
+    const radius=f.fore?57:66;
+    const round=fade((-distance+5)/span);
+    const local=x-origin*(1-.25*round);
+    const outer=f.fore?.79-.177*round:.753-.09*round;
+    out[0]+=(local*outer-out[0])*seated;
+    if(distance<0){
+      const fullness=1+(f.fore?.043:.104)*Math.sin(Math.PI*Math.min(1,-distance/span));
+      const scale=fullness*radius/(span*Math.max(.37,f.projected));
+      out[1]+=(f.fore?-1:1)*(-distance)*(scale-1)*seated;
+    }
+  }
   const visible=(s,id)=>!s.hiddenParts?.has(id);
   function exposed(s){
     return s.baseOnly||['bare','celeste','knight'].includes(s.gear.sleeves);
@@ -15,6 +66,12 @@
   // as the humerus rises. No displacement reaches the elbow or wrist.
   function capScale(cosine){
     return 1-.17*Math.max(0,cosine)**2;
+  }
+  // Only the round end beyond the elbow resists foreshortening. The
+  // visible forearm must sample that same local frame when it folds over.
+  function elbowScale(a,s){
+    if(!exposed(s)&&s.gear.sleeves!=='short')return 1;
+    return 1+fade((a.bend-.18)/1.45)*(.91/Math.max(.43,a.uScale)-1);
   }
   // Inverse of the exact two axes used for base_upper in Stage.deform.
   // The first is mirrored for the character's right arm, the second
@@ -30,6 +87,13 @@
   function bind(v,l){
     const {gl,uniforms:u,stage:s}=v;
     let kind=0,tex;
+    const folds=s?.daily&&v.lightMode<4&&l.foldFrame;
+    if(folds){
+      const scale=l.meta.bindScale?.[1]||1;
+      const sign=folds.fore?1:-1;
+      gl.uniform4f(u.sleeveFold,folds.strength,folds.inside*(l.mirror||1),
+        l.meta.h*scale*sign,(-l.meta.origin[1]*scale-folds.elbow)*sign);
+    }else gl.uniform4f(u.sleeveFold,0,0,0,0);
     if(s?.daily&&v.lightMode<4){
       const core=l.part==='base_core';
       const elbow=l.part==='base_lower'&&['bare','short'].includes(s.gear.sleeves)&&!s.baseOnly;
@@ -39,6 +103,10 @@
           gl.uniform4f(u.armL,a.x,a.y,a.c,a.sn);
           gl.uniform4f(u.armR,b.x,b.y,b.c,b.sn);
           gl.uniform4f(u.armScale,a.width,a.length,b.width,b.length);
+          if(elbow){
+            const joint=s.arms[l.side];
+            gl.uniform3f(u.elbowSeat,joint.length[0],elbowScale(joint,s),fade((joint.bend-.29)/1.25));
+          }
           tex=s.byId.base_upper_L.texture;
           kind=elbow?(l.side==='L'?4:5):core?3:1;
         }
@@ -57,6 +125,20 @@
   uniform sampler2D u_skinMate;
   uniform int u_joinKind;
   uniform vec4 u_armL,u_armR,u_armScale;
+  uniform vec3 u_elbowSeat;
+  uniform vec4 u_sleeveFold;
+
+  vec3 sleeveShade(vec3 pigment,vec2 uv,inout vec4 relief){
+    float y=uv.y*u_sleeveFold.z+u_sleeveFold.w;
+    float side=(uv.x-.5)*u_sleeveFold.y;
+    float compression=u_sleeveFold.x*smoothstep(-.28,.34,side)
+      *smoothstep(-53.,14.,y)*(1.-smoothstep(66.,172.,y));
+    // Creases track the elbow in the two local UV frames. The cuff and
+    // shoulder do not inherit any of this knit's ambient occlusion.
+    float ridge=sin(y/17.+side*2.4);
+    relief.g=clamp(relief.g+compression*ridge*.075,0.,1.);
+    return pigment*(1.-compression*(.106+.066*ridge));
+  }
 
   vec3 skinJoin(vec3 color,vec2 uv,inout vec4 relief){
     vec2 board=v_uv*vec2(1024.,1536.);
@@ -86,6 +168,8 @@
     vec2 d=v_model-frame.xy;
     float along=dot(d,vec2(-frame.w,frame.z))/scale.y;
     if(along<0.)along/=1.-.17*pow(max(0.,frame.z),2.);
+    if(elbow&&along>u_elbowSeat.x)
+      along=u_elbowSeat.x+(along-u_elbowSeat.x)/u_elbowSeat.y;
     float across=dot(d,frame.zw)/(scale.x*(1.-.14*smoothstep(118.,278.,along)));
     vec2 arm=(vec2(across,along)+vec2(82.,81.))/vec2(164.,501.);
     if(arm.x<=0.||arm.x>=1.||arm.y<=0.||arm.y>=(elbow?1.:.52))return color;
@@ -95,9 +179,16 @@
       // The two bone drawings overlap across the elbow crease. Attenuate
       // the flat cut only where underlying upper-arm skin is present.
       float mask=smoothstep(.6,.97,raw.a)*smoothstep(.59,.84,skin.r);
-      float blend=mask*(1.-smoothstep(.075,.187,uv.y));
+      float bent=u_elbowSeat.z;
+      float blend=mask*(1.-smoothstep(.075+.058*bent,.187+.016*bent,uv.y));
+      // The two source pieces carry separate highlights. Keep just one
+      // crease on a flexed arm. Leave the outer stroke and width alone.
+      vec4 fore=textureLod(u_tex,vec2(uv.x,.247),0.);
+      float centre=mask*bent*smoothstep(.61,.85,color.r)*smoothstep(.69,.97,fore.a);
+      float fold=smoothstep(.06,.14,uv.y)*(1.-smoothstep(.168,.204,uv.y));
+      color=mix(color,fore.rgb/max(.01,fore.a),centre*fold*.54);
       relief.rg=mix(relief.rg,vec2(.5),blend*.72);
-      return mix(color,skin,blend*.93);
+      return mix(color,skin,blend*(.93-.31*centre));
     }
     // Keep ink on the external outline. Inside the union remove the
     // circular cut edge and crossfade over the deltoid instead.
@@ -110,6 +201,6 @@
     return mix(color,skin,join);
   }
   `;
-  const api={uniforms,chunk,exposed,scale,capScale,socket,bind};
+  const api={uniforms,chunk,exposed,scale,capScale,elbowScale,socket,sleeveFrame,sleevePoint,bind};
   if(typeof module==='object')module.exports=api;else root.DailyShoulder=api;
 })(globalThis);

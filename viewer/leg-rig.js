@@ -44,7 +44,8 @@
         const hip=stage.body([CX+s*115*cos(yaw),1268]);
         hip[0]+=st.waistX*9;
         hip[1]+=(part?(p.core[1]-part.hip[1])*w*HEIGHT:0)+s*st.waistZ*18;
-        hip[2]=part?(part.hip[2]-p.core[2])*w*SPAN:0;
+        hip[2]=part?(part.hip[2]-p.core[2])*w*SPAN:
+          daily?-s*115*sin(yaw)*(stage.stance?.deep||0):0;
         leg.H=hip;
         const cue=leg.cue=daily?.[leg.id];
         const x=part?lerp(.12*s,part.ankle[0],w):.12*s;

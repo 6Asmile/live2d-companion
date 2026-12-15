@@ -4,6 +4,14 @@
   'use strict';
   const {clamp,fade}=root.DailyMotion;
   const {parts,handSpecs}=root.DailyArt;
+  const covers=new WeakMap();
+  // Signed distance from the moving sleeve boundary. This is in the
+  // same artboard space as the WebGL fragment and the hand picker.
+  function covered(pass,x,y){
+    const [cx,cy,s,edge]=pass.depthCut;
+    const along=clamp((y-cy)/650,-.21,1.4);
+    return s*(x-cx)<edge+along*(75-38*along);
+  }
   const presets={
     knight:{label:'白银骑士',top:'knight',sleeves:'knight',lower:'knight',socks:'knight',shoes:'boot',cape:true,plates:true},
     sailor:{label:'星海学院',top:'sailor',sleeves:'short',lower:'sailor',socks:'navy',shoes:'loafer',cape:false,plates:false},
@@ -103,8 +111,8 @@
         add(key+'_upper',side,'cap','upper',{mirror:s});
         add(key+'_lower',side,'fore','forearm',{mirror:-s});
       }
-      add('celeste_upper'+side,side,'cap','upper',{id:'celeste_upper_'+side});
-      add('celeste_lower'+side,side,'fore','forearm',{id:'celeste_lower_'+side});
+      add('celeste_upper'+side,side,'cap','upper',{id:'celeste_upper_'+side,cols:24,rows:48});
+      add('celeste_lower'+side,side,'fore','forearm',{id:'celeste_lower_'+side,cols:24,rows:48});
       add('sailor_bridge',side,'cap','upper',{mirror:s});
       add('practice_sock',side,'shoe','shoe',{mirror:s});
       add('practice_turn',side,'shoe','shoe',{mirror:s});
@@ -162,23 +170,44 @@
   function order(stage,layers){
     const q=stage.byId,g=stage.baseOnly?training:stage.gear,ordered=[],face=[],body={},front=[],rear=[];
     const near=stage.legs.front;
+    const angle=stage.stance?.profile||0;
+    // The far temple passes the cheek before its long lock reaches the
+    // nose. Move the wisps with their parent, keeping both above the coat.
+    const away=Math.abs(angle)>.234?(angle<0?'L':'R'):null;
+    const receding=[];
     for(const side of sides)ordered.push(q['shadow_'+side]);
     for(const l of layers){
       if(l.deformType==='back_hair')ordered.push(l);
       else if(l.deformType==='neck'||l.deformType==='body_base')body[l.id]=l;
       else{
+        const group=away&&l.deformType==='front_hair'&&l.side===away?receding:face;
         if(stage.viewer.hairRig?.soft&&l.deformType==='front_hair'&&l.side&&l.visible)
-          face.push(q['wisp_'+l.side+'_0'],q['wisp_'+l.side+'_1']);
-        face.push(l);
+          group.push(q['wisp_'+l.side+'_0'],q['wisp_'+l.side+'_1']);
+        group.push(l);
+        if(stage.stance?.profile&&l.visible&&q.profile_cheek){
+          if(l.id==='head_base')face.push(q.profile_cheek);
+          if(l.id==='front_hair'){
+            // The loose tie grows out from behind the braid. Passing it
+            // behind both crown passes avoids a cut across the ear line.
+            ordered.push(q.profile_tail,q.profile_nape);
+            const fringe=face.findIndex(l=>l.deformType==='front_hair'||l.slot==='wisp');
+            face.splice(fringe,0,q.profile_cap);
+            const nearHair=stage.stance.profile<0?'front_side_R':'front_side_L';
+            if(layers.some(piece=>piece.id===nearHair&&piece.visible))
+              face.splice(face.indexOf(l),0,q.profile_lock);
+          }
+        }
       }
     }
+    if(receding.length)face.unshift(...receding);
     const decorated=g.top==='celeste'&&!stage.baseOnly&&!stage.hiddenParts?.has('celeste_top');
     const ornaments=!stage.baseOnly&&(stage.performance?.jewels??decorated);
     if(ornaments){
       const skin=face.findIndex(l=>l.id==='head_base'&&l.visible);
       if(skin>=0){
-        if(stage.viewer.hasStencil)face.push(q.celeste_earL,q.celeste_earR);
-        else face.splice(skin,0,q.celeste_earL,q.celeste_earR);
+        const lock=Math.abs(angle)>.155?face.indexOf(q.profile_lock):-1;
+        const ear=stage.viewer.hasStencil?(lock<0?face.length:lock):skin;
+        face.splice(ear,0,q.celeste_earL,q.celeste_earR);
         if(face.some(l=>l.id==='front_hair'&&l.visible))face.push(q.celeste_spray);
       }
     }
@@ -187,9 +216,31 @@
     // Under an open neckline, the skin is continuous beneath the yoke.
     // Keep straps above it and leave the actual sleeve and hand z-order free.
     const joined=torso&&root.DailyShoulder?.exposed(stage);
+    const turn=fade(((stage.stance?.deep||0)-.006)/.74);
+    const far=turn>0?(stage.stance.chest>0?'R':'L'):null;
+    const behind=[],late=new Set();
+    const under=ordered.length;
+    // The far sleeve and its placket rotate around the same side seam.
+    // Paint the opaque reverse pass first. Where the chest covers it,
+    // roll the front pass away over the arc, with no new skinning pass.
+    function cover(layer,dest,amount){
+      if(amount<=.001){dest.push(layer);return;}
+      behind.push(layer);
+      if(amount>=.999)return;
+      let pass=covers.get(layer);
+      if(!pass){
+        pass=Object.assign(Object.create(layer),{originalLayer:layer,depthCut:new Float32Array(4)});
+        covers.set(layer,pass);
+      }
+      const arm=stage.arms[far],cut=pass.depthCut;
+      cut[0]=arm.S[0];cut[1]=arm.S[1];cut[2]=arm.sign;
+      cut[3]=-157+amount*315;
+      late.add(layer);
+      dest.push(pass);
+    }
     if(joined){
-      if(body.arm_left.visible)ordered.push(q.base_upper_L);
-      if(body.arm_right.visible)ordered.push(q.base_upper_R);
+      if(body.arm_left.visible)(far==='L'?behind:ordered).push(q.base_upper_L);
+      if(body.arm_right.visible)(far==='R'?behind:ordered).push(q.base_upper_R);
     }
     if(torso){
       const top=stage.baseOnly?'training_top':g.top==='knight'?'body_base':g.top+'_top';
@@ -243,22 +294,43 @@
       if(!original?.visible)continue;
       const part=k=>q[k+'_'+side];
       const cap=joined?[]:[part('base_upper')];
+      if(joined&&far&&side!==far&&g.sleeves==='bare'&&!stage.hiddenParts?.has(part('base_upper').id)){
+        // The deltoid is behind the neckline. From the armpit down the
+        // camera-side arm occludes the blouse. Share the skin and mesh.
+        const upper=part('base_upper');
+        const nearSkin=arm.nearSkin||=Object.assign(Object.create(upper),
+          {id:'near_upper_'+side,clipUV:[0,.178,1,1],overBodice:true});
+        cap.push(nearSkin);
+      }
       if(g.sleeves==='sailor')cap.push(part('sailor_bridge'));
       if(g.sleeves==='knight')cap.push(original);
       else if(g.sleeves!=='bare')cap.push(part((g.sleeves==='short'?'sailor':g.sleeves)+'_upper'));
       const cuff=g.sleeves==='knight'?part('sleeve'):
         ['short','bare'].includes(g.sleeves)?null:part(g.sleeves+'_lower');
       const palm=root.DailyForms.palm(arm,q);
-      ordered.push(...cap);
-      if(g.plates)ordered.push(body['shoulder_'+name]);
+      // A far shoulder disappears behind the yoke. The forearm can
+      // still cross in front as its wrist rises towards the face.
+      const amount=far===side?turn:0;
+      for(const l of cap)cover(l,ordered,amount);
+      if(g.plates)cover(body['shoulder_'+name],ordered,amount);
+      const down=amount&&!arm.grip?amount*fade((173-arm.W[2])/210)*fade((arm.W[1]-arm.S[1]-253)/207):0;
       const dest=arm.front?front:rear;
-      dest.push(part('base_lower'),palm);
-      if(cuff)dest.push(cuff);
+      cover(part('base_lower'),dest,down);
+      cover(palm,dest,down);
+      if(cuff)cover(cuff,dest,down);
     }
-    if(torso&&g.sleeves==='celeste')ordered.push(q.celeste_left,q.celeste_right);
+    if(torso&&g.sleeves==='celeste'){
+      cover(q.celeste_left,ordered,far==='L'?turn:0);
+      cover(q.celeste_right,ordered,far==='R'?turn:0);
+    }
+    if(behind.length)ordered.splice(under,0,...behind);
     ordered.push(...rear,...face,...front);
-    stage.drawList=stage.hiddenParts?.size?ordered.filter(l=>!stage.hiddenParts.has(l.id)):ordered;
+    const visible=stage.hiddenParts?.size?ordered.filter(l=>!stage.hiddenParts.has(l.id)):ordered;
+    stage.paintPasses=late.size?visible:null;
+    // Keep exactly one selectable layer, in its dominant visual position.
+    stage.drawList=late.size?visible.filter(l=>l.originalLayer?l.depthCut[3]<0:
+      !(late.has(l)&&covers.get(l).depthCut[3]<0)).map(l=>l.originalLayer||l):visible;
     return stage.drawList;
   }
-  root.DailyWardrobe={slots,presets,legParts,layers,descriptors,read,current,equip,order,region,validate};
+  root.DailyWardrobe={slots,presets,legParts,layers,descriptors,read,current,equip,order,region,validate,covered};
 })(globalThis);

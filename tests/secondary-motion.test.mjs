@@ -32,6 +32,25 @@ function displacement(rig,id,st,[u,v]){
   return offset;
 }
 
+test('a lifted shoulder raises its own lock first, leaving the temple pinned',()=>{
+  for(const side of ['L','R']){
+    const rig=new HairRig(cfg),st={...baseline(),daily:{},arms:{[side]:{control:{lift:42}}},pHair:.96};
+    rig.profile('soft');
+    const id='front_side_'+side,u=side==='L'?.38:.62;
+    rig.step(1/60,st);
+    assert.ok(rig.chains[id].shoulderLift>.18);
+    assert.equal(rig.chains[id].drape,0);
+    for(let i=0;i<36;i++)rig.step(1/60,st);
+    assert.deepEqual(displacement(rig,id,st,[u,.29]),[0,0]);
+    assert.ok(displacement(rig,id,st,[u,.46])[1]<-4);
+    assert.ok(displacement(rig,id,st,[u,.62])[1]<-2);
+    assert.deepEqual(displacement(rig,side==='L'?'front_side_R':'front_side_L',st,[1-u,.46]),[0,0]);
+    st.arms[side].control.lift=0;
+    for(let i=0;i<90;i++)rig.step(1/60,st);
+    assert.ok(Math.hypot(...displacement(rig,id,st,[u,.62]))<.01);
+  }
+});
+
 test('the rest pose and the shared curtain seam stay attached',()=>{
   const rig=new HairRig(cfg),st=baseline();
   for(let i=0;i<100;i++)rig.step(1/60,st);

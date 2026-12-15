@@ -34,6 +34,8 @@ function smooth(a,w,h,rad){
   return out;
 }
 function classify(key){
+  if(key==='profile_cheek')return ['profile',.74,1];
+  if(key.startsWith('profile_'))return ['hair',.41,.49];
   if(key==='head_base')return ['face',.74,1];
   if(/^front_|^back_/.test(key))return ['hair',.41,.42];
   if(/ear[LR]|necklace|spray/.test(key))return ['gem',.23,1];
@@ -46,6 +48,34 @@ function classify(key){
   if(/^body_|^shoulder/.test(key))return ['plate',.36,.38];
   if(/iris|satin|jade/.test(key))return ['silk',.42,.4];
   return ['cloth',.66,.32];
+}
+// A profile can have several boundaries in a single column (nose, lips,
+// chin). Use the alpha contour in two dimensions. The field is sampled
+// inside a narrow band, so two chamfer passes are sufficient.
+function contour(alpha,w,h){
+  const distance=alpha.map(a=>a>0&&a<1?Math.abs(a-.5):40);
+  function pass(step){
+    for(let i=step>0?0:distance.length-1;i>=0&&i<distance.length;i+=step){
+      const x=i%w;
+      for(const dx of [-1,0,1]){
+        if(x+dx<0||x+dx>=w)continue;
+        const n=i-step*w+dx;
+        if(n<0||n>=distance.length)continue;
+        const reach=dx?Math.SQRT2:1;
+        const edge=(alpha[n]>.5)!==(alpha[i]>.5);
+        distance[i]=Math.min(distance[i],edge?reach*.5:distance[n]+reach);
+      }
+      if(x-step<0||x-step>=w)continue;
+      const edge=(alpha[i-step]>.5)!==(alpha[i]>.5);
+      distance[i]=Math.min(distance[i],edge?.5:distance[i-step]+1);
+    }
+  }
+  pass(1);pass(-1);
+  for(let i=0;i<distance.length;i++)if(alpha[i]<.5)distance[i]*=-1;
+  // Smooth the signed field, not the artwork or its alpha. A raw
+  // chamfer changes direction at each diagonal texel, especially on the
+  // near-vertical nose and the short, almost horizontal chin.
+  return smooth(smooth(distance,w,h,1),w,h,1);
 }
 function data(layer,im){
   const {w,h,kind,key,rough,x0,y0}=layer;
@@ -62,6 +92,7 @@ function data(layer,im){
   }
   // Smooth only the jaw trace, never the painted lips, eyes, or skin color.
   const jaw=face?smooth(smooth(edge,w,1,2),w,1,2):null;
+  const profile=kind==='profile',silhouette=profile?contour(alpha,w,h):null;
   const lum=smooth(Y,w,h,1),weight=smooth(alpha,w,h,1);
   const slab=smooth(smooth(alpha,w,h,4),w,h,3);
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
@@ -73,6 +104,12 @@ function data(layer,im){
       volume=.32+.57*Math.sqrt(Math.max(.015,1-.885*hx*hx-.56*hy*hy));
       volume+=.063*gauss(hx/.14,(hy-.28)/.24)+.04*gauss(hx/.10,(hy-.41)/.09)
         -.039*gauss((Math.abs(hx)-.40)/.22,(hy+.025)/.20);
+    }else if(profile){
+      // Local coordinates of the registered profile. Match the rounded
+      // cheek under the near eye, then the nose, orbit and lower lip.
+      volume=.36+.50*Math.sqrt(Math.max(.04,1-.67*a*a-.55*b*b));
+      volume+=.054*gauss((u-.46)/.29,(v-.66)/.19)+.047*gauss((u-.082)/.11,(v-.669)/.056)
+        -.037*gauss((u-.37)/.20,(v-.49)/.084)+.019*gauss((u-.20)/.083,(v-.82)/.031);
     }else if(hair){
       volume=.35+.35*slab[i]+.14*(1-a*a)+.035*Math.sin(u*16);
     }else if(gem){
@@ -83,14 +120,14 @@ function data(layer,im){
       volume=.32+.18*slab[i]+.22*(1-a*a)-v*.043;
     }else volume=.27+.34*slab[i]+.14*(1-a*a);
     const y0=lum[i]/Math.max(.08,weight[i]);
-    z[i]=volume+(y0-.53)*(face||skin?.008:gem?.32:hair?.068:.124);
+    z[i]=volume+(y0-.53)*(face||skin||profile?.008:gem?.32:hair?.068:.124);
   }
   const blur=smooth(z,w,h,1);
   if(!blur.every(Number.isFinite)||jaw&&!jaw.every(Number.isFinite))throw Error('Non-finite surface '+key);
   for(let y=-gap;y<h+gap;y++)for(let x=-gap;x<w+gap;x++){
     const xx=clamp(x,0,w-1),yy=clamp(y,0,h-1),i=yy*w+xx;
     const p=(y+y0)*A*4+(x+x0)*4;
-    const factor=face?94:skin?5.2:gem?6:hair?9.2:10.8;
+    const factor=face?94:profile?57:skin?5.2:gem?6:hair?9.2:10.8;
     const nx=(blur[i-(xx>0)]-blur[i+(xx<w-1)])*factor;
     const ny=(blur[i-(yy>0?w:0)]-blur[i+(yy<h-1?w:0)])*factor;
     const norm=Math.sqrt(nx*nx+ny*ny+1);
@@ -100,7 +137,8 @@ function data(layer,im){
     // Faces use constant roughness. Their free byte stores signed distance
     // to the chin, in source texels, instead of another copy of that constant.
     const grain=rough+(1-lum[i]/Math.max(.02,weight[i])-.47)*(gem?.27:.19);
-    rgba[p+3]=Math.round(255*clamp(face?(jaw[xx]-yy-.5+16)/48:grain,.018,1));
+    const gap=profile?silhouette[i]:face?jaw[xx]-yy-.5:null;
+    rgba[p+3]=Math.round(255*clamp(gap===null?grain:(gap+16)/48,.018,1));
   }
 }
 function uint(n){const b=Buffer.alloc(4);b.writeUInt32BE(n);return b;}
@@ -127,6 +165,7 @@ async function main(){
     if(/^celeste_|^base_|^collar_bridge|_(top|skirt|upper|lower)$|^sock_/.test(key))
       plan.push([key,'assets/asuna/daily/'+key+'.png']);
   }
+  for(const id of ['cheek','cap','lock','tail'])plan.push(['profile_'+id,'assets/asuna/daily/profile/'+id+'.png']);
   const entries=[];
   for(const [key,src] of plan){
     const [kind,rough,scale]=classify(key),im=await loadImage(path.join(root,src));
@@ -143,7 +182,10 @@ async function main(){
     entries.push({key,src,kind,rough,im:bmp,u,v,s,t,w:Math.max(8,Math.round(bmp.width*f)),h:Math.max(8,Math.round(bmp.height*f))});
   }
   let x=gap,y=gap,depth=0;
-  for(const l of entries.sort((a,b)=>b.h-a.h)){
+  // Append to the spare part of the final row. Existing registered
+  // materials retain their map coordinates, even in cached clients.
+  const group=e=>Number(e.key.startsWith('profile_'));
+  for(const l of entries.sort((a,b)=>group(a)-group(b)||b.h-a.h)){
     if(x+l.w+gap>A){x=gap;y+=depth+2*gap;depth=0;}
     if(y+l.h+gap>A)throw Error('Material atlas full at '+l.key+' row '+y);
     l.x0=x;l.y0=y;data(l,l.im);

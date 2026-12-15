@@ -120,10 +120,9 @@ FOOTWEAR = r"""()=>{
 }"""
 
 
-def check(browser, out):
+def check_silhouettes(browser, out):
     page = launch(browser, 1376, 772, lock=True)
     silhouettes = []
-    shoes = []
     try:
         w, h, actions = page.evaluate(COVERAGE)
         assert w >= 608 and h >= 710 and len(actions) == 30, (w, h)
@@ -140,7 +139,7 @@ def check(browser, out):
                               shoes='trainer', socks='crew', thigh='knight', knee='knight',
                               cape=False, plates=False)),
             ('calibration', 'sport'), ('amber','amber'), ('iris','iris'), ('pearl','pearl'), ('lilac','lilac'),
-            ('satin', 'satin'), ('jade', 'jade')
+            ('satin', 'satin'), ('jade', 'jade'), ('celeste', 'celeste'), ('silk', 'silk')
         ]
         for key, outfit in outfits:
             for side in ('L', 'R'):
@@ -156,6 +155,14 @@ def check(browser, out):
     finally:
         page.close()
     (out/'silhouettes.json').write_text(json.dumps(silhouettes, indent=2), encoding='utf-8')
+    flags = [(r['outfit'], r['side'], r['worst']) for r in silhouettes if r['indices']]
+    assert not flags, flags
+    return dict(silhouettes=sum(r['total'] for r in silhouettes), disconnected=len(flags))
+
+
+def check(browser, out):
+    figures = check_silhouettes(browser, out)
+    shoes = []
     page = launch(browser, 1336, 710, lock=True)
     try:
         w, h = page.evaluate(FOOTWEAR)
@@ -173,8 +180,6 @@ def check(browser, out):
     finally:
         page.close()
     (out/'shoes.json').write_text(json.dumps(shoes, indent=2), encoding='utf-8')
-    flags = [(r['outfit'], r['side'], r['worst']) for r in silhouettes if r['indices']]
     leaks = [(r['style'], r['sock'], r['side'], r['name']) for r in shoes if r['hits']]
-    assert not flags and not leaks, (flags, leaks)
-    return dict(silhouettes=sum(r['total'] for r in silhouettes), disconnected=len(flags),
-                shoeFrames=sum(r['frames'] for r in shoes), footShowsThrough=len(leaks))
+    assert not leaks, leaks
+    return dict(**figures, shoeFrames=sum(r['frames'] for r in shoes), footShowsThrough=len(leaks))
