@@ -11,6 +11,8 @@
 | `viewer/engine.js` | 网格、眼部模板、图层绘制、物理与交互 |
 | `viewer/daily/acting.js` | 表情细节、迎接、倾听、安慰及语音停顿时的眉眼变化 |
 | `viewer/daily/performance.js` | 共享动作时钟、局部补光跟随、衣料与饰品惯性 |
+| `viewer/daily/stance.js`、`profile.js` | 头部转角、侧面网格、远眼遮挡与耳后发束的绘制顺序 |
+| `viewer/daily/ground.js` | 地面定位、脚跟与脚尖阴影、教室桌椅遮挡 |
 | `viewer/head-rig.js` | 局部曲面、关键形、投影、反向命中、模板状态 |
 | `viewer/behavior.js` | 拖拽采样、摸头判定、注视与情绪细节 |
 | `scripts/check_viewer.py` | 固定姿态、真实拖拽、帧时间及浏览器回归 |

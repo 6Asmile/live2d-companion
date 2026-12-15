@@ -14,6 +14,14 @@
 - `viewer/assets/asuna/stage/score.json` 是两套新编单人练习数据，动作解算见 `viewer/stage-motion.js`。`scripts/rhythm.js` 生成两种速度的练习伴奏。预设名称标示风格来源，未附电影片段、原曲、原唱或他人的舞蹈录屏。
 - `viewer/assets/asuna/stage/audio/` 中的中文开场和收尾采用 Windows Microsoft Yaoyao 本机合成。语音来源及文本见 `playlist.json`。本地选择的伴奏和个人录音只在浏览器页面内使用。
 
+## 0.9.0 日常版
+
+[侧脸](viewer/assets/asuna/daily/profile/) 取自用户提供的[角色三视图](source/asuna_refined/source/reference.png)中朝画面左边的侧视图。用已有的 [Flow 净脸](source/asuna_refined/parts/face.png) 覆盖固定五官，保留原侧脸轮廓的墨色。右侧脸复用反向纹理坐标。眉眼、口型、发饰和耳坠各自绑定。未使用新的生成图。
+
+[登记脚本](scripts/register_profile.cjs) 按三倍采样坐标提取脸、编发和耳朵、发尾、鬓发四张透明 PNG。放大采样方便对齐原有网格，原始侧脸细节仍受三视图分辨率限制。[登记表](viewer/assets/asuna/daily/profile/registration.js) 保存裁切原点、范围以及输入和输出的 SHA-256。后颈与头顶共用一张图，按耳下位置分两次绘制。[材质图集](viewer/assets/asuna/daily/relief.png) 追加四块表面信息。
+
+六张背景继续使用下列库里的文件。教室前排桌椅的遮挡轮廓和各房间的地面位置由 [ground.js](viewer/daily/ground.js) 按背景坐标登记。文档中的新配图取自本机日常页。
+
 ## 0.8.0 日常版
 
 晨光教室使用 Summer Engine 素材库中 toa lalalalalalal 发布的 [VN Background · Classroom Morning](https://www.summerengine.com/asset-store/vn-background-classroom-morning-51fe8de0)。页面标注为 Free，并注明原作者使用 Grok Imagine 制作。项目直接使用库中既有的 1280 × 720 PNG，预览按钮与场景共用原文件。文件为 [bg_classroom.png](viewer/assets/asuna/daily/scenes/bg_classroom.png)，SHA-256 为 `445b4f524cce6bd7ad17c33e5cffe940a34deafdae252868ed6dde7997ae80cb`。素材沿用来源页条件，不纳入代码的 MIT 许可。

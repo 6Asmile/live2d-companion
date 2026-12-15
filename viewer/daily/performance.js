@@ -191,6 +191,21 @@
       const cs=cos(rot),sn=sin(rot),w=flower?93:24,h=flower?87:56;
       const {baseUV:uv,deformedPos:v,posBuf}=l.mesh;
       l.opacity=flower?1-fade(((st.faceX||0)-.73)/.52)*.43:1-fade((turn-.27)/.50);
+      if(st.sidePose){
+        const p=st.sidePose,n=flower||right?1:-1;
+        const target=l.profilePin||=[0,0],cap=stage.byId.profile_cap;
+        if(p.hair>0&&stage.viewer.hasStencil)
+          follow(...root.DailyProfile.marker(cap,flower?434:358,flower?264:440),target);
+        else root.DailyProfile.point(p,514-p.dir*(flower?83:26),flower?366:501,target,0);
+        if(n!==p.dir){
+          a[0]+=(target[0]-a[0])*p.hair;a[1]+=(target[1]-a[1])*p.hair;
+          l.opacity+=(1-l.opacity)*p.hair;
+        }else{
+          // A far ornament rolls out of sight with its own temple. It
+          // must not slide across the forehead to the opposite ear.
+          l.opacity*=1-fade((p.t-.226)/.152);
+        }
+      }
       l.clipFace=!flower;
       for(let j=0;j<uv.length;j+=2){
         const x=(uv[j]-.5)*w*(flower?1-.14*Math.max(0,st.faceX):1);

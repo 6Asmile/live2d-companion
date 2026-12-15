@@ -2,7 +2,7 @@
 
 **在浏览器里，和亚丝娜一起度过一段日常。**
 
-[快速开始](#快速开始) · [场景与光影](docs/lighting.md) · [穿搭与动作](docs/daily.md) · [模型与语音](docs/models.md) · [开发说明](docs/development.md)
+[快速开始](#快速开始) · [场景与光影](docs/lighting.md) · [穿搭与动作](docs/daily.md) · [模型与语音](docs/models.md) · [后续设计](docs/roadmap.md) · [开发说明](docs/development.md)
 
 清晨的教室里，阳光从右边的窗户照进来。点「迎接」，亚丝娜先朝你看过来，再抬手挥一挥。想安静待一会儿，切到雨夜书房，试试「倾听」。聊天、换装和调整镜头都在同一个画面里完成。
 
@@ -24,11 +24,13 @@ python -B scripts/serve_asuna.py
 
 启动服务后，可以先去[晨光教室](http://127.0.0.1:8937/?look=celeste&scene=classroom&view=bust&panel=faces&focus=1&gesture=welcome)。桌面端点击右上角的场景名即可换景，手机上点 **角色工具 → 光影**。
 
-| [花房里的白银骑士](http://127.0.0.1:8937/?look=knight&scene=conservatory&view=portrait&facing=left&panel=lighting&focus=1) | [画室里的月白开衫](http://127.0.0.1:8937/?look=celeste&scene=atelier&view=bust&panel=lighting&focus=1) | [雨夜书房](http://127.0.0.1:8937/?look=silk&scene=rain_study&view=bust&panel=body&focus=1) |
+| [花房里的白银骑士](http://127.0.0.1:8937/?look=knight&scene=conservatory&view=portrait&facing=profile-left&panel=lighting&focus=1) | [画室里的月白开衫](http://127.0.0.1:8937/?look=celeste&scene=atelier&view=bust&panel=lighting&focus=1) | [雨夜书房](http://127.0.0.1:8937/?look=silk&scene=rain_study&view=bust&panel=body&focus=1) |
 | --- | --- | --- |
-| 切到正面，再向右侧身。视线先移，头、双肩和腰依次转动。 | 试试挥手和拢头发，留意针织袖口和发梢的回摆。 | 点「伸懒腰」或「展开双臂」，观察锁骨、肩带和手臂怎样一起抬起。 |
+| 从左侧脸切回正面，再看向右侧。留意刘海下的眼神和耳后的编发。 | 试试挥手和拢头发，留意针织袖口和发梢的回摆。 | 点「伸懒腰」或「展开双臂」，观察锁骨、肩带和手臂怎样一起抬起。 |
 
 勾选 **随景调光**，人物会随环境改变受光。想保留喜欢的灯光，直接选一盏灯再换背景。切到 **特写**，可以看清眼睑投下的阴影、随视线移动的眼中高光和转头时的下颌线。
+
+回到[教室的过道](http://127.0.0.1:8937/?scene=classroom&look=celeste&view=full&panel=lighting&focus=1)，在空白处横向拖动，让她经过前排课桌。点 **脚步** 可以单独看脚跟离地和落下时的变化。
 
 ## 穿搭和互动
 
@@ -49,7 +51,7 @@ python -B scripts/serve_asuna.py
 
 ## 分层方式
 
-亚丝娜采用 Live2D 风格的 **2.5D** 绑定。WebGL2 绘制透明图层和可变形网格。脸和发束有局部深度，手脚以三维关节点求解，再按投影缩短和遮挡顺序绘制。前臂、手、衣袖、大腿、膝、小腿、脚掌、袜子和鞋可以分层查看。肩膀有角度上限，单张正面原画的可用视角有限。此版本不提供背面漫游或 Cubism 的 `.moc3` 文件。
+亚丝娜采用 Live2D 风格的 **2.5D** 绑定。WebGL2 绘制透明图层和可变形网格。脸和发束有局部深度，手脚以三维关节点求解，再按投影缩短和遮挡顺序绘制。正面与侧脸共用可活动的眉眼和口型。头部能转到左右侧脸，肩膀和腰部保留较小的转幅。此版本不提供背面漫游或 Cubism 的 `.moc3` 文件。
 
 [分层 PSD](source/asuna_daily/Daily-Layers.psd) 供看层和对位。[透明衣片模板](viewer/assets/asuna/daily/patterns.zip) 供实际导入。日常版默认角色使用全身绑定，其余五个上游示例角色保留原绑定。本版关闭舞蹈入口，排练动作数据和文档仅供旧版对照。日常版压缩包未附舞蹈音轨。3D 样机单独保存。
 

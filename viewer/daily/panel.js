@@ -44,10 +44,16 @@
     mark('facing',id);
   }
   for(const row of all('.facing-options')){
-    for(const [id,label] of [['left','向左侧身'],['front','正面'],['right','向右侧身']]){
+    for(const [id,label] of [['left','向左侧身'],['front','正面'],['right','向右侧身'],
+        ['profile-left','左侧脸'],['profile-right','右侧脸']]){
       const b=document.createElement('button');
       b.type='button';b.textContent=label;b.dataset.facing=id;
-      b.onclick=()=>facing(id);
+      if(id.startsWith('profile-'))b.title='转到画面'+label[0]+'侧，查看完整侧脸';
+      b.onclick=()=>{
+        frameFace();
+        facing(id);
+        root.DailyDrawer.closeIfCompact();
+      };
       row.append(b);
     }
   }
@@ -280,12 +286,13 @@
     setLabels(false);note('');sync();
     if(first&&p){
       first=false;
-      facing(['left','right'].includes(query.get('facing'))?query.get('facing'):'front');
+      facing(['left','right','profile-left','profile-right'].includes(query.get('facing'))?query.get('facing'):'front');
       // Compatibility for links from the early preview: open only the
       // ordinary daily drawer, with all its input and chat state intact.
       if(query.get('panel')==='lighting'||query.get('studio')==='1')DailyDrawer.select('lighting');
       if(query.get('panel')==='body')$('to-daily-body').click();
       if(query.get('panel')==='faces')DailyDrawer.select('faces');
+      if(v.stage.stance?.aim.startsWith('profile-'))DailyDrawer.closeIfCompact();
       // A shared preview can demonstrate a single silent, built-in gesture.
       // Honour reduced motion and never replace an active conversation.
       const demo=query.get('gesture');
@@ -339,6 +346,13 @@
     const top=q[s.gear.top+'_top']||v.layers.find(l=>l.id==='body_base');
     const samples=[[hair,386,565],[q.collar_bridge,367,670],[top,469,770],[face,580,555],
       [face,536,526],[face,633,492],[top,640,975]];
+    if(st.sidePose?.hair>.5){
+      const pin=root.DailyProfile.marker;
+      samples[0]=pin(q.profile_lock,281,602);
+      samples[3]=pin(q.profile_cheek,197,554);
+      samples[4]=pin(q.profile_cheek,159,486);
+      samples[5]=pin(q.profile_cap,358,440);
+    }
     const nudge=choice?1:.82;
     for(let j=0;j<marks.length;j++){
       const {group,line,dot,text,at}=marks[j],r=j>=3;

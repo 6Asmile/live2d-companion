@@ -28,6 +28,7 @@
     });
   }
   function kind(l){
+    if(l.profile)return l.profile==='cheek'?7:8;
     const t=types[l.deformType]||0;
     return (t===2||t===3)&&l.side==='L'?-t:t;
   }
@@ -209,6 +210,13 @@
     }
     if(kind==5)return mix(paint,vec3(.45,.155,.127),.39);
     if(kind==6)return paint*vec3(1.03,.974,.95);
+    if(kind==7){
+      float flush=falloff(uv,vec2(.47,.623),vec2(.22,.116));
+      float lid=falloff(uv,vec2(.35,.399),vec2(.31,.12));
+      return paint*(1.-vec3(.012,.105,.106)*flush*(.55+u_mimic.z)
+                     -vec3(.025,.057,.065)*lid);
+    }
+    if(kind==8)return paint*vec3(1.,.977,.962);
     return paint;
   }
   `;

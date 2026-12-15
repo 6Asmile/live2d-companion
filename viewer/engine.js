@@ -90,6 +90,7 @@
   uniform vec4 u_faceFrame;
   uniform vec2 u_faceLight;
   ${window.DailyLight.chunk}
+  ${window.DailyProfile.shader}
   out vec4 outColor;
   void main() {
     if (u_poseMix.x + u_poseMix.y == 0.0 &&
@@ -100,6 +101,7 @@
     // never pull the hidden RGB of neighbouring transparent texels on screen.
     vec2 texUV=(v_uv-u_textureRect.xy)/u_textureRect.zw;
     vec4 tex = texture(u_tex, texUV, u_shadow > 0.0 ? 1.5 : 0.0);
+    if(u_profileSweep.w!=0.)tex*=hairExposure(v_model);
     if(u_maskThreshold>0.0){
       // Filter the small painted eye masks in source space, before
       // stencil writes. Average premultiplied colour and alpha together.
@@ -478,8 +480,10 @@
         texture:createTextureFromImage(gl,img)
       });
       const {texture,alphaMap}=materials.get(img);
+      // A profile cel uses both UV directions. A mask culled from the
+      // left-facing sheet would remove triangles from its right counterpart.
       const mesh=buildMesh(gl,layer.cols,layer.rows,layer.bbox,
-        layer.cropped&&!layer.procedural&&!window.DailyForms?.active(layer)?img:null);
+        layer.cropped&&!layer.profile&&!layer.procedural&&!window.DailyForms?.active(layer)?img:null);
       window.DailyForms?.register(gl,layer,mesh,alphaMap);
       for(const [key,value] of Object.entries({mesh,alphaMap,texture}))
         Object.defineProperty(layer,key,{value,enumerable:true,writable:true,configurable:true});
@@ -554,7 +558,7 @@
       this.texProg = createProgram(this.gl, VERT_SRC, FRAG_SRC);
       this.wireProg = createProgram(this.gl, VERT_SRC, WIRE_FRAG_SRC);
       this.uniforms={};
-      for(const name of ['resolution','camOffset','camZoom','charAspect','opacity','clipUV',
+      for(const name of ['resolution','camOffset','camZoom','charAspect','opacity','clipUV','profileSweep',
           'maskThreshold','textureRect','tex','cast','shadow','faceFrame','faceLight','pressure','skinContact','sheen','turnTex','flexTex','poseMix','thread','edgeA','edgeB','edgeC',...DailyLight.uniforms]){
         this.uniforms[name]=this.gl.getUniformLocation(this.texProg,'u_'+name);
       }
@@ -813,7 +817,7 @@
       const useStage=window.AsunaStageRig?.preset(cfg);
       const originals=cfg.rigVersion===2 && !this.hasStencil ? HeadRig.mergedEyes(cfg) : cfg.layers;
       const layers=useStage?DailyPortrait.register(AsunaStageRig.layers(originals)):originals;
-      const defs=useStage?layers.concat(AsunaStageRig.descriptors(layers)):layers;
+      const defs=useStage?layers.concat(AsunaStageRig.descriptors(layers),DailyProfile.descriptors()):layers;
       // Several meshes sample the same artwork (hair guides, left/right
       // boots and knees). Decode, upload and release each image only once.
       const sourceMap=new Map();
@@ -1218,11 +1222,11 @@
         const [u0,v0,u1,v1]=l.cropped?l.bbox:[0,0,1,1];
         const ink=l.mesh.jointXY&&window.DailyForms
           ?255*window.DailyForms.coverage(l,x,y,pin)
-          :sampleAlphaMap(l.alphaMap,(x-u0)/(u1-u0),(y-v0)/(v1-v0),0);
+          :sampleAlphaMap(l.alphaMap,l.flipProfile?1-x:(x-u0)/(u1-u0),(y-v0)/(v1-v0),0);
         // Interpolated edges have wider low-opacity fringes than flat
         // sprites. Keep them available to the background drag instead.
         const threshold=l.mesh.jointXY?(l.slot==='hand'?70:112):26;
-        if(ink*l.opacity<=threshold)continue;
+        if(ink*l.opacity*DailyProfile.visible(this.profileSweep,l,u*1024,v*1536)<=threshold)continue;
         const hit=AvatarInput.region(cfg,l,x,y);
         if(hit)return {...hit,layerId:l.id,u:x,v:y,grabU:u,grabV:v,pin};
       }
@@ -1970,10 +1974,16 @@
       }
       const stance=this.stage?.stance;
       if(stance){
-        const blocked=headDrag||director?.cue?.id==='turn';
+        const blocked=headDrag||director?.cue?.id==='turn'||this.manualOverride.has('faceX');
         const yieldToStep=Math.min(1,Math.abs(this.stage.locomotion.turn)*2);
-        const a=stance.direct(dt,blocked?0:1-yieldToStep);
-        if(!blocked){
+        const gesture=this.stage.action;
+        const greet=gesture&&(gesture.name==='salute'||gesture.name==='braid');
+        const a=stance.direct(dt,blocked?0:1-yieldToStep,greet,headDrag?this.contact:null);
+        if(a.gripped){
+          const turn=clamp(a.yaw/27,-1,1);
+          targetFaceX=turn*24.5;
+          targetBodyX=turn*6.25;
+        }else if(!blocked){
           const w=Math.abs(a.head);
           targetFaceX=targetFaceX*(1-.65*w)+24.5*a.head;
           targetBodyX=targetBodyX*(1-.62*w)+6.25*a.head;
@@ -2002,6 +2012,7 @@
       const liveLids=this.stage?.daily && director?.detail;
       if (this.toggles.autoBlink && this.activeExpr !== 'sleepy') {
         if (!this.blink.active) {
+          if(liveLids&&stance?.turnBlink&&!this.stage.quiet&&!headDrag)this.blink.timer=0;
           this.blink.timer -= dt;
           if (this.blink.timer <= 0) {
             this.blink.active = true;
@@ -2208,6 +2219,7 @@
     }
 
     deformLayer(layer, st) {
+      if(layer.profile)return DailyProfile.deform(this,layer,st);
       if(layer.slot)return this.stage.deform(this.gl,layer,st);
       if(this.garmentRig && layer.deformType==='body_base' && this.currentChar.rigidArmor){
         return this.deformGarment(layer,st);
@@ -2297,7 +2309,9 @@
         layer.opacity = clamp(st.blush, 0, 1);
       }
 
-      if(layer.opacity<.005)return;
+      const profile=st.sidePose;
+      if(profile)layer.opacity*=DailyProfile.coverage(profile,layer);
+      if(layer.opacity<.005&&!['head_base','front_hair'].includes(type))return;
       const rotPoint = (x, y, px, py, c, s) => {
         const dx = (x - px) * aspect;
         const dy = y - py;
@@ -2368,6 +2382,7 @@
           [x, y] = rotPoint(x, y, headPivotX, headPivotY, cosH, sinH);
           if(st.head){
             HeadRig.project(layer.binding,st.head,i,uv[idx],uv[idx+1],out,idx);
+            if(profile)DailyProfile.project(profile,layer,uv[idx],uv[idx+1],out,idx);
             [x,y]=rotPoint(out[idx],out[idx+1],headPivotX,headPivotY,cosH,sinH);
             x+=headFollowX;y+=headFollowY;
           }else{
@@ -2798,6 +2813,7 @@
           }
           if (st.head) {
             HeadRig.project(layer.binding,st.head,i,x,y,out,idx);
+            if(profile)DailyProfile.project(profile,layer,x,y,out,idx);
             x=out[idx];y=out[idx+1];
           } else {
             const rx = (x - faceCX) / faceRx, ry = (y - faceCY) / faceRy;
@@ -2820,7 +2836,8 @@
           if(layer.side&&this.stage?.gear?.top==='celeste'&&!this.stage.baseOnly){
             // The side locks lie over the outer shoulder of the open collar.
             const spread=smoothstep(.309,.44,uv[idx+1])*(1-.77*smoothstep(.51,.665,uv[idx+1]));
-            out[idx]+=(layer.side==='L'?-.043:.043)*spread;
+            const shoulder=profile?1-smoothstep(.22,.45,profile.t):1;
+            out[idx]+=(layer.side==='L'?-.043:.043)*spread*shoulder;
           }
           if(stance&&layer.side&&type==='front_hair'){
             // The tips pass over the rotating bodice. Keep the roots on
@@ -2852,15 +2869,17 @@
     bindSurface(layer){
       const gl=this.gl, u=this.uniforms;
       DailyLight.surface(this,layer);
+      DailyProfile.bind(this,layer);
       gl.uniform1f(u.maskThreshold,layer.deformType==='eye_sclera' ? .15 : 0);
       const r=layer.cropped?layer.bbox:null;
-      if(r)gl.uniform4f(u.textureRect,r[0],r[1],r[2]-r[0],r[3]-r[1]);
+      if(layer.flipProfile)gl.uniform4f(u.textureRect,1,0,-1,1);
+      else if(r)gl.uniform4f(u.textureRect,r[0],r[1],r[2]-r[0],r[3]-r[1]);
       else gl.uniform4f(u.textureRect,0,0,1,1);
       gl.uniform1f(u.opacity,layer.opacity);
       gl.uniform1f(u.sheen,this.rigOptions.shadows?(layer.sheen||0):0);
       if(layer.pressure){
         gl.uniform4fv(u.pressure,layer.pressure);
-        const skin=layer.id==='head_base'||layer.part?.startsWith('base_');
+        const skin=layer.deformType==='head_base'||layer.part?.startsWith('base_');
         gl.uniform1f(u.skinContact,skin?1:0);
       }
       else gl.uniform4f(u.pressure,0,0,0,0);
@@ -2879,7 +2898,7 @@
       gl.stencilMask(0);
       gl.stencilFunc(gl.NOTEQUAL,0,gate);
       gl.uniform2f(u.cast,dx,dy);
-      gl.uniform1f(u.shadow,strength);
+      gl.uniform1f(u.shadow,strength*(layer.profile||layer.deformType==='head_base'||layer.deformType==='front_hair'?layer.opacity:1));
       gl.blendFuncSeparate(gl.ZERO,gl.ONE_MINUS_SRC_COLOR,gl.ZERO,gl.ONE);
       gl.drawElements(gl.TRIANGLES,layer.mesh.triCount,gl.UNSIGNED_INT,0);
       gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
@@ -2932,6 +2951,8 @@
         if(!this.rigOptions.hair)st.pHair=0;
         if(!this.rigOptions.gaze)st.gazeX=st.gazeY=0;
       }
+      st.sidePose=st.profile&&this.stage?.daily?DailyProfile.pose(this.stage,st):null;
+      this.profileSweep=st.sidePose?.sweep;
       const drawList=this.stage?this.stage.order(this.layers):this.layers;
       // All sides of a morph are needed before deforming the dominant mesh.
       // Finish allocation before binding any texture units for the draw.
@@ -2961,14 +2982,14 @@
         if(st.contact?.layerId===layer.id&&!st.contact.local)st.contact.attach(layer.mesh);
         if(layer.opacity<.005||layer.outside)continue;
         this.bindSurface(layer);
-        if(faceBit && this.rigOptions.shadows && layer.id==='front_hair'){
+        if(faceBit && this.rigOptions.shadows && (layer.id==='front_hair'||layer.id==='profile_cap')){
           const lit=this.usePortrait?this.keyShadow:0;
           this.castShadow(layer,faceBit,lit-.003*st.faceX,this.usePortrait?.0044:.0037,this.usePortrait?.19:.15);
         }
         if(bodyBit){
           // Cast onto already-painted receivers only. Unpainted background
           // stays transparent and the silhouette of a moving lock is reused.
-          const lock=layer.deformType==='front_hair' && layer.side;
+          const lock=layer.deformType==='front_hair' && layer.side&&(!layer.profile||layer.profile==='lock');
           const plate=layer.material==='shoulder';
           const lash=layer.deformType==='eye_lash';
           if(lock || plate || lash){
@@ -2992,7 +3013,12 @@
           this.deformLayer(face,st);
           preparedFace=face;
           this.bindSurface(face);
-          this.castShadow(face,8,-.005*st.faceX+this.keyShadow,.006+.005*st.head.strength,.21+.09*st.head.strength);
+          if(face.opacity>.005)this.castShadow(face,8,-.005*st.faceX+this.keyShadow,.006+.005*st.head.strength,.21+.09*st.head.strength);
+          if(st.sidePose?.skin>0){
+            const cheek=this.stage.byId.profile_cheek;
+            this.deformLayer(cheek,st);this.bindSurface(cheek);
+            this.castShadow(cheek,8,-.004*st.faceX+this.keyShadow,.010,.26);
+          }
         }
       }
 
@@ -3018,6 +3044,7 @@
       }
 
       gl.bindVertexArray(null);
+      if(this.stage?.daily)window.DailyGround?.frame(this,st);
       if(this.rigOptions.inspect||this.inspector||this.stage?.showJoints)inspectRig(this,st);
     }
 

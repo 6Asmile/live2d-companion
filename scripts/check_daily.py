@@ -159,7 +159,7 @@ def main():
     ap.add_argument('--port', type=int, default=8937)
     ap.add_argument('--out', type=Path, default=ROOT/'work'/'daily-check')
     cases = ('fitting', 'pointer', 'voice', 'layout', 'surfaces', 'continuity', 'drawer', 'recovery',
-             'fabric', 'palms', 'pressure', 'lighting', 'portrait', 'acting')
+             'fabric', 'palms', 'pressure', 'lighting', 'portrait', 'profile', 'acting')
     ap.add_argument('--only', choices=(*cases, 'silhouettes', 'all'), default='all')
     args = ap.parse_args()
     os.environ['DAILY_QA_PORT'] = str(args.port)
@@ -189,6 +189,9 @@ def main():
                 elif case == 'portrait':
                     import portrait
                     report[case] = portrait.check(browser, out)
+                elif case == 'profile':
+                    import side_views
+                    report[case] = side_views.check(browser, out)
                 elif case == 'acting':
                     import acting
                     report[case] = acting.check(browser, out)

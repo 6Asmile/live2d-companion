@@ -170,6 +170,15 @@
         if(stage.viewer.hairRig?.soft&&l.deformType==='front_hair'&&l.side&&l.visible)
           face.push(q['wisp_'+l.side+'_0'],q['wisp_'+l.side+'_1']);
         face.push(l);
+        if(stage.stance?.profile&&l.visible&&q.profile_cheek){
+          if(l.id==='head_base')face.push(q.profile_cheek);
+          if(l.id==='front_hair'){
+            ordered.push(q.profile_nape);
+            face.push(q.profile_tail,q.profile_cap);
+            const nearHair=stage.stance.profile<0?'front_side_R':'front_side_L';
+            if(layers.some(piece=>piece.id===nearHair&&piece.visible))face.push(q.profile_lock);
+          }
+        }
       }
     }
     const decorated=g.top==='celeste'&&!stage.baseOnly&&!stage.hiddenParts?.has('celeste_top');

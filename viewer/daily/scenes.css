@@ -10,6 +10,33 @@
 }
 body[data-camera=bust] #daily-environment img{transform:scale(1.055);filter:blur(.8px)}
 body[data-camera=portrait] #daily-environment img{transform:scale(1.10);filter:blur(2px)}
+/* A full-figure lens is registered on the visible floor of each source.
+   Keep it still while the pointer moves. On wider screens the outer bank
+   of desks occupies the edge of the frame without duplicating any desks. */
+body.stage-enabled:is([data-camera=full],[data-camera=feet]) #daily-environment img[data-ground]{
+  inset:var(--floor-top) auto auto var(--floor-left);width:var(--floor-w);height:var(--floor-h);
+  transform:none;translate:none;object-fit:fill;filter:blur(.48px);
+  /* Portrait scale and parallax must end as soon as the floor is visible. */
+  transition-property:filter
+}
+body.stage-enabled:is([data-camera=full],[data-camera=feet]) #daily-environment[data-edge]::before{
+  content:'';position:absolute;inset:0;filter:blur(.48px);
+  background:var(--floor-edge) no-repeat 0 var(--floor-edge-y);
+  background-size:var(--floor-edge-w) var(--floor-edge-h);
+  clip-path:inset(0 calc(100% - var(--floor-seam) - 2px) 0 0)
+}
+body.stage-enabled:is([data-camera=full],[data-camera=feet]) #daily-environment[data-edge] img[data-ground=classroom]{
+  clip-path:inset(0 0 0 25%)
+}
+#daily-ground{position:absolute;inset:0;pointer-events:none;width:100%;height:var(--view-h,100%);
+  mix-blend-mode:multiply;filter:blur(2px)}
+/* When walking out of the aisle, both the person and the floor projection
+   pass behind the near desks. Detail cameras keep every joint accessible. */
+body.stage-enabled[data-camera=full] #app[data-environment=classroom]:not(.bg-light,.bg-chroma,[data-light=map]) :is(#gl-canvas,#daily-ground){
+  clip-path:var(--desk-clip,none)
+}
+#app:not([data-environment]) #daily-ground,#app:is(.bg-light,.bg-chroma,[data-light=map]) #daily-ground,
+body:not(.stage-enabled) #daily-ground,body:not(:is([data-camera=full],[data-camera=feet])) #daily-ground{display:none}
 #app[data-environment] #daily-environment::after{
   content:'';position:absolute;inset:0;
   background:linear-gradient(180deg,#0e0b185e,transparent 20%,transparent 71%,#100d1c66),
@@ -61,7 +88,9 @@ body.stage-enabled #app .companion-presence{
 #stage-dock #scene-list button[aria-pressed=true] span{color:#ffd4c7}
 #stage-dock #scene-list button:hover,#scene-shortcut:hover{border-color:#f6c7bd}
 #scene-message {font-size:12px;color:var(--rose)}
-#stage-dock .facing-options{margin:0 0 11px}
+#stage-dock .facing-options{margin:0 0 11px;display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
+#stage-dock .facing-options [data-facing]{grid-column:span 2}
+#stage-dock .facing-options [data-facing^="profile-"]{grid-column:span 3}
 #stage-dock .facing-options button{padding:7px 2px;font-size:12px}
 #stage-dock .facing-options [aria-pressed=true]{background:#573d48;color:#ffd0c4}
 #stage-dock .light-grid {gap:5px;margin-block:5px 10px}

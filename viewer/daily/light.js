@@ -4,8 +4,8 @@
 ((root)=>{
   'use strict';
   const modes=['original','dusk','candle','moon','normal','depth','material','albedo'];
-  const tags={face:1,hair:2,skin:3,silk:4,wool:5,gem:6,plate:7,brocade:8,cloth:9};
-  const uniforms=['relief','surfaceRect','material','mode','illumination','spot','ink','feature','eyes','mimic',
+  const tags={face:1,hair:2,skin:3,silk:4,wool:5,gem:6,plate:7,brocade:8,cloth:9,profile:10};
+  const uniforms=['relief','surfaceRect','material','mode','illumination','spot','floorLight','ink','feature','eyes','mimic',
     ...root.DailyShoulder.uniforms];
   const chunk=String.raw`
   uniform sampler2D u_relief;
@@ -14,6 +14,7 @@
   uniform int u_mode;
   uniform vec4 u_illumination; // time, head yaw, pitch, relative key strength
   uniform vec4 u_spot; // model xy, local light strength, right-hand window
+  uniform vec3 u_floorLight;
   uniform float u_ink;
   ${root.DailyPortrait.chunk}
   ${root.DailyShoulder.chunk}
@@ -27,12 +28,17 @@
     vec2 gradient=vec2(dFdx(gap),dFdy(gap));
     float px=max(.12,length(gradient));
     vec2 inward=(dFdx(uv)*gradient.x+dFdy(uv)*gradient.y)/px;
-    if(u_ink<=0.0 || uv.y<.705 || abs(uv.x-.5)>.36 || gap>12.)return color;
+    bool profile=u_material==10;
+    if(u_ink<=0.0 || gap>12. || (!profile&&(uv.y<.705 || abs(uv.x-.5)>.36)))return color;
     // Convert the measured coverage to screen pixels, including steep
     // receding jaw angles. The stretched near cheek keeps a finer edge.
     float d=gap/px;
     float ramp=smoothstep(.747,.808,uv.y)*(1.0-smoothstep(.289,.359,abs(uv.x-.5)));
     float width=u_ink*(.90+.16*u_illumination.y*(uv.x-.5));
+    if(profile){
+      ramp=smoothstep(.46,.53,uv.y)*(1.-smoothstep(.58,.71,uv.x));
+      width=u_ink*(.75+.15*smoothstep(.83,.97,uv.y));
+    }
     float line=1.0-smoothstep(width-.57,width+.57,d);
     // Follow the actual inward surface normal. A fixed offset from the
     // centre sampled the neighbouring ink again on a steep turning jaw.
@@ -48,7 +54,7 @@
     float time=u_illumination.x;
     vec2 slope=packedData.rg*2.0-1.0;
     float depth=packedData.b;
-    bool face=u_material==1;
+    bool face=u_material==1||u_material==10;
     bool skin=face||u_material==3;
     bool hair=u_material==2;
     bool metal=u_material==6||u_material==7;
@@ -62,7 +68,7 @@
     N.xy=tx*inversesqrt(max(dot(tx,tx),1e-15))*N.x+
          ty*inversesqrt(max(dot(ty,ty),1e-15))*N.y;
     if(face||hair||u_material==6){
-      float wrap=face?.49:hair?.26:.23;
+      float wrap=u_material==10?.22:face?.49:hair?.26:.23;
       N.xy+=vec2(u_illumination.y,-u_illumination.z)*wrap;
     }
     N=normalize(N);
@@ -134,13 +140,18 @@
     // Preserve fine dark ink and the chroma of the original painting.
     float line=smoothstep(.02,.35,max(albedo.r,max(albedo.g,albedo.b)));
     vec3 result=mix(albedo*.86,rgb,line);
+    // Falloff and bounce from the visible floor. Kept out of atlas
+    // diagnostics, portrait lighting, manual lamps and green screens.
+    float height=smoothstep(520.,2550.,v_model.y);
+    result*=vec3(1.)+u_floorLight*(.67+.61*height)*line;
     return mix(albedo,clamp(result,0.,1.),u_illumination.w);
   }
   vec3 finishSurface(vec3 tint,float alpha){
-    if((u_mode==0 && u_material!=1 && u_feature==0 && u_joinKind==0 && u_sleeveFold.x==0.)||u_material<0)return tint;
+    bool face=u_material==1||u_material==10;
+    if((u_mode==0 && !face && u_feature==0 && u_joinKind==0 && u_sleeveFold.x==0.)||u_material<0)return tint;
     vec2 uv=(v_uv-u_textureRect.xy)/u_textureRect.zw;
     vec4 material=vec4(.5,.5,.66,.73);
-    if(u_material>0&&(u_mode>0||u_material==1))material=textureLod(u_relief,u_surfaceRect.xy+uv*u_surfaceRect.zw,0.);
+    if(u_material>0&&(u_mode>0||face))material=textureLod(u_relief,u_surfaceRect.xy+uv*u_surfaceRect.zw,0.);
     vec3 paint=tint/max(.0039,alpha);
     if(u_joinKind!=0)paint=skinJoin(paint,uv,material);
     if(u_sleeveFold.x>0.)paint=sleeveShade(paint,uv,material);
@@ -148,7 +159,7 @@
     // Neutralise only leftover olive matte, keeping their coverage.
     if(u_mode<4&&(u_material==1||u_material==2)&&paint.g+.016>=paint.r&&paint.g>paint.b+.027)
       paint.g=min(paint.g,.56*paint.r+.44*paint.b);
-    if(u_material==1&&u_mode!=7)paint=jawInk(paint,uv,material.a);
+    if(face&&u_mode!=7)paint=jawInk(paint,uv,material.a);
     if(u_feature!=0)paint=clamp(portraitPaint(paint,uv,alpha),0.,1.);
     if(u_mode>0)paint=shadeSurface(paint,material,uv);
     return paint*alpha;
@@ -177,6 +188,9 @@
     const spot=p?.spot,weight=mode>0&&mode<4&&!viewer.stage?.quiet?spot?.weight||0:0;
     const axis=windowRight?.88:mode===3?.76:mode===2?-.53:mode===1?-.84:-.34;
     const incidence=axis+((Math.tanh((spot?.x||0)*2.8))-axis)*weight*.78;
+    const floor=p?.autoLight&&!viewer.bgMode&&root.DailyGround?.illumination(viewer.cameraMode,p.scene);
+    if(floor)gl.uniform3fv(u.floorLight,floor);
+    else gl.uniform3f(u.floorLight,0,0,0);
     gl.uniform4f(u.spot,spot?.x||0,spot?.y||0,weight,windowRight?1:0);
     gl.uniform4f(u.illumination,st.time||0,st.faceX||0,st.faceY||0,exposure);
     viewer.keyShadow=mode>0&&mode<4?-incidence*.0036*exposure:0;
@@ -191,7 +205,7 @@
     if(viewer.stage?.daily&&!layer.procedural){
       const data=!viewer.fitted?.originals.has(layer)&&root.DailyRelief[layer.src];
       choice=data?tags[data.kind]:0;
-      if(choice>0&&(viewer.lightMode||choice===1))gl.uniform4fv(u.surfaceRect,layer.reliefRect||data.rect);
+      if(choice>0&&(viewer.lightMode||choice===tags.face||choice===tags.profile))gl.uniform4fv(u.surfaceRect,layer.reliefRect||data.rect);
     }
     gl.uniform1i(u.material,choice);
     gl.uniform1i(u.feature,viewer.usePortrait?root.DailyPortrait.kind(layer):0);

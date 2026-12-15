@@ -185,6 +185,36 @@
     }
     target[0]=mix(origin,a,amount);target[1]=mix(elbow,b,amount);
   }
+  // In profile, bringing a hand to the centre of the canvas misses the
+  // mouth by a cheek's width. Solve back from the actual index fingertip
+  // to the wrist and elbow, then foreshorten the upper arm in depth.
+  function faceContact(stage,st,arm,target,S,roll,theta,raise){
+    const amount=fade((Math.abs(st.profile)-.39)/.26)*envelope(phase(stage.action),.17,.335,.63,.808);
+    if(!amount)return roll;
+    const head=typeof module==='object'?require('./profile.js'):root.DailyProfile;
+    const p=head.pose(stage,st),smile=stage.action.name==='smile';
+    const pin=arm.facePin||=[0,0];
+    head.point(p,514+p.dir*(smile?119:98),(smile?547:595)+p.open*12,pin,0);
+    // Index pad measured on the gathered hand and pinching hand cels.
+    const side=arm.sign,lateral=(smile?-14:65)*root.DailyShoulder.scale(arm,stage);
+    const tip=(smile?128:121)*(arm.handDepth||1);
+    const across=side!==p.dir;
+    const elbow=(smile&&across?-144:-151)*rad;
+    const depth=(!smile&&!across?29:15)*rad,wrist=(smile?-12:-24)*rad;
+    const fore=elbow-side*theta,g=fore+wrist,length=arm.length[1]*cos(depth);
+    // The shoulder solver moves the socket after the angle solve. Feed
+    // back its last bounded displacement instead of stretching the hand.
+    const dx=side*(pin[0]-S[0])-(arm.control.socketX||0)-length*sin(fore)-tip*sin(g)-lateral*cos(g);
+    const dy=pin[1]-S[1]+(arm.control.lift||0)-raise-length*cos(fore)-tip*cos(g)+lateral*sin(g);
+    const reach=hypot(dx,dy);
+    const upper=clamp(atan2(dx,dy)+side*theta,-21*rad,44*rad);
+    const lift=acos(clamp(reach/arm.length[0],cos(61*rad),cos(24*rad)));
+    target[0]=mix(target[0],upper,amount);
+    target[1]=mix(target[1],elbow,amount);
+    target[2]=mix(target[2],lift,amount);
+    target[3]=mix(target[3],depth,amount);
+    return mix(roll,wrist,amount);
+  }
   function apply(arm,st,stage,dt,S,pose,a,b,g,shape,spread){
     const {sign:s,grip:grab}=arm,theta=st.bodyZ*.45;
     const q=arm.control?.q||[arm.rest[0],arm.rest[1],rad,6*rad];
@@ -195,6 +225,8 @@
     let roll=arc(g*s+s*theta-target[1]),holding=false;
     if((stage.action?.name==='salute'||stage.action?.name==='hand_to_heart')&&stage.action.side===arm.side&&!grab)
       contactPose(stage,st,arm,target,S,roll,theta);
+    if(st.profile&&stage.action?.side===arm.side&&!grab&&['smile','thinking'].includes(stage.action.name))
+      roll=faceContact(stage,st,arm,target,S,roll,theta,pose.raise);
     // A pinch is a two-handed constraint. Aim the valley between thumb
     // and index at the moving cuff instead of pinning it to the screen.
     if(stage.action?.name==='sleeve'&&stage.action.side!==arm.side&&!grab){
@@ -304,7 +336,8 @@
     const lift=state.lift;
     // The scapula rolls inward at the top. A reaching drag retains its
     // own lateral travel so the hand does not slide off its grip target.
-    S[0]+=s*(shrug*6-overhead*10-across*11+state.reach*6);
+    state.socketX=shrug*6-overhead*10-across*11+state.reach*6;
+    S[0]+=s*state.socketX;
     S[1]+=pose.raise-lift;
     const dir=(a,z)=>[sin(a)*cos(z),cos(a)*cos(z),sin(z)];
     const upper=s*q[0]-theta,fore=s*q[1]-theta;

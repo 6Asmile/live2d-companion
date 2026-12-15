@@ -107,7 +107,7 @@
       const firm=layer.id==='body_base'||layer.material==='shoulder'||part?.startsWith('boot_')||
         (layer.slot==='shin'&&!part);
       const strength=p.force*(firm?.28:1);
-      const inward=p.side==='L'?1:-1;
+      const inward=layer.profile==='cheek'?(layer.flipProfile?-1:1):(p.side==='L'?1:-1);
       const normal=face?inward:fabric?.12*inward:clamp(-p.offset/(rx*.55),-1,1);
       const amount=travel*strength*(sewn?.62:1),ca=p.ca,sa=p.sa;
       if(hit)layer.pressure=[cx,cy,min(rx,ry),strength];

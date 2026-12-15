@@ -67,7 +67,7 @@
     wave:692,peace:720,heart:652,thumb:646,ok:751,point:825,present:668,
     promise:635,salute:696,cheer:679,open_arms:876,braid:715,breath:726
   };
-  function camera(viewer,mode){
+  function camera(viewer,mode,atRest=false){
     if(viewer.stage?.daily&&mode!=='stage'){
       const cv=viewer.canvas,h=Math.max(1,cv.clientHeight),w=cv.clientWidth;
       const small=window.innerWidth<=680;
@@ -79,11 +79,15 @@
         // the near lock to swing. Use the same support foot as full view.
         const inset=small?Math.min(top,49):top;
         const clear=Math.max(1,viewer.frameWidth||w);
-        const z=Math.min((h-inset-bottom)/595,clear/492);
+        const stance=viewer.stage.stance;
+        // Hold framing through a left-to-right turn. The profile extends
+        // behind the ear as well as in front of the nose on narrow screens.
+        const side=stance?.aim.startsWith('profile-')?1:fade(Math.abs(stance?.profile||0)*1.53);
+        const z=Math.min((h-inset-bottom)/595,clear/(492+154*side));
         const mid=445+clamp(((h-inset-bottom)/z-595)*.32,0,146);
         // Reserve space in front of the eyes at the end of a turn. Only
         // follow the sustained pose, never chase the gaze or a cheek drag.
-        const lead=(viewer.stage.stance?.head||0)*(26+38*fade((800-clear/z)/300));
+        const lead=(stance?.head||0)*(26+38*fade((800-clear/z)/300)*(1-side)-16*side);
         return {x:(viewer.frameShift||0)-((viewer.stage.locomotion?.base||0)+lead)*z/h,
           y:(bottom-inset)*.5/h+(mid-768)*z/h,zoom:z*1536/h};
       }
@@ -100,14 +104,14 @@
       }
       let head=feet?1244:hand?460:bust?143:118;
       const foot=feet?2725:hand?1550:bust?1355:2697;
-      if((mode==='full'||bust)&&viewer.stage.action?.name==='stretch')head=-84;
+      const stage=viewer.stage,action=atRest?null:stage.action;
+      if((mode==='full'||bust)&&action?.name==='stretch')head=-84;
       let mid=(head+foot)*.5,cx=512;
       if(hand){
         const a=viewer.stage.arms[viewer.stage.settings.side];
         const palm=a.palm||a.W;
         cx=.26*512+.74*palm[0];mid=.22*824+.78*palm[1];
       }
-      const stage=viewer.stage,action=stage.action;
       let span=hand?839:feet?1136:bust?926:w<500?1376:1780;
       if((mode==='full'||bust)&&action&&sweepRadius[action.name]){
         const side=action.side==='L'?-1:1;
@@ -172,7 +176,7 @@
     static layers=enabledLayers;
     static descriptors=descriptors;
     static shade=floorShade;
-    camera(mode){return camera(this.viewer,mode);}
+    camera(mode,atRest=false){return camera(this.viewer,mode,atRest);}
     fitFullBodyPan(){
       const v=this.viewer;
       if(!this.daily||v.cameraMode!=='full'||!v.autoFit||!v.charPosTarget||v.pointer?.leftDown||v.pointer?.rightDown)return;
@@ -211,6 +215,7 @@
       this.action=null;
     }
     press(c){
+      if((c.part==='cheek'||c.part==='crown')&&this.stance?.profile)c.startYaw=this.stance.yaw;
       const limb=['hand','wrist','elbow','upper','shoulder','forearm','sleeve'];
       if((this.daily?limb:['hand','wrist']).includes(c.part))this.arms[c.side]?.press(c);
       // The outfit's upper panel has a local, clavicle-pinned drag. The
@@ -293,7 +298,7 @@
         }
         this.fitFullBodyPan();
         if(v.autoPortrait&&v.cameraMode==='portrait'&&!v.pointer?.leftDown&&!v.pointer?.rightDown)
-          v.camTarget.x=this.camera('portrait').x;
+          Object.assign(v.camTarget,this.camera('portrait'));
         if(v.cameraMode==='hands'&&v.autoHand&&!v.pointer?.leftDown&&!v.pointer?.rightDown){
           const target=this.camera('hands');
           v.camTarget.x=target.x;v.camTarget.y=target.y;

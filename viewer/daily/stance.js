@@ -5,10 +5,11 @@
   'use strict';
   const {fade,clamp}=typeof module==='object'?require('./motion.js'):root.DailyMotion;
   const follow=(a,b,dt,rate)=>a+(b-a)*-Math.expm1(-dt*rate);
-  const direction={left:-1,front:0,right:1};
+  const direction={left:-27,front:0,right:27,'profile-left':-90,'profile-right':90};
   class Stance {
     constructor(){
       this.aim='front';this.lead=this.head=this.chest=this.hip=0;
+      this.yaw=this.profile=this.blinkRest=0;this.turnBlink=false;
       this.dx=this.dy=this.neckX=this.neckY=0;
       this.sine=this.hipSin=0;this.cosine=this.hipCos=1;
     }
@@ -20,14 +21,37 @@
     // The eyes acquire a new target while the head is still accelerating.
     // At rest they look slightly back towards the viewer. A gesture, drag
     // or automatic demo temporarily owns the gaze without losing the stance.
-    direct(dt,weight){
-      const target=direction[this.aim]*weight;
+    direct(dt,weight,atTemple=false,contact=null){
+      // Reacquire the front hair guides when the fingertips need to
+      // meet the temple. The pose choice itself survives the gesture.
+      const angle=direction[this.aim],before=Math.abs(this.yaw);
+      this.gripped=Number.isFinite(contact?.startYaw);
+      let goal=clamp(angle,atTemple?-27:-90,atTemple?27:90)*weight;
+      if(this.gripped){
+        // Vertical dragging pitches the same profile. Travel back toward
+        // the front only as far as the user's horizontal displacement.
+        const gap=contact.deadZone/contact.width,dx=contact.dx;
+        const delta=contact.phase==='stroke'?0:Math.sign(dx)*Math.max(0,Math.abs(dx)-gap);
+        goal=clamp(contact.startYaw+delta*436,-90,90);
+      }
+      // Ease through the interval where the ear emerges from the bangs.
+      const maxStep=dt*(166-53*fade((before-39)/12)*fade((73-before)/12));
+      this.yaw+=clamp((goal-this.yaw)*-Math.expm1(-dt*10.8),-maxStep,maxStep);
+      if(Math.abs(goal-this.yaw)<.018)this.yaw=goal;
+      const now=Math.abs(this.yaw);
+      this.profile=Math.sign(this.yaw)*clamp((now-27)/63);
+      this.blinkRest=Math.max(0,this.blinkRest-dt);
+      this.turnBlink=this.blinkRest===0&&((before<41&&now>=41)||(before>71&&now<=71));
+      if(this.turnBlink)this.blinkRest=.82;
+      const anticipation=clamp(goal-this.yaw,-16,16);
+      const target=clamp((Math.abs(goal)>27||this.profile?this.yaw+anticipation:goal)/27,-1,1);
       this.lead=follow(this.lead,target,dt,24);
       this.head=follow(this.head,this.lead,dt,10.4);
-      this.gaze=clamp((this.lead-this.head)*1.42-this.head*.24,-.83,.83);
+      this.gaze=clamp((this.lead-this.head)*1.42-this.head*.24+this.profile*.46,-.83,.83);
       return this;
     }
     step(st,dt){
+      st.profile=this.profile;
       const face=clamp(st.faceX||0,-1,1),body=clamp(st.bodyX||0,-1,1);
       const turn=face*fade((Math.abs(face)-.12)/.64);
       const goal=clamp(.36*turn+.22*body+.10*this.head,-.53,.53);

@@ -42,6 +42,7 @@
         p.lightTarget=[(u*1024-512)/625,(y*1536-715)/1060];
       }
       if(e.pointerType!=='mouse'||e.buttons||!v?.stage||v.stage.quiet||!v.toggles.dragFollow||
+         v.cameraMode==='full'||v.cameraMode==='feet'||
          !current||current==='plain'||v.lightMode>=4)return;
       // This listener may run before the engine has recorded this event.
       const norm=(x,size)=>Math.max(-1,Math.min(2*x/Math.max(1,size)-1,1));
@@ -84,6 +85,7 @@
       const ticket=++request;
       current=next;status.hidden=true;still();
       if(next==='plain'){
+        root.DailyGround?.clear();
         bg.replaceChildren();delete $('app').dataset.environment;
         return;
       }
@@ -92,7 +94,7 @@
       try{await img.decode();}
       catch{
         if(ticket!==request)return;
-        current='';bg.replaceChildren();delete $('app').dataset.environment;
+        current='';root.DailyGround?.clear();bg.replaceChildren();delete $('app').dataset.environment;
         status.textContent='背景载入失败，点击场景重试。';status.hidden=false;
         return;
       }
@@ -100,6 +102,7 @@
       const previous=bg.lastElementChild;
       bg.replaceChildren(...(previous?[previous]:[]),img);
       $('app').dataset.environment=next;
+      root.DailyGround?.mount(v,next,img);
       if(!previous||matchMedia('(prefers-reduced-motion: reduce)').matches||!img.animate){
         previous?.remove();return;
       }

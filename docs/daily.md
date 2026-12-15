@@ -4,7 +4,7 @@
 
 ## [场景、特写和月白穿搭](lighting.md)
 
-从右上角场景名或 **光影** 打开六处场景。试着把镜头从全身切到特写，在 **动作 → 日常** 中选择朝向。侧身时仍然可以挥手、拖动脸颊、和她聊天。点 **正面** 只恢复朝向，底部回转箭头还会恢复全身构图。
+从右上角场景名或 **光影** 打开六处场景。在 **动作 → 日常** 中选 **左侧脸** 或 **右侧脸**，轻触脸颊，再试着拢头发。敬礼和拢头发时，她会先微微转回来，做完再望向原来的方向。点 **正面** 恢复朝向，底部回转箭头还会恢复全身构图。
 
 ## 表情与无声互动
 
@@ -92,7 +92,8 @@
 | 文件或模块 | 可调整内容 |
 | --- | --- |
 | `source/asuna_refined` | 头脸、发束与原始上身分层 |
-| `viewer/daily/scenes.js`、`scenes.css` | 背景原图、缩略图、镜头景深、人物灯光预设 |
+| `viewer/daily/scenes.js`、`scenes.css`、`ground.js` | 背景、镜头景深、房间站位、光照、落脚投影和教室前景 |
+| `viewer/daily/profile.js` | 侧脸、编发、耳后和鬓发的投影，远侧五官遮挡及发际线交接 |
 | `viewer/daily/portrait.js`、`light.js` | 原尺寸脸部贴图、眼睑、瞳孔、高光与下颌描边 |
 | `viewer/daily/stance.js`、`shoulder.js` | 朝向、肩腰转动、手臂和领口皮肤的衔接 |
 | `source/asuna_stage` | 原始手势和全身图集、旧版对位 PSD、关节登记 |
@@ -114,9 +115,11 @@
 
 [Daily-Layers.psd](../source/asuna_daily/Daily-Layers.psd) 的画布为 1360 × 2770，共 520 个像素层、17 个顶层分组。保留 01 后发和阴影、14 面部和前发，02 至 13 或 16、17 中只打开一组即可查看一套完整穿搭。15 内是备用手型、角度和长裤。每个穿搭组含同一姿势下所需的身体层，因此 PSD 层数会高于原始贴图数。PSD 便于在同一画布上比较缝线，按当前投影裁切。导回网页使用未变形的 PNG 模板。
 
-两只手各注册 24 种图形。手指使用局部网格和跟随延迟，握拳的外轮廓由手型切换。肩角以躯干局部向下为零，限于 −23° 到 139°，肘的空间屈曲限于 142°，手腕相对前臂限于 ±34°。这是正面 2.5D 画面的动作范围。侧身靠不同部位的深度和曲面投影表现，无法从背后环绕观察。
+两只手各注册 24 种图形。手指使用局部网格和跟随延迟，握拳的外轮廓由手型切换。肩角以躯干局部向下为零，限于 −23° 到 139°，肘的空间屈曲限于 142°，手腕相对前臂限于 ±34°。头部可朝向左右 90°。躯干仍使用正面衣片和曲面投影，无法从背后环绕观察。侧脸图层单独保存在 [profile](../viewer/assets/asuna/daily/profile/)，现有 PSD 保留正面版型。
 
 ## 重建与复测
+
+`python -B scripts/check_daily.py --only profile` 在同一页切换左右侧脸，检查转头、脸颊和发束点击、闭眼、A/O/E、敬礼后回位、窄屏取景、教室站位及桌椅遮挡。
 
 只看面部和手势时，运行 `python -B scripts/check_daily.py --only portrait` 输出左右转头、半闭眼，以及三套穿搭的左右手姿势。运行 `python -B scripts/check_daily.py --only acting` 可用真实按钮检查固定神态、无声互动、打断、手机尺寸点击和草稿状态。只检查动作轮廓可以选 `--only silhouettes`。这些入口都使用当前页面，不发送对话。
 
@@ -128,6 +131,7 @@ python -m pip install playwright
 python -m playwright install chromium
 node scripts/pack_stage.cjs
 node scripts/register_portrait.mjs
+node scripts/register_profile.cjs
 node scripts/daily-art.cjs
 node scripts/build_materials.cjs
 node scripts/sample-outfit.cjs
