@@ -56,11 +56,13 @@ SETUP = """()=>{
   // Combining pitch with yaw used to turn a thin strip of the fringe
   // inside out near 57 degrees, just before it left the draw list.
   window.sweepTilt=()=>{
-    const layers=v.layers.filter(l=>['front_hair','head_base'].includes(l.id));
-    if(layers.length!==2)throw Error('missing frontal meshes');
+    const layers=v.layers.filter(l=>['front_hair','head_base','back_right','back_left'].includes(l.id));
+    if(layers.length!==4)throw Error('missing frontal meshes');
+    const tail=s.byId.profile_tail;
+    layers.push(s.byId.profile_cap,s.byId.profile_lock,tail);
     const dt=1/120,previous=v.params.faceY,manual=v.manualOverride.has('faceY');
     v.manualOverride.add('faceY');
-    let frames=0;
+    let frames=0,pins=0;
     try{
       for(const pitch of [30,-30,16]){
         v.params.faceY=pitch;
@@ -76,7 +78,15 @@ SETUP = """()=>{
             st.head=HeadRig.pose(v.currentChar,st,v.rigOptions);
             st.sidePose=DailyProfile.pose(s,st);
             for(const l of layers)v.deformLayer(l,st);
-            verifyMeshes(layers);
+            verifyMeshes(layers.filter(l=>l.opacity>.005));
+            const p=st.sidePose;
+            if(yaw<0&&p.t>.123&&p.t<.176){
+              if(!p.backLayer||!tail.opacity)throw Error('missing knot transfer');
+              const a=DailyPerformance.follow(p.backLayer,674,355,[]);
+              const b=DailyPerformance.follow(...DailyProfile.marker(tail,544,230),[]);
+              if(Math.hypot(a[0]-b[0],a[1]-b[1])>1.2)throw Error('detached braid '+[pitch,yaw,a,b]);
+              pins++;
+            }
             frames++;
           }
           if(overlap.size!==2)throw Error('missed fringe transition at '+pitch);
@@ -88,6 +98,7 @@ SETUP = """()=>{
       s.stance.face('front');
       stepPose(195);
     }
+    if(pins<12)throw Error('missed knot transitions');
     return frames;
   };
   // The stencil or the bangs can hide an iris even if its layer has

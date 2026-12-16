@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import {rigAt,tick,near,require,fitting} from './daily-harness.mjs';
 const Performance=globalThis.DailyPerformance;
 
-test('Celeste clothes match exact layers from the pinned model',()=>{
+test('the ten original Celeste patterns still match the pinned model',()=>{
   const info=require('../source/asuna_daily/forge/layers.json');
   assert.equal(info.sha256,'a97c0ba0f6e4c746d11fd527dab717783a7c9a42b44d87f9a66e07327012c267');
   for(const [id,x] of Object.entries(info.layers)){
@@ -14,12 +14,39 @@ test('Celeste clothes match exact layers from the pinned model',()=>{
   }
   assert.equal(info.layers.camisole.name,'topwear_base');
   const s=rigAt(),g=DailyWardrobe;
-  const all=Object.keys(DailyPatterns).filter(k=>k.startsWith('celeste_'));
+  const all=Object.keys(DailyPatterns).filter(k=>k.startsWith('celeste_')&&k!=='celeste_panels');
   assert.equal(all.length,10);
   assert.equal(g.current(fitting.plan(all,s.gear)),'celeste');
   assert.equal(g.current(fitting.plan(['celeste_top','celeste_skirt'],s.gear)),'silk');
   const old=s.gear.lower;
   assert.equal(fitting.plan(['celeste_top'],s.gear).lower,old);
+});
+
+test('the two Flow side pieces are registered to the same cardigan and replaceable as one pattern',()=>{
+  const model=require('../source/asuna_daily/flow/cardigan.json');
+  const digest=path=>createHash('sha256').update(readFileSync(new URL('../'+path,import.meta.url))).digest('hex');
+  assert.equal(digest(model.reference),model.referenceSha256);
+  assert.equal(digest('source/asuna_daily/flow/'+model.file),model.sha256);
+  const {parts}=require('../source/asuna_daily/bindings.json');
+  const p=parts.celeste_panels,template=DailyPatterns.celeste_panels,s=rigAt();
+  assert.equal(digest('viewer/'+template.src),p.hash);
+  assert.equal(p.sourceHash,model.sha256);
+  assert.deepEqual([p.w,p.h],[template.width,template.height]);
+  assert.equal(fitting.plan(['celeste_panels'],s.gear).sleeves,'celeste');
+  for(const [name,side,half] of [['left','L',0],['right','R',.5]]){
+    const panel=s.byId['celeste_panel_'+side];
+    assert.equal(panel.src,template.src);
+    assert.deepEqual(panel.clipUV,[half,0,half+.5,1]);
+    assert.equal(panel.bbox,s.byId.celeste_top.bbox);
+    assert.equal(panel.sewn,true);
+    let lastY=-1;
+    for(const [row,y,inside,outside] of p.seams[name]){
+      assert.ok(row<model.height&&y>lastY);
+      for(const x of [inside,outside])assert.ok(x>=207+608*half&&x<=207+608*(half+.5));
+      assert.equal(outside<inside,side==='L');
+      lastY=y;
+    }
+  }
 });
 
 test('the panel load pins the clavicle and belt, settles after one return',()=>{

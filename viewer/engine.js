@@ -104,10 +104,11 @@
     vec4 tex = sampleProfile(texUV, u_shadow > 0.0 ? 1.5 : 0.0);
     if(u_profileSweep.w!=0.)tex*=hairExposure(v_model);
     if(u_turnMask.x!=0.)tex=frontSkin(tex,texUV);
-    if(u_turnMask.y!=0.)tex*=1.-u_turnMask.y*smoothstep(673.,681.,v_uv.x*1024.)
+    if(u_turnMask.y!=0.)tex*=1.-u_turnMask.y*smoothstep(669.,677.,v_uv.x*1024.)
                            *(1.-smoothstep(532.,555.,v_uv.y*1536.));
     if(u_turnMask.z!=0.)tex*=1.-u_turnMask.z*(1.-smoothstep(464.,551.,v_uv.y*1536.));
-    if(u_turnMask.w!=0.)tex*=smoothstep(.18,.268,v_uv.y);
+    if(u_turnMask.w>0.)tex*=smoothstep(.18,.268,v_uv.y);
+    if(u_turnMask.w<0.)tex*=napeCoverage(texUV);
     if(u_maskThreshold>0.0){
       // Filter the small painted eye masks in source space, before
       // stencil writes. Average premultiplied colour and alpha together.
@@ -176,7 +177,11 @@
     if(u_depthCut.z!=0.){
       float h=clamp((v_model.y-u_depthCut.y)/650.,-.21,1.4);
       float d=u_depthCut.z*(v_model.x-u_depthCut.x)-u_depthCut.w-h*(75.-38.*h);
-      float pixel=clamp(fwidth(d),1.,4.);
+      // Wisps slip behind the shoulder tip first. A vertical sleeve
+      // cut would remove most of a narrow lock in a single frame.
+      bool lock=abs(u_depthCut.z)>1.;
+      if(lock)d=.5*u_depthCut.z*(v_model.x-u_depthCut.x)+.64*(u_depthCut.y-v_model.y)-u_depthCut.w;
+      float pixel=lock?17.:clamp(fwidth(d),1.,4.);
       tex*=smoothstep(-pixel,pixel,d);
     }
     if(u_eyePlane.x!=0.)tex*=smoothstep(-.6,.86,dot(u_eyePlane,vec3(v_model,1.)));
@@ -267,7 +272,12 @@
   // Only omit completely transparent *draw* cells. Preserve the rectangular
   // vertex array for picking, constraints, wireframe and fold checks. Use
   // source resolution and leave a gutter for bilinear + mipmap filtering.
+  const cellMasks=new WeakMap();
   function visibleCells(img, cols, rows) {
+    // Several sleeve, sock and jacket passes share one decoded source.
+    // A replacement PNG is a different image and gets its own mask.
+    const saved=cellMasks.get(img);
+    if(saved&&saved.cols===cols&&saved.rows===rows)return saved.mask;
     const w=img.width,h=img.height;
     const cv=document.createElement('canvas');
     cv.width=w;cv.height=h;
@@ -288,10 +298,11 @@
         }
       }
     }
+    cellMasks.set(img,{cols,rows,mask});
     return mask;
   }
 
-  function buildMesh(gl, cols, rows, bbox, croppedImage) {
+  function buildMesh(gl, cols, rows, bbox, croppedImage, clip) {
     const mask=croppedImage && cols*rows>=400 ? visibleCells(croppedImage,cols,rows) : null;
     const [u0, v0, u1, v1] = bbox || [0, 0, 1, 1];
     const vertCount = (cols + 1) * (rows + 1);
@@ -321,7 +332,12 @@
         const i1 = i0 + 1;
         const i2 = i0 + (cols + 1);
         const i3 = i2 + 1;
-        if(!mask || mask[r*cols+c]){
+        // Only immutable cuts on the crown/nape and cardigan share
+        // this optimization. Retain cells crossing either edge for the
+        // fragment shader. The complete lattice remains available to IK.
+        const outside=clip&&(baseUV[2*i0]>clip[2]||baseUV[2*i0+1]>clip[3]||
+          baseUV[2*i3]<clip[0]||baseUV[2*i3+1]<clip[1]);
+        if(!outside&&(!mask||mask[r*cols+c])){
           triIndices[ti++] = i0; triIndices[ti++] = i2; triIndices[ti++] = i1;
           triIndices[ti++] = i1; triIndices[ti++] = i2; triIndices[ti++] = i3;
         }
@@ -524,7 +540,8 @@
       // A profile cel uses both UV directions. A mask culled from the
       // left-facing sheet would remove triangles from its right counterpart.
       const mesh=buildMesh(gl,layer.cols,layer.rows,layer.bbox,
-        layer.cropped&&!layer.profile&&!layer.procedural&&!window.DailyForms?.active(layer)?img:null);
+        layer.cropped&&!layer.profile&&!layer.procedural&&!window.DailyForms?.active(layer)?img:null,
+        layer.profile==='cap'||layer.part==='celeste_panels'?layer.clipUV:null);
       if(layer.viewAtlas)DailyProfile.register(gl,layer,mesh);
       window.DailyForms?.register(gl,layer,mesh,alphaMap);
       for(const [key,value] of Object.entries({mesh,alphaMap,texture}))
@@ -808,7 +825,9 @@
             throw Error(key+' 需要透明背景与清晰的衣片轮廓');
           const texture=createTextureFromImage(gl,img);textures.add(texture);
           for(const l of targets){
-            const mesh=buildMesh(gl,l.cols,l.rows,l.bbox,l.cropped&&!l.procedural&&!window.DailyForms?.active(l)?img:null);
+            const mesh=buildMesh(gl,l.cols,l.rows,l.bbox,
+              l.cropped&&!l.procedural&&!window.DailyForms?.active(l)?img:null,
+              l.part==='celeste_panels'?l.clipUV:null);
             entries.set(l,{mesh,alphaMap,texture,texels:img.width*img.height});
             try{window.DailyForms?.register(gl,l,mesh,alphaMap);}
             finally{if(alphaMap.contourField)textures.add(alphaMap.contourField);}
@@ -2256,7 +2275,7 @@
     deformGarment(layer, st, sewn) {
       const {aspect,landmarks:{bodyPivot:p}}=this.currentChar;
       const {baseUV:uv,deformedPos:out,posBuf}=layer.mesh;
-      // All five sewn panels use the same body UV grid. Only positions
+      // All sewn panels use the same body UV grid. Only positions
       // travel together. Keep separate VAOs, masks, bounds and hit targets.
       if(sewn && layer.bbox===sewn.bbox && layer.cols===sewn.cols && layer.rows===sewn.rows){
         out.set(sewn.mesh.deformedPos);
@@ -2285,6 +2304,67 @@
         minX=Math.min(minX,out[k]);maxX=Math.max(maxX,out[k]);
         minY=Math.min(minY,out[k+1]);maxY=Math.max(maxY,out[k+1]);
       }
+      // Folding toward an inner seam stays inside the unrolled bounds.
+      if(layer.sewn)this.stage?.tailoring?.wrap(layer.mesh);
+      const bounds=layer.bounds ||= new Float32Array(4);
+      bounds[0]=minX;bounds[1]=minY;bounds[2]=maxX;bounds[3]=maxY;
+      this.stage?.pressure?.apply(layer);
+      this.gl.bindBuffer(this.gl.ARRAY_BUFFER,posBuf);
+      this.gl.bufferSubData(this.gl.ARRAY_BUFFER,0,out);
+    }
+
+    // Project the dense skin and hair grids directly. Eyelids, speech,
+    // accessories and the older unsplit characters keep their own paths.
+    // A turn changes the projection, never the topology of these grids.
+    deformSkull(layer,st,cosH,sinH,headFollowX,headFollowY){
+      const {aspect,landmarks:lm}=this.currentChar;
+      const {x:cx,y:cy}=lm.headPivot;
+      const {baseUV:uv,deformedPos:out,posBuf}=layer.mesh;
+      const skin=layer.deformType==='head_base',pads=skin&&st.cheekPads;
+      const profile=st.sidePose,stance=this.stage?.stance;
+      const hair=!skin&&this.rigOptions.hair,side=hair&&layer.side;
+      const collar=side&&this.stage?.gear?.top==='celeste'&&!this.stage.baseOnly;
+      const shoulder=(side==='L'?-.043:.043)*(profile?1-smoothstep(.22,.45,profile.t):1);
+      const seat=profile?1-smoothstep(.08,.35,profile.t):1;
+      let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+      for(let k=0;k<uv.length;k+=2){
+        const u=uv[k],v=uv[k+1];
+        let x=u,y=v;
+        if(pads&&y>lm.faceCenter.y&&y<lm.chinTip.y){
+          const pad=pads[x<lm.faceCenter.x?0:1];
+          if(pad.amount){
+            const weight=gauss2D(x-pad.u,y-pad.v,.044,.026)*pad.amount
+              *smoothstep(.018,.056,Math.abs(x-lm.faceCenter.x))
+              *smoothstep(lm.faceCenter.y,lm.cheekL.y,y)*(1-smoothstep(lm.mouth.y,lm.chinTip.y,y));
+            x+=pad.sign*.0058*weight;
+            y-=.0024*weight;
+          }
+        }
+        HeadRig.project(layer.binding,st.head,k/2,x,y,out,k);
+        if(profile)DailyProfile.project(profile,layer,x,y,out,k);
+        const dx=(out[k]-cx)*aspect,dy=out[k+1]-cy;
+        x=out[k]=cx+(dx*cosH-dy*sinH)/aspect+headFollowX;
+        y=out[k+1]=cy+dx*sinH+dy*cosH+headFollowY;
+        if(hair){
+          this.hairRig.deform(layer,st,k/2,u,v,out,k);
+          if(collar){
+            const spread=smoothstep(.309,.44,v)*(1-.77*smoothstep(.51,.665,v));
+            out[k]+=shoulder*spread;
+          }
+          if(side&&stance&&v>.32){
+            // Seat the tips over the shoulder without applying neck
+            // translation to the roots a second time.
+            const t=smoothstep(.32,.52,v);
+            stance.at(u*1024,v*1536);
+            out[k]+=t*(stance.dx/1024-stance.neckX)*.75*seat;
+            out[k+1]+=t*(stance.dy/1536-stance.neckY)*.70;
+          }
+          x=out[k];y=out[k+1];
+        }
+        minX=Math.min(minX,x);maxX=Math.max(maxX,x);
+        minY=Math.min(minY,y);maxY=Math.max(maxY,y);
+      }
+      if(profile&&layer.id==='back_right')profile.backLayer=layer;
       const bounds=layer.bounds ||= new Float32Array(4);
       bounds[0]=minX;bounds[1]=minY;bounds[2]=maxX;bounds[3]=maxY;
       this.stage?.pressure?.apply(layer);
@@ -2390,6 +2470,8 @@
       if(profile?.hair===1&&layer.opacity===0&&(layer.id==='head_base'||type==='front_hair')&&
           !st.contact&&!this.stage.pressure?.active)return;
       if(layer.opacity<.005&&!['head_base','front_hair'].includes(type))return;
+      if(st.head&&(type==='head_base'||this.hairRig?.chains[layer.id]))
+        return this.deformSkull(layer,st,cosH,sinH,headFollowX,headFollowY);
       const rotPoint = (x, y, px, py, c, s) => {
         const dx = (x - px) * aspect;
         const dy = y - py;
@@ -2412,7 +2494,6 @@
         neckDY=clamp(ty+headFollowY-(stance?.neckY||0)-by-bodyShiftY+st.breath*.0055,-.045,.016)
                -.014*st.head.strength;
       }
-      const lock=this.hairRig?.chains[layer.id];
       const material=type==='body_base' && this.garmentRig && this.rigOptions.cloth;
       let minU=Infinity,minV=Infinity,maxU=-Infinity,maxV=-Infinity;
       const hasPull = Math.abs(st.pullX) + Math.abs(st.pullY) > 0.0003;
@@ -2454,7 +2535,7 @@
 
         } else if (type === 'back_hair') {
           const rootY = lm.hairRootY;
-          const tip = lock&&st.head ? 0 : Math.pow(smoothstep(rootY,rootY+.36,y),1.35);
+          const tip = Math.pow(smoothstep(rootY,rootY+.36,y),1.35);
           if(st.head){
             HeadRig.project(layer.binding,st.head,i,uv[idx],uv[idx+1],out,idx);
             if(profile)DailyProfile.project(profile,layer,uv[idx],uv[idx+1],out,idx);
@@ -2467,7 +2548,7 @@
             y += headFollowY - st.faceY * 0.008;
           }
 
-          if(!lock){
+          {
             const isLeft = x < faceCX;
             const springX = isLeft ? st.s.hairBackLX.x : st.s.hairBackRX.x;
             const wave1 = Math.sin(st.time * (3.4 + st.wind * 2.2) - y * 15.0 + (isLeft ? 0 : 1.1));
@@ -2830,7 +2911,7 @@
               DailyPortrait.articulate(out,idx,m,x,y,st);
               x=out[idx];y=out[idx+1];
             }else if(st.smile)y-=st.smile*.004*((x-m.x)/.027)**2;
-          } else if (type === 'front_hair' && !lock) {
+          } else if (type === 'front_hair') {
             // 发根锁定在头骨上，发梢随物理弹簧运动。
             const pH = st.pHair;
             if (pH > 0) {
@@ -2871,18 +2952,6 @@
           }
 
           const touch=st.contact;
-          if(st.cheekPads && type==='head_base' && y>faceCY && y<lm.chinTip.y){
-            // Displace skin and line work together, keeping the bridge of the
-            // nose and the lip centre fixed even if pressed directly on them.
-            const pad=st.cheekPads[x<faceCX?0:1];
-            if(pad.amount){
-              const falloff=gauss2D(x-pad.u,y-pad.v,.044,.026)*pad.amount
-                *smoothstep(.018,.056,Math.abs(x-faceCX))
-                *smoothstep(faceCY,lm.cheekL.y,y)*(1-smoothstep(lm.mouth.y,lm.chinTip.y,y));
-              x+=pad.sign*.0058*falloff;
-              y-=.0024*falloff;
-            }
-          }
           if(st.head && touch && !this.hairRig && layer.id===touch.layerId && type==='front_hair'){
             const weight=touch.weight*gauss2D(x-touch.u,y-touch.v,.07,.075);
             x+=clamp(touch.dx,-.035,.035)*weight;
@@ -2908,25 +2977,7 @@
 
         out[idx] = x;
         out[idx + 1] = y;
-        if(lock && this.rigOptions.hair){
-          this.hairRig.deform(layer,st,i,uv[idx],uv[idx+1],out,idx);
-          if(layer.side&&this.stage?.gear?.top==='celeste'&&!this.stage.baseOnly){
-            // The side locks lie over the outer shoulder of the open collar.
-            const spread=smoothstep(.309,.44,uv[idx+1])*(1-.77*smoothstep(.51,.665,uv[idx+1]));
-            const shoulder=profile?1-smoothstep(.22,.45,profile.t):1;
-            out[idx]+=(layer.side==='L'?-.043:.043)*spread*shoulder;
-          }
-          if(stance&&layer.side&&type==='front_hair'){
-            // The tips pass over the rotating bodice. Keep the roots on
-            // the skull and do not apply the neck translation twice.
-            const t=smoothstep(.32,.52,uv[idx+1]);
-            stance.at(uv[idx]*1024,uv[idx+1]*1536);
-            const seat=profile?1-smoothstep(.08,.35,profile.t):1;
-            out[idx]+=t*(stance.dx/1024-stance.neckX)*.75*seat;
-            out[idx+1]+=t*(stance.dy/1536-stance.neckY)*.70;
-          }
-          x=out[idx];y=out[idx+1];
-        }else if(material){
+        if(material){
           this.garmentRig.deform(layer,st,i,uv[idx],uv[idx+1],out,idx);
           x=out[idx];y=out[idx+1];
         }
@@ -3174,7 +3225,12 @@
         this.fpsFrames = 0;
       }
 
-      const st = this.updateSimulation(dt);
+      // Keep body, wrist and foot targets on the same integration clock
+      // across a missed frame. Present just once. A tab resume still uses
+      // the bounded dt above and cannot fast-forward an entire gesture.
+      const steps=this.stage?.daily?Math.max(1,Math.ceil(dt/.020)):1;
+      let st;
+      for(let i=0;i<steps;i++)st=this.updateSimulation(dt/steps);
       this.render(st);
       if(this.stage?.performance){
         DailyPanel.finished();

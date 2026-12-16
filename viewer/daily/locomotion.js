@@ -186,6 +186,8 @@
       this.planted={L:0,R:0};
       this.active=null;
       this.request=this.age=this.lean=this.weight=this.center=0;
+      this.bias=this.velocity=0;
+      this.rest=this.settled=0;
     }
     advance(stage,gait,dt){
       const a=stage.stance,action=stage.action;
@@ -206,16 +208,14 @@
       // Wait for the head to leave the forward cone. In a side-to-side
       // turn, unload the old lead as the head comes back through centre.
       const crossing=planted.L===-request||planted.R===-request;
-      const reach=request?a.yaw*request>(crossing?-40:31):abs(a?.yaw||0)<76;
-      if(ready&&!this.active&&this.age>=.14&&reach){
-        const id=planted[side]!==request?side:planted[other]!==request?other:null;
-        if(id&&!gait.pose.L.lift&&!gait.pose.R.lift){
-          const from=footprint(id,planted[id]),to=footprint(id,request);
-          const distance=abs(to.x-from.x);
-          const pace=clamp(stage.settings.tempo||1,.5,1.22);
-          this.active={id,from,to,heading:request,time:0,load:.16/pace,
-            duration:(.215+distance*.00155)/pace,height:16+distance*.41};
-        }
+      const gap=request?a.yaw*request-(crossing?-40:31):76-abs(a?.yaw||0);
+      const id=planted[side]!==request?side:planted[other]!==request?other:null;
+      const pace=clamp(stage.settings.tempo||1,.5,1.22);
+      if(ready&&!this.active&&this.age>=.14&&gap>0&&id&&!gait.pose.L.lift&&!gait.pose.R.lift){
+        const from=footprint(id,planted[id]),to=footprint(id,request);
+        const distance=abs(to.x-from.x);
+        this.active={id,from,to,heading:request,time:0,load:.16/pace,start:this.bias,
+          duration:(.215+distance*.00155)/pace,height:16+distance*.41};
       }
       const step=this.active;
       if(step){
@@ -229,21 +229,46 @@
       const heading=(planted.L+planted.R)*.5;
       let bias=heading*18;
       if(ready&&!request&&!heading)bias=sign(a.yaw)*29*fade((abs(a.yaw)-26)/30);
+      // Shift onto the support leg before toe-off. A short glance cannot
+      // start a step, and changing sides can still cancel the preparation.
+      if(ready&&id&&!step){
+        const lead=fade((gap+20)/26)*fade((this.age-.048)/.136);
+        bias=mix(bias,id==='L'?46:-46,lead);
+      }
       if(moving){
         const s=moving.id==='L'?-1:1;
         const u=clamp((moving.time-moving.load)/moving.duration);
         const next=planted[s<0?'R':'L']!==moving.heading;
-        bias=mix(-s*66,next?s*54:moving.heading*18,fade((u-.52)/.48));
+        const load=mix(moving.start,-s*66,fade(moving.time/(.78*moving.load)));
+        bias=mix(load,next?s*54:moving.heading*18,fade((u-.285)/.715));
+      }else if(step&&ready&&request===step.heading){
+        // The incoming sole has just landed. Keep carrying weight toward
+        // it instead of recentering for a frame between the two steps.
+        if(planted[step.id==='L'?'R':'L']!==step.heading)bias=step.id==='L'?-54:54;
       }
-      this.lean=follow(this.lean,bias,dt,moving?11:7);
-      const involved=!!(moving||planted.L||planted.R||bias);
-      this.weight=follow(this.weight,involved?1:0,dt,involved?19:7);
+      // Exact critically damped response. Preserve velocity when a cue
+      // reverses or the camera changes during a weight transfer.
+      this.bias=bias;
+      const w=21.5*pace,k=exp(-w*dt),x=this.lean-bias,b=this.velocity+w*x;
+      this.lean=bias+(x+b*dt)*k;
+      this.velocity=(this.velocity-w*b*dt)*k;
+      const involved=moving||planted.L||planted.R?1:fade(abs(bias)/31);
+      this.weight=follow(this.weight,involved,dt,involved?19:7);
+      // Only soften the unloaded knee after the second real contact.
+      // A new direction or an authored step releases the stance first.
+      const landed=ready&&!step&&request&&planted.L===request&&planted.R===request&&
+        !gait.pose.L.lift&&!gait.pose.R.lift;
+      this.rest=follow(this.rest,landed?request:0,dt,landed?6.7:13);
+      this.settled=sign(this.rest)*fade(abs(this.rest));
     }
     apply(p){
       const step=this.active;
       this.center=this.lean;
+      const settle=abs(this.settled);
+      p.y+=2.1*settle;
       for(const id of ['L','R']){
         const f=p[id],at=footprint(id,this.planted[id]);
+        if(this.settled*(id==='L'?-1:1)<0)f.pole+=.052*settle;
         if(step?.id===id){
           const s=id==='L'?-1:1;
           const {u,lift,tip}=stepCurve(step.time,step.load,step.load+step.duration);

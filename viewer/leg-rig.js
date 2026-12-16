@@ -44,6 +44,9 @@
         const hip=stage.body([CX+s*115*cos(yaw),1268]);
         hip[0]+=st.waistX*9;
         hip[1]+=(part?(p.core[1]-part.hip[1])*w*HEIGHT:0)+s*st.waistZ*18;
+        // Let the pelvis settle over the support leg. The ankle stays
+        // anchored and the distance constraints place the relaxed knee.
+        if(daily)hip[1]+=4.2*Math.max(0,-s*(stage.locomotion.pivot?.settled||0));
         hip[2]=part?(part.hip[2]-p.core[2])*w*SPAN:
           daily?-s*115*sin(yaw)*(stage.stance?.deep||0):0;
         leg.H=hip;

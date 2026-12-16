@@ -1,14 +1,16 @@
 # 亚丝娜的下一步
 
-在同一个画室里，先看[特写里的连续转头](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=portrait&panel=body&focus=1&gesture=turn)，再看[全身的转身侧望](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=full&panel=body&focus=1&gesture=pivot)。现有四张[双向侧脸原画](../source/asuna_refined/profiles/)已经能衔接一次完整回望。下一步值得细看的是近处的发丝、侧身时衣料的前后关系，以及脚步停下后的姿态。
+在同一个画室里，先看[特写里的连续转头](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=portrait&panel=body&focus=1&gesture=turn)，再看[半身展开双臂](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=bust&panel=body&focus=1&facing=profile-left&gesture=open_arms)和[全身转身侧望](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=full&panel=body&focus=1&gesture=pivot)。留意她朝窗边看去时，视线、肩膀和脚步是怎样接上来的。
 
 ## 从侧望到转身
 
-**特写** 先看 38° 到 45° 之间前发与编发的交接。按住脸颊缓慢来回拖，留意发际线、花饰和眼角有没有各走各的。若现有发束的角度仍然不够，再从[同一张母图](../source/asuna_refined/source/P00_master.jpg)单独补对应方向的中间角度。保留当前可动的眼睑和口型。
+![画室中，白银骑士向右转身、月白开衫向左展开双臂、编发与花簪随侧脸转动](assets/asuna-turn.jpg)
 
-**半身** 先用月白开衫试侧向的领口、袖笼、腰线和裙褶，再处理白银骑士的肩甲和衣摆。当前模型侧望时胸廓能跟到约 52°，衣服仍从正面投影。身体再多转一些，就需要补出近肩后面原本看不到的衣片。先试向窗边转身、抬手、回头三种姿势，再决定哪些衣片能在其他穿搭上复用。
+**特写** 耳后的短发已经跟随发根转动，发顶和鬓角分别对齐到四张[双向侧脸原画](../source/asuna_refined/profiles/)。缓慢转到 45° 至 52°，仍能看出两张画的刘海高光略有差别。下一步先对齐高光走向。如果需要补画，只从[同一张母图](../source/asuna_refined/source/P00_master.jpg)补对应的发束，保留可动的眼睑和口型。
 
-**全身** 让肩膀在站稳后放松，空闲侧的膝盖跟着微屈。衣摆、发梢和耳坠分先后停下来。鞋底的接触位置应保持稳定，直到下一次主动抬脚。
+**半身** 月白开衫有了[左右针织侧片](../source/asuna_daily/flow/cardigan.jpg)，白银骑士的肩甲随上臂转动，后摆从腰带下方垂落。现在胸廓最多跟到约 52°，手臂抬起时可以看到近侧腰线。若要继续增加角度，下一步是画出肩胛、后领和衣背，并让远侧手臂绕到身后。
+
+**全身** 转身前先换重心，落地后肩膀放松，空闲侧的膝盖微屈。下一步让她在刚迈步时听见另一边的声音，先看过去，等摆动脚着地再决定下一步往哪走。支撑脚要留在原处。
 
 ## 三个可以直接在现有场景里做的动作
 

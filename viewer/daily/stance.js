@@ -65,7 +65,7 @@
     constructor(){
       this.aim='front';this.lead=this.head=this.chest=this.hip=0;
       this.yaw=this.rate=this.intent=this.profile=this.blinkRest=0;this.turnBlink=false;
-      this.deep=this.relative=this.crossing=0;
+      this.deep=this.yoke=this.relative=this.crossing=this.release=0;
       this.dx=this.dy=this.neckX=this.neckY=0;
       this.sine=this.hipSin=0;this.cosine=this.hipCos=1;
     }
@@ -125,8 +125,11 @@
       this.gaze=clamp((this.lead-this.head)*1.42-this.head*.24+this.profile*.46,-.83,.83);
       return this;
     }
-    step(st,dt){
+    step(st,dt,load=0){
       st.profile=this.profile;
+      // The shoulder girdle settles a little later than the hip.
+      this.release=follow(this.release,Math.abs(load),dt,10.5);
+      if(this.release<1e-6)this.release=0;
       // The old 27-degree portrait and the registered side keys share
       // one turn clock. Without this handoff the low-pass gaze controller
       // can still be looking left as the right-hand profile is revealed.
@@ -149,6 +152,7 @@
       if(Math.abs(this.hip)<1e-6)this.hip=0;
       this.relative=yaw-this.chest;
       this.deep=fade((Math.abs(this.chest)-.465)/.43);
+      this.yoke=fade((Math.abs(this.chest)-.31)/.72);
       this.sine=Math.sin(this.chest);this.cosine=Math.cos(this.chest);
       this.hipSin=Math.sin(this.hip);this.hipCos=Math.cos(this.hip);
       this.at(514,608);
@@ -171,6 +175,17 @@
       const rib=this.deep*fade((y-642)/171)*(1-.86*belt);
       this.dx=d*(c-1)+s*(depth*curve-15*perspective*perspective+rib*45);
       this.dy=-d*s*(.078+.043*this.deep*(1-belt));
+      // The shoulder girdle rolls over the rib cage. Bring the near
+      // socket forward and wrap the far one behind the collar. This is
+      // shared by the humerus, the skin join and the upper seam. The neck
+      // pivot and waist stay fixed in the original skeleton.
+      const yoke=this.yoke*fade((y-637)/73)*fade((850-y)/129);
+      if(yoke){
+        const outer=fade(Math.abs(d)/176);
+        this.dx-=d*yoke*(.061+.033*outer);
+        this.dy-=d*s*yoke*.022;
+        this.dy+=this.release*outer*yoke*(4.8+clamp(d*s/89,-1,1)*2.1);
+      }
     }
     // Project after local sewing. Use the same displacement for every
     // overlapping garment at the same UV, irrespective of fabric physics.

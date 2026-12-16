@@ -31,13 +31,13 @@ const enforce=(s,trace)=>{
 };
 test('registered sheets, exact pixel hashes, both palms and all cut patterns',()=>{
   assert.deepEqual(DailyArt,require('../source/asuna_daily/bindings.json'));
-  assert.equal(Object.keys(parts).length,101);
+  assert.equal(Object.keys(parts).length,102);
   for(const [key,entry] of Object.entries(parts)){
     const bytes=readFileSync(new URL('../viewer/assets/asuna/daily/'+key+'.png',import.meta.url));
     assert.equal(createHash('sha256').update(bytes).digest('hex'),entry.hash,key);
     assert.equal(bytes.readUInt32BE(16),entry.w);assert.equal(bytes.readUInt32BE(20),entry.h);
   }
-  assert.equal(Object.keys(DailyPatterns).length,78);
+  assert.equal(Object.keys(DailyPatterns).length,79);
   const s=figure('knight');
   for(const [key,m] of Object.entries(DailyPatterns)){
     assert.ok([...s.viewer.layers,...s.extras].some(l=>l.src===m.src),key);

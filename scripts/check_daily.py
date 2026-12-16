@@ -169,10 +169,15 @@ def main():
     from preview import launch
     import voice
     import fitting
-    report = {'cloudRequests': False, 'mic': 'emulated', 'browser': 'Chromium', 'render': 'WebGL'}
+    report = {'cloudRequests': False, 'mic': 'emulated', 'audioOutput': 'virtual',
+              'browser': 'Chromium', 'render': 'WebGL'}
     with sync_playwright() as api:
+        # Muting alone may leave a decoded clip stuck at currentTime=0
+        # on hosts without an output device. Use Chromium's silent sink.
+        # Keep the actual WAV decoder, media clock and lip sync assertions.
         browser = api.chromium.launch(executable_path=os.environ.get('VIEWER_CHROME') or None,
-              args=['--mute-audio', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required',
+              args=['--mute-audio', '--disable-audio-output', '--enable-unsafe-swiftshader',
+                    '--autoplay-policy=no-user-gesture-required',
                     '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'])
         try:
             for case in cases if args.only == 'all' else (args.only,):

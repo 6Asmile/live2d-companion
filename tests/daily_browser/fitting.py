@@ -30,6 +30,7 @@ def check(page):
  parts=p.evaluate('DailyPatterns')
  counts=p.evaluate('''()=>Object.entries(DailyPatterns).map(([id,m])=>[id,[...avatar.layers,...avatar.stage.extras].filter(l=>l.src===m.src).length])''')
  assert all(n>0 for (_,n) in counts),counts
+ assert dict(counts)['celeste_panels']==2
  print('Registered PNG patterns',len(counts),'on',sum(n for (_,n) in counts),'live meshes')
  with p.expect_download() as downloaded:
   p.locator('#pieces-patterns').click()
@@ -46,6 +47,12 @@ def check(page):
   try: read('已载入')
   except:print('could not load',family,loaded());raise
   q=loaded();print(family,q,flush=True);assert q[0] and q[1]>=len(files) and q[3]==0
+  if family==parts['celeste_panels']['family']:
+   assert p.evaluate("""()=>{
+     const v=avatar,q=v.stage.byId,L=q.celeste_panel_L,R=q.celeste_panel_R;
+     return v.fitted.originals.has(L)&&v.fitted.originals.has(R)&&L.texture===R.texture&&
+       L.texture!==v.fitted.originals.get(L).texture&&L.mesh!==R.mesh;
+   }""")
   if family in custom:
    assert q[2] in p.evaluate('Object.keys(DailyWardrobe.presets)'),(family,q)
    p.locator('#pieces-remove').click();p.locator('#pieces-remove').click();read('已从本机移除')
