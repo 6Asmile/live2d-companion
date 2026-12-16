@@ -5,7 +5,7 @@
   'use strict';
   const modes=['original','dusk','candle','moon','normal','depth','material','albedo'];
   const tags={face:1,hair:2,skin:3,silk:4,wool:5,gem:6,plate:7,brocade:8,cloth:9,profile:10};
-  const uniforms=['relief','surfaceRect','material','mode','illumination','spot','floorLight','ink','feature','eyes','mimic','profileExtent',
+  const uniforms=['relief','surfaceRect','material','mode','illumination','spot','floorLight','clothArc','ink','feature','eyes','mimic','profileExtent',
     ...root.DailyShoulder.uniforms];
   const chunk=String.raw`
   uniform sampler2D u_relief;
@@ -15,6 +15,7 @@
   uniform vec4 u_illumination; // time, head yaw, pitch, relative key strength
   uniform vec4 u_spot; // model xy, local light strength, right-hand window
   uniform vec3 u_floorLight;
+  uniform vec4 u_clothArc; // chest, hip, trailing hem, surface group
   uniform float u_ink;
   ${root.DailyPortrait.chunk}
   ${root.DailyShoulder.chunk}
@@ -85,6 +86,26 @@
       float wrap=u_material==10?.22:face?.49:hair?.26:.23;
       N.xy+=vec2(u_illumination.y,-u_illumination.z)*wrap;
     }
+    // Transport the fine knit normals with the curved torso. At the
+    // waistband use the same pelvis and trailing angle as the pleats.
+    float occlusion=1.;
+    if(u_clothArc.w>0.){
+      bool train=u_clothArc.w==4.;
+      bool skirt=u_clothArc.w==3.||train;
+      float waist=skirt?1.:smoothstep(774.,1138.,v_uv.y*1536.);
+      float drop=skirt?smoothstep(.09,.93,uv.y):0.;
+      float yaw=mix(u_clothArc.x,u_clothArc.y,waist)+drop*u_clothArc.z;
+      if(train)yaw*=-1.;
+      float side=clamp(skirt?(uv.x-.5)*2.:(v_uv.x-.502)*5.7,-1.,1.);
+      float nearSide=max(0.,-yaw*side);
+      N.x+=yaw*(.46-.21*side*side)+side*nearSide*.29;
+      N.y+=.076*yaw*side*(1.-waist)-.09*drop*abs(yaw);
+      if(u_clothArc.w==2.){
+        float hollow=1.-smoothstep(724.,985.,v_uv.y*1536.);
+        occlusion-=.055+.12*hollow+.085*max(0.,yaw*side);
+        N.x+=side*.22;
+      }
+    }
     N=normalize(N);
     if(u_mode==4)return N*.5+.5;
     if(u_mode==5)return vec3(depth);
@@ -149,7 +170,7 @@
       gleam+=2.3*pow(max(0.,facet),8.);
     }
     vec3 spec=key*flux*sheen*gleam*min(vec3(.82),dist*F*visibility*nl);
-    vec3 rgb=albedo*albedo*(fill*ao+key*(flux*diffuse)) + rim*edge*albedo+spec;
+    vec3 rgb=albedo*albedo*(fill*ao+key*(flux*diffuse))*occlusion + rim*edge*albedo+spec;
     rgb=sqrt(max(vec3(.0),rgb));
     // Preserve fine dark ink and the chroma of the original painting.
     float line=smoothstep(.02,.35,max(albedo.r,max(albedo.g,albedo.b)));
@@ -222,6 +243,13 @@
       if(choice>0&&(viewer.lightMode||choice===tags.face||choice===tags.profile))gl.uniform4fv(u.surfaceRect,layer.reliefRect||data.rect);
     }
     gl.uniform1i(u.material,choice);
+    const cloth=viewer.lightMode&&viewer.stage?.tailoring;
+    const group=!cloth?0:layer.part==='celeste_panels'?2:
+      layer.sewn||layer.material==='torso'||layer.material==='shoulder'?1:
+      layer.part==='celeste_skirt'||layer.id==='skirt_both'?3:layer.slot==='tail'?4:0;
+    if(group)gl.uniform4f(u.clothArc,cloth.chest,cloth.hip,cloth.twist,group);
+    else if(viewer.clothBound)gl.uniform4f(u.clothArc,0,0,0,0);
+    viewer.clothBound=group;
     gl.uniform1i(u.feature,viewer.usePortrait?root.DailyPortrait.kind(layer):0);
     root.DailyShoulder.bind(viewer,layer);
   }

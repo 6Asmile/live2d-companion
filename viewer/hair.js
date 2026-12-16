@@ -292,7 +292,7 @@
       if(dt>.15)this.reset();
       dt=clamp(dt,1e-5,1/15);
       const roll=.82*st.faceZ+.35*st.bodyZ;
-      const x=(st.charX||0)+(st.travelX||0)+.019*st.bodyX+.14*st.bodyZ+.12*roll+.045*st.faceX;
+      const x=(st.charX||0)+(st.travelX||0)+.019*st.bodyX+.14*st.bodyZ+.12*roll+.045*st.faceX+.028*(st.sideTravel||0);
       const y=-(st.charY||0)+(st.travelY||0)+(st.bounceY||0)-.01*(st.breath||0)-.023*st.faceY;
       const vx=this.ready?clamp((x-this.x)/dt,-1.25,1.25):0;
       const vy=this.ready?clamp((y-this.y)/dt,-.9,.9):0;

@@ -25,6 +25,7 @@ const names={
   back_center:'中间后发',mouth_closed:'闭嘴',blush:'脸红',floor:'落地阴影',
 };
 function label(q){
+  if(q.part==='celeste_panels')return (q.id.endsWith('_L')?'左':'右')+'针织侧片  ['+q.id+']';
   let key=q.part||q.id;
   const side=q.side==='L'?'角色右 · ':q.side==='R'?'角色左 · ':'';
   let l=names[key]||key;

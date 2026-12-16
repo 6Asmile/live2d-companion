@@ -34,7 +34,7 @@ def groups():
     yield '长裤', 'daily', 'thigh', 'tights', 'sock_thigh'
     yield '长裤', 'daily', 'socks', 'tights', 'sock_tights'
     yield '月白', 'daily', 'top', 'celeste', 'celeste_top celeste_bow celeste_necklace'
-    yield '月白', 'daily', 'sleeves', 'celeste', 'celeste_left celeste_right celeste_upperL celeste_lowerL celeste_upperR celeste_lowerR'
+    yield '月白', 'daily', 'sleeves', 'celeste', 'celeste_left celeste_right celeste_panels celeste_upperL celeste_lowerL celeste_upperR celeste_lowerR'
     yield '月白', 'daily', 'lower', 'celeste', 'celeste_skirt'
     yield '训练', 'daily', 'top', 'training', 'training_top'
     yield '训练', 'daily', 'lower', 'training', 'practice_shorts'
@@ -57,6 +57,7 @@ GUIDE = """日常版 · 衣片模板
 L 和 R 按画面左右命名。两边共用单张图的部件会自动镜像。肩饰与后摆分左右。
 银边短靴含六个角度，跑鞋与皮鞋各两个，玛丽珍、银蝶高跟与奶咖踝靴各三个。玛丽珍与银蝶的脚背蒙版按袜子着色。只替换一个角度时，未替换的角度继续使用内置图。
 学院长袖由 sailor_upper、sailor_bridge、sailor_lower 拼接，短袖只用 sailor_upper。
+月白开衫的 celeste_panels 保留左右两片，分别接在前襟后面。保留中间的透明间隔和袖窿上沿。
 上衣和训练短裤可以单独替换。大腿、护膝、小腿和鞋面分开选。大腿与膝部选择「跟随小腿」会恢复原套装的连动。\n自定义衣片存在当前浏览器及端口的本机存储。重要搭配请另行导出备份。
 """
 

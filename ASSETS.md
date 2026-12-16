@@ -14,6 +14,12 @@
 - `viewer/assets/asuna/stage/score.json` 是两套新编单人练习数据，动作解算见 `viewer/stage-motion.js`。`scripts/rhythm.js` 生成两种速度的练习伴奏。预设名称标示风格来源，未附电影片段、原曲、原唱或他人的舞蹈录屏。
 - `viewer/assets/asuna/stage/audio/` 中的中文开场和收尾采用 Windows Microsoft Yaoyao 本机合成。语音来源及文本见 `playlist.json`。本地选择的伴奏和个人录音只在浏览器页面内使用。
 
+## 月白开衫的针织侧片
+
+左右袖窿下方增加了两块独立布片。参考图是已登记的 [Forge 针织上袖](viewer/assets/asuna/daily/celeste_upperL.png)，原图和署名见下文的月白系列。[Google Flow 原图](source/asuna_daily/flow/cardigan.jpg) 为 1752 × 2336 像素的双片绿幕图。[生成记录](source/asuna_daily/flow/cardigan.json) 保存提示词、设置与两张图的 SHA-256。
+
+[登记脚本](scripts/register_cardigan.cjs) 校验原图，去掉绿幕，按袖窿、腰线和下摆对齐针织纹理。运行 `node scripts/daily-art.cjs` 会写入 [透明版型](viewer/assets/asuna/daily/celeste_panels.png) 和 [定位表](source/asuna_daily/bindings.json)。网页与模板共用这张图，PSD 的「16 月白开衫」组保留两片各自的图层。
+
 ## 双向侧脸
 
 [四张原图](source/asuna_refined/profiles/) 在同一个 Google Flow 项目里分别从 [P00_master.jpg](source/asuna_refined/source/P00_master.jpg) 编辑。每张为 1752 × 2336 像素，保留下载时的 JPEG 文件。[生成记录](source/asuna_refined/profiles/prompts.json) 保存所用的 Nano Banana 3 设置、四条提示词和文件校验值。L、R 指画面左、右，55° 和 90° 指绑定的目标角度。

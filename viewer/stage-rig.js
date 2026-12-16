@@ -362,7 +362,7 @@
       this.px=pivot.x*1024;this.py=pivot.y*1536;
       const theta=st.bodyZ*.45;
       this.frame=frame([this.px+st.bodyX*.028*1024,this.py+(st.bounceY-st.breath*.01)*1536],-theta,0,1);
-      this.stance?.step(st,dt);
+      this.stance?.step(st,dt,this.locomotion?.pivot?.settled);
       this.legs.step(this,st,dt);
       // Solve the hand at the chin first. Its elbow is the other hand's
       // contact target on this same tick, regardless of handedness.
@@ -380,6 +380,9 @@
         const target=this.daily?clamp(delta*(.84+fade((abs(delta)-.28)/1.18)*.13),-1.64,1.64):delta*.82;
         a.drape=lerp(a.drape??target,target,1-Math.exp(-dt*(this.daily?27:16)));
         const ornamental=base+(this.daily?a.drape:target);
+        const recede=a.sign*(this.stance?.sine||0);
+        a.plateWidth=1-(this.stance?.deep||0)*recede*(recede>0?.206:.054)*
+          (1-.74*fade((abs(delta)-.24)/1.24));
         const length=this.daily?Math.max(.64,a.uScale*(1-.054*fade((abs(delta)-.54)/1.38))):1;
         a.plate=frame([a.S[0],lerp(joint[1],a.S[1],.68)],ornamental,a.sign*a.rest[0],length);
       }
@@ -408,12 +411,16 @@
     // garment physics on the arm without moving the shoulder joint twice.
     upper(layer,u,v,out,k){
       const a=this.arms[layer.side],sx=a.art.shoulder[0],sy=a.art.shoulder[1];
-      const m=layer.material==='shoulder'?a.plate:a.upp,x=u*1024,y=v*1536;
+      const plate=layer.material==='shoulder',m=plate?a.plate:a.upp,x=u*1024,y=v*1536;
       const dx=x-this.px,dy=y-this.py,q=this.frame;
       const fx=out[k]*1024-(q[0]+q[2]*dx+q[3]*dy),fy=out[k+1]*1536-(q[1]+q[4]*dx+q[5]*dy);
-      out[k]=(m[0]+m[2]*(x-sx+fx)+m[3]*(y-sy+fy))/1024;
-      out[k+1]=(m[1]+m[4]*(x-sx+fx)+m[5]*(y-sy+fy))/1536;
-      if(this.daily&&layer.material==='shoulder'){
+      // Project the badge in the plate's own frame. The trim keeps its
+      // length as the far plate turns away and its width foreshortens.
+      const width=plate&&this.daily?a.plateWidth:1;
+      const across=(x-sx+fx)*width;
+      out[k]=(m[0]+m[2]*across+m[3]*(y-sy+fy))/1024;
+      out[k+1]=(m[1]+m[4]*across+m[5]*(y-sy+fy))/1536;
+      if(this.daily&&plate){
         const f=fade((y-sy+49)/119);
         this.stance?.at(x,y);
         const tx=q[0]+q[2]*dx+q[3]*dy+(this.stance?.dx||0),ty=q[1]+q[4]*dx+q[5]*dy+(this.stance?.dy||0);
@@ -459,6 +466,7 @@
     // changes across a row, never along a shared seam at the temple.
     wisp(gl,l,st){
       const parent=this.viewer.layers.find(p=>p.id===l.parentId);
+      if(parent.opacity===0&&!st.contact){l.opacity=0;return;}
       const rig=this.viewer.hairRig,main=rig.chains[parent.id],guide=rig.strands[parent.id][l.strand];
       const side=main.side,inner=l.strand===1;
       const {mesh}=l,src=parent.mesh.deformedPos,dest=mesh.deformedPos;
@@ -515,8 +523,11 @@
           sx=2.72;sy=.57;ox=oy=48;l.opacity=leg.contactShade;break;
         case 'skirt':
           m=frame(this.legs.waist,-this.legs.lean,0,1);break;
-        case 'tail':
-          m=frame(this.body(AsunaStageParts.joints['tail_'+side]),-this.legs.lean,0,1);break;
+        case 'tail':{
+          const hook=AsunaStageParts.joints['tail_'+side],anchor=this.body(hook);
+          if(this.tailoring)this.stance.joint(hook[0],hook[1],anchor);
+          m=frame(anchor,-this.legs.lean,0,1);break;
+        }
       }
       if(l.mirror)sx*=l.mirror;
       if(this.daily&&!this.baseOnly&&!this.hiddenParts?.has('arm_'+(side==='L'?'left':'right'))&&l.part==='base_lower'&&['sport','knight','sailor','iris','amber','celeste'].includes(this.gear.sleeves))sx*=.79;
@@ -548,6 +559,7 @@
       // embroidered brocade is heavier and keeps its shape longer.
       const silk=l.silk&&this.viewer.toggles?.physics!==false?cloth:0;
       const satin=l.part==='satin_skirt';
+      const pleats=this.tailoring&&(l.part==='celeste_skirt'||l.id==='skirt_both');
       const drift=silk?clamp(this.legs.tail/1.32-this.legs.swing,-88,88)*silk:0;
       const hem=silk&&this.tailoring?.border?.id===l.id?this.tailoring.border:null;
       const flow=drift+.26*this.legs.swing*silk;
@@ -751,7 +763,13 @@
           }
         }
         x*=depthScale;
-        if(slot==='skirt'&&this.stance){
+        if(this.tailoring&&slot==='tail'){
+          this.tailoring.train((u*width-ox)*sx,(v*height-oy)*sy,s,delta);
+          x+=delta[0];y+=delta[1];
+        }else if(pleats){
+          this.tailoring.skirt((u*width-ox)*sx,(v*height-oy)*sy,l.id==='skirt_both',delta);
+          x+=delta[0];y+=delta[1];
+        }else if(slot==='skirt'&&this.stance){
           const f=1-.66*fade((y-30)/360);
           const a=this.stance;
           y-=x*a.hipSin*.078*f;

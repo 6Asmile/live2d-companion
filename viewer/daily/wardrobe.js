@@ -9,6 +9,7 @@
   // same artboard space as the WebGL fragment and the hand picker.
   function covered(pass,x,y){
     const [cx,cy,s,edge]=pass.depthCut;
+    if(Math.abs(s)>1)return .5*s*(x-cx)+.64*(cy-y)<edge;
     const along=clamp((y-cy)/650,-.21,1.4);
     return s*(x-cx)<edge+along*(75-38*along);
   }
@@ -90,10 +91,13 @@
     }
     for(const set of ['base_core','collar_bridge','training_top','sailor_top','sport_top','amber_top','iris_top','pearl_top','lilac_top','satin_top','jade_top'])add(set,null,'bodice','bodice',
       {material:'torso',bbox:topBox,cols:28,rows:36,deformType:'body_base'});
-    for(const part of ['top','bow','necklace','left','right']){
-      add('celeste_'+part,null,'bodice','bodice',{material:'torso',bbox:topBox,
-        cols:34,rows:44,deformType:'body_base',sewn:true});
-    }
+    const sewn={material:'torso',bbox:topBox,cols:34,rows:44,deformType:'body_base',sewn:true};
+    for(const part of ['top','bow','necklace','left','right'])
+      add('celeste_'+part,null,'bodice','bodice',sewn);
+    // Cut in the empty space between the plackets. One texture and one
+    // pressure surface, independent occlusion at each armhole.
+    for(const hand of sides)add('celeste_panels',null,'bodice','bodice',{...sewn,
+      id:'celeste_panel_'+hand,clipUV:hand==='L'?[0,0,.5,1]:[.5,0,1,1]});
     for(const part of ['spray','earL','earR']){
       add('celeste_'+part,null,'jewel','jewel',{cols:2,rows:3,jewel:part});
     }
@@ -172,7 +176,7 @@
     const near=stage.legs.front;
     const angle=stage.stance?.profile||0;
     // The far temple passes the cheek before its long lock reaches the
-    // nose. Move the wisps with their parent, keeping both above the coat.
+    // shoulder. Keep its wisps in the same depth pass throughout.
     const away=Math.abs(angle)>.234?(angle<0?'L':'R'):null;
     const receding=[];
     for(const side of sides)ordered.push(q['shadow_'+side]);
@@ -199,7 +203,6 @@
         }
       }
     }
-    if(receding.length)face.unshift(...receding);
     const decorated=g.top==='celeste'&&!stage.baseOnly&&!stage.hiddenParts?.has('celeste_top');
     const ornaments=!stage.baseOnly&&(stage.performance?.jewels??decorated);
     if(ornaments){
@@ -223,7 +226,7 @@
     // The far sleeve and its placket rotate around the same side seam.
     // Paint the opaque reverse pass first. Where the chest covers it,
     // roll the front pass away over the arc, with no new skinning pass.
-    function cover(layer,dest,amount){
+    function cover(layer,dest,amount,side=far,lock=false){
       if(amount<=.001){dest.push(layer);return;}
       behind.push(layer);
       if(amount>=.999)return;
@@ -232,11 +235,18 @@
         pass=Object.assign(Object.create(layer),{originalLayer:layer,depthCut:new Float32Array(4)});
         covers.set(layer,pass);
       }
-      const arm=stage.arms[far],cut=pass.depthCut;
-      cut[0]=arm.S[0];cut[1]=arm.S[1];cut[2]=arm.sign;
-      cut[3]=-157+amount*315;
+      const arm=stage.arms[side],cut=pass.depthCut;
+      cut[0]=arm.S[0];cut[1]=arm.S[1];cut[2]=arm.sign*(lock?2:1);
+      cut[3]=lock?-340+amount*505:-157+amount*315;
       late.add(layer);
       dest.push(pass);
+    }
+    if(receding.length){
+      // First slip behind the jaw, then travel around the shoulder.
+      // During a reversal the head can lead the chest by several frames.
+      const above=[],over=fade((Math.abs(angle)-.381)/.271);
+      for(const l of receding)cover(l,above,over,away,true);
+      face.unshift(...above);
     }
     if(joined){
       if(body.arm_left.visible)(far==='L'?behind:ordered).push(q.base_upper_L);
@@ -287,6 +297,9 @@
         }
       }
     }else ordered.push(body.neck);
+    if(torso&&g.sleeves==='celeste'){
+      for(const side of sides)cover(q['celeste_panel_'+side],ordered,far===side?turn:0);
+    }
     const depth=stage.arms.L.W[2]>stage.arms.R.W[2]?['R','L']:['L','R'];
     if(stage.action?.name==='sleeve'&&stage.action.side!==depth[0])depth.reverse();
     for(const side of depth){

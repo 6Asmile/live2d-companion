@@ -190,7 +190,11 @@
       const dx=demo?this.delivery.dx:grip?Math.tanh((c.dx||0)*8*drag)*weight:0;
       const dy=demo?this.delivery.dy:grip?Math.tanh((c.dy||0)*8*drag)*weight:0;
       const t=Math.min(Math.max(dt,0),.1),ready=this.prev!==null;
-      const angle=(st.faceX||0)*.67+(st.faceZ||0)*.90+(st.bodyZ||0)*.42+(st.bodyX||0)*.1;
+      // The frontal face stops rotating at the temple. Continue driving
+      // secondary motion from the head's remaining travel to the side.
+      const profile=st.profile||0;
+      st.sideTravel=Math.sign(profile)*fade(Math.abs(profile));
+      const angle=(st.faceX||0)*.67+st.sideTravel*.58+(st.faceZ||0)*.90+(st.bodyZ||0)*.42+(st.bodyX||0)*.1;
       const speed=ready&&t>0?clamp((angle-this.prev)/t,-3.7,3.7):0;
       this.prev=angle;
       st.articulation=this.tone;st.wave=this.wave;

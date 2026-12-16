@@ -496,7 +496,7 @@ test('skin at the bent elbow uses the same extension on both sides of the seam',
   }
 });
 
-test('the far lock passes behind the cheek with its wisps and the earring tucks behind the near lock',()=>{
+test('the far lock and its wisps pass behind the cheek then the collar, keeping the near earring under the lock',()=>{
   const s=rigAt('portrait');
   s.equip('celeste',false);tick(s);
   s.viewer.hasStencil=true;
@@ -509,7 +509,8 @@ test('the far lock passes behind the cheek with its wisps and the earring tucks 
     const index=id=>{assert.ok(ids.includes(id),id);return ids.indexOf(id);};
     for(const id of ['wisp_'+far+'_0','wisp_'+far+'_1','front_side_'+far]){
       assert.ok(index(id)<index('head_base'));
-      assert.ok(index(id)>index('celeste_top'));
+      if(angle<=55)assert.ok(index(id)>index('celeste_top'));
+      else assert.ok(index(id)<index('collar_bridge'));
     }
     assert.ok(index('profile_cap')<index('celeste_ear'+close));
     assert.ok(index('celeste_ear'+close)<index('profile_lock'));
@@ -573,6 +574,43 @@ function layer(d){
   for(let j=0;j<=d.rows;j++)for(let i=0;i<=d.cols;i++)uv.push(i/d.cols,j/d.rows);
   return {...d,mesh:{baseUV:uv,deformedPos:new Float32Array(uv.length)}};
 }
+test('the short temple and longer nape finish inside their own cut, mirrored for picking',()=>{
+  for(const flipProfile of [false,true]){
+    const cap={profile:'cap',flipProfile};
+    const pick=(u,v)=>Profile.visible(null,cap,0,0,flipProfile?1-u:u,v,1);
+    near(pick(.537,.606),1);
+    near(pick(.537,.71),0);
+    near(pick(.90,.69),1);
+    near(pick(.90,.86),0);
+    for(const u of [.52,.76,.92]){
+      let old=1;
+      for(let i=600;i<900;i++){
+        const now=pick(u,i/1000);
+        assert.ok(now<=old&&old-now<.017);
+        old=now;
+      }
+    }
+  }
+});
+test('the new flyaway meets the moving painted root before the old tip is occluded',()=>{
+  const l=layer(Profile.descriptors().find(d=>d.profile==='tail'));
+  Object.assign(l.mesh,{cols:l.cols,rows:l.rows});
+  const viewer={gl:{bindBuffer(){},bufferSubData(){}}};
+  const back={bbox:[0,0,1,1],mesh:{cols:1,rows:1,deformedPos:[.02,.01,1.02,.01,.02,1.01,1.02,1.01]}};
+  for(const t of [.13,.157,.174]){
+    const p=pose(-t),old=Profile.visible(p.sweep,{id:'back_right'},0,0,710/1024,429/1536);
+    p.backLayer=back;
+    Profile.deform(viewer,l,{sidePose:p,pHair:0,time:0});
+    assert.ok(l.opacity>0&&old===1);
+    const knot=DailyPerformance.follow(...Profile.marker(l,544,230),[]);
+    near(knot[0],674+1024*.02,.2);near(knot[1],355+1536*.01,.25);
+  }
+  for(let i=110;i<265;i++){
+    const p=pose(-i/1000);
+    const out=Profile.visible(p.sweep,{id:'back_right'},0,0,710/1024,429/1536);
+    near(Math.max(out,p.tail),1);
+  }
+});
 test('opposite crown paint orders agree with an isolated depth pass on every turn',()=>{
   const parts=Profile.descriptors().filter(d=>d.profile==='cap');
   const [front,back]=parts.map(layer);

@@ -34,6 +34,7 @@
     add('月白 · 领结和项链',is('celeste_bow','celeste_necklace'));
     add('月白 · 耳坠和发饰',l=>l.slot==='jewel');
     add('针织前襟',is('celeste_left','celeste_right'));
+    add('针织侧片',is('celeste_panels'));
     add('肩饰',l=>l.material==='shoulder');
     add('衣袖与护臂',l=>['cap','fore','sleeve'].includes(l.slot)&&!l.part?.startsWith('base_')||l.role==='knightUpper');
     add('外裙与短裤',l=>l.slot==='skirt'&&l.part!=='cover'||l.part==='practice_shorts');

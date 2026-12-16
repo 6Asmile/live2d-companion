@@ -32,6 +32,8 @@ python -B scripts/serve_asuna.py
 
 试试让她在[画室里转身侧望](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=full&panel=body&focus=1&gesture=pivot)。她先转动视线，重心移到一侧，另一只脚顺势迈出半步。想换个方向，在 **动作 → 日常** 里切换「角色侧别」再播放。转到一半也可以拖住脸颊，松手后她会接着看过去。
 
+[向左侧望，展开双臂](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=bust&panel=body&focus=1&facing=profile-left&gesture=open_arms)。袖窿下方露出一段麻花针织。点一下「正面」，看编发绕过耳侧，衣襟跟着肩膀转回来。
+
 回到[教室的过道](http://127.0.0.1:8937/?scene=classroom&look=celeste&view=full&panel=lighting&focus=1)，在空白处横向拖动，让她经过前排课桌。点 **脚步** 可以单独看脚跟离地和落下时的变化。
 
 ## 穿搭和互动

@@ -34,6 +34,7 @@ function smooth(a,w,h,rad){
   return out;
 }
 function classify(key){
+  if(key==='celeste_panels')return ['wool',.86,.25];
   if(key==='profile_cheek')return ['profile',.74,1];
   if(key.startsWith('profile_'))return ['hair',.41,.49];
   if(key==='head_base')return ['face',.74,1];
@@ -171,7 +172,7 @@ async function main(){
     const [kind,rough,scale]=classify(key),im=await loadImage(path.join(root,src));
     const f=Math.min(scale,(key.startsWith('celeste_')?536:key==='head_base'?500:298)/Math.max(im.width,im.height));
     let u=0,v=0,s=1,t=1,bmp=im;
-    if(key.startsWith('celeste_')&&im.width===912){
+    if(key.startsWith('celeste_')&&key!=='celeste_panels'&&im.width===912){
       const dims={celeste_top:[128,72,652,804],celeste_bow:[340,206,236,244],celeste_necklace:[289,50,340,196],
         celeste_left:[5,65,328,1140],celeste_right:[572,181,330,1016]};
       const [x,y,w,h]=dims[key];
@@ -184,7 +185,7 @@ async function main(){
   let x=gap,y=gap,depth=0;
   // Append to the spare part of the final row. Existing registered
   // materials retain their map coordinates, even in cached clients.
-  const group=e=>Number(e.key.startsWith('profile_'));
+  const group=e=>e.key==='celeste_panels'?2:Number(e.key.startsWith('profile_'));
   for(const l of entries.sort((a,b)=>group(a)-group(b)||b.h-a.h)){
     if(x+l.w+gap>A){x=gap;y+=depth+2*gap;depth=0;}
     if(y+l.h+gap>A)throw Error('Material atlas full at '+l.key+' row '+y);

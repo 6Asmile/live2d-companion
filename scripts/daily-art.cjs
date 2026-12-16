@@ -475,6 +475,7 @@ async function build(){
   g.drawImage(r,0,0);record('glove_R',arm,{source:'upper_R'});
   await require('./atelier.cjs')({canvas,loadImage,src,record,scaleTo,measure,handSpecs,Path2D,images,paint});
   await require('./forge-art.cjs')({canvas,src,loadImage,record,Path2D});
+  await require('./register_cardigan.cjs')({canvas,src,loadImage,record});
   const manifest={version:1,space:rig.space,handSpecs,parts};
   fs.writeFileSync(path.join(src,'bindings.json'),JSON.stringify(manifest,null,2)+'\n');
   fs.writeFileSync(path.join(dst,'bindings.js'),'window.DailyArt='+JSON.stringify(manifest)+';\n');

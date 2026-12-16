@@ -107,12 +107,13 @@ def export(port: int, destination: Path, scratch: Path):
                                       args=['--mute-audio', '--enable-unsafe-swiftshader'])
         try:
             page = browser.new_page(viewport={'width': 2330, 'height': H}, device_scale_factor=1)
+            # Stop only the avatar clock before its first frame. A variable
+            # number of idle ticks leaves different velocities in the hair
+            # springs even after the 61 fixed steps in BOOT.
             page.add_init_script("""const raf=window.requestAnimationFrame;
-              window.requestAnimationFrame=f=>window.freeze&&f.toString().includes('this.loop')?0:raf(f)""")
+              window.requestAnimationFrame=f=>f.toString().includes('this.loop')?0:raf(f)""")
             page.goto('http://127.0.0.1:%d/' % port)
-            page.wait_for_function('window.avatar?.stage?.daily && avatar.stage.drawList')
-            page.evaluate('window.freeze=true')
-            page.wait_for_timeout(100)
+            page.wait_for_function('window.avatar?.stage?.daily && avatar.currentChar && window.DailyPanel')
             page.evaluate(BOOT, [W, H])
 
             def capture(section, spec):

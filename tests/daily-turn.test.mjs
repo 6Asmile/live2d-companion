@@ -23,6 +23,105 @@ function controller(hz=60,tempo=1,side='L',look='celeste'){
   return {s,a,p,tick};
 }
 
+test('cardigan side seams roll behind the ribs without turning a mesh triangle inside out',()=>{
+  for(const side of ids){
+    const {s,a,tick}=controller(60,1,side);
+    const panel=s.byId['celeste_panel_'+side],{cols,rows,bbox}=panel;
+    const [x,y,x1,y1]=bbox,stride=(cols+1)*2;
+    const uv=new Float32Array(stride*(rows+1)),pos=new Float32Array(uv.length);
+    for(let i=0;i<=rows;i++)for(let j=0;j<=cols;j++){
+      const k=i*stride+j*2;
+      uv[k]=x+(x1-x)*j/cols;uv[k+1]=y+(y1-y)*i/rows;
+    }
+    const area=(a,b,c)=>((pos[b]-pos[a])*(pos[c+1]-pos[a+1])-
+      (pos[c]-pos[a])*(pos[b+1]-pos[a+1]))*1024*1536;
+    s.settings.hold=true;s.gesture('stretch',side);
+    for(const target of ['profile-left','profile-right','front']){
+      a.face(target);
+      for(let i=0;i<165;i++){
+        tick();
+        if(i%6)continue;
+        pos.set(uv);
+        for(let k=0;k<pos.length;k+=2){
+          s.tailoring.vertex(panel,uv[k],uv[k+1],pos,k);
+          a.cloth(uv[k],uv[k+1],pos,k);
+        }
+        const k=23*stride,span=pos[k+cols*2]-pos[k],mid=pos[k+cols];
+        s.tailoring.wrap({cols,rows,baseUV:uv,deformedPos:pos});
+        near(pos[k+cols],mid);
+        if(a.deep>.95)assert.ok(pos[k+cols*2]-pos[k]<.9*span);
+        for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
+          const i=r*stride+c*2;
+          if(Math.min(area(i,i+2,i+stride),area(i+stride+2,i+stride,i+2))<=0)
+            assert.fail([side,target,a.yaw,c,r].join('/'));
+        }
+      }
+      const paint=s.order(s.viewer.layers).map(l=>l.id),index=paint.indexOf(panel.id);
+      assert.ok(index>=0&&index<paint.indexOf('celeste_upper_'+side));
+      if(target!=='front')assert.equal(index<paint.indexOf('celeste_top'),target.endsWith(side==='L'?'left':'right'));
+    }
+    for(const look of ['silk','knight']){
+      s.equip(look,false);tick();
+      assert.ok(!s.order(s.viewer.layers).some(l=>l.part==='celeste_panels'));
+    }
+  }
+});
+
+test('a knight turn foreshortens only the far badge and swings the train behind the pleats',()=>{
+  const {s,a,tick}=controller(60,1,'L','knight');
+  const t=s.tailoring;
+  for(const dir of [-1,1,0]){
+    a.face(dir<0?'profile-left':dir?'profile-right':'front');
+    for(let i=0;i<180;i++)tick();
+    const nearPlate=s.arms[dir<0?'R':'L'],farPlate=s.arms[dir<0?'L':'R'];
+    const front=[],back=[],pin=[];
+    t.skirt(0,390,true,front);
+    t.train(0,900,1,back);
+    t.train(0,0,1,pin);
+    near(pin[0],0);near(pin[1],0);
+    if(!dir){
+      near(farPlate.plateWidth,1);near(nearPlate.plateWidth,1);
+      near(back[0],0,.01);near(front[0],0,.01);
+      continue;
+    }
+    assert.ok(farPlate.plateWidth>.78&&farPlate.plateWidth<.94);
+    assert.ok(nearPlate.plateWidth>=1&&nearPlate.plateWidth<1.06);
+    assert.ok(front[0]*dir>30&&back[0]*dir< -30);
+    // Moving the hem must leave the waist attachment on both sides.
+    for(const side of [-1,1]){
+      const pivot=[],again=[],twist=t.twist;
+      t.train(110*side,0,side,pivot);
+      t.twist=.12*dir;
+      t.train(110*side,0,side,again);
+      assert.deepEqual(again,pivot);
+      t.twist=twist;
+    }
+  }
+});
+
+test('pleat delay follows the hip, never the draw rate or a disabled spring',()=>{
+  for(const hz of [24,60,144]){
+    const {s,a,tick}=controller(hz);
+    const t=s.tailoring,point=y=>{const q=[];t.skirt(90,y,false,q);return q};
+    a.face('profile-left');
+    let lag=0;
+    for(let i=0;i<hz*2;i++){
+      tick();
+      lag=Math.max(lag,t.twist);
+      const belt=point(0),hem=point(580),delay=t.twist;
+      t.twist=0;
+      assert.deepEqual(point(0),belt);
+      if(delay>.01)assert.ok(Math.hypot(...point(580).map((v,i)=>v-hem[i]))>.25);
+      t.twist=delay;
+    }
+    assert.ok(lag>.02&&lag<.2);
+    near(t.twist,0,.001);
+    a.face('profile-right');for(let i=0;i<hz*.42;i++)tick();
+    assert.ok(t.twist<-.01);
+    s.viewer.toggles={physics:false};tick();near(t.twist,0);
+  }
+});
+
 function contacts(s,tick){
   const legs=s.legs.sides;
   const origin=legs.map(l=>[l.world[0],l.world[2]]);
@@ -60,6 +159,25 @@ function contacts(s,tick){
   };
 }
 
+test('at startup only the equipped turning shoes are prepared, keeping fixed feet lazy',()=>{
+  for(const look of ['celeste','knight','sport']){
+    const {s}=controller();
+    s.equip(look,false);
+    const calls=[];
+    for(const l of s.extras)l.prepare=()=>{calls.push(l.id);l.prepare=null;};
+    for(const [quiet,planted,baseOnly] of [[true,false,false],[false,true,false],[false,false,true]]){
+      s.quiet=quiet;s.settings.planted=planted;s.baseOnly=baseOnly;
+      DailyForms.prepareShoes(s);
+    }
+    assert.deepEqual(calls,[]);
+    s.baseOnly=false;
+    DailyForms.prepareShoes(s);
+    DailyForms.prepareShoes(s);
+    const views=look==='sport'?['side']:['turn','side'];
+    assert.deepEqual(calls,views.flatMap(id=>['L','R'].map(side=>s.gear.shoes+'_'+id+'_'+side)));
+  }
+});
+
 test('a requested step prepares just the lead shoe over two frontal frames',()=>{
   for(const facing of ['profile-left','profile-right','oblique-left','pinned','quiet']){
     const {s,a,tick}=controller();
@@ -88,10 +206,50 @@ test('a sustained sweep shifts weight, takes six supported steps and returns to 
     const {s,p,a,tick}=controller(hz,speed);
     const trace=contacts(s,tick);
     p.play('turn',s);
-    for(let i=0;i<hz*(7/speed+1);i++)trace.step();
+    const pivot=s.locomotion.pivot;
+    let lean=pivot.lean,rate=0,peak=0;
+    for(let i=0;i<hz*(7/speed+1);i++){
+      const before=trace.lifts.length;
+      trace.step();
+      const next=(pivot.lean-lean)*hz;
+      peak=Math.max(peak,Math.abs(next-rate)*hz);
+      lean=pivot.lean;rate=next;
+      if(trace.lifts.length>before){
+        const support=trace.lifts.at(-1)==='L'?1:-1;
+        assert.ok(lean*support>48,'load the supporting foot before take-off');
+      }
+    }
+    // Limit the change of velocity at take-off, landing and reversal
+    // in artboard units per second squared, independently of refresh.
+    assert.ok(peak<8500*Math.min(1.22,speed)**2,[hz,speed,peak].join('/'));
     assert.equal(p.cue,null);assert.equal(a.yaw,0);
     assert.deepEqual(trace.lifts,['L','R','R','L','L','R']);
     assert.ok(trace.home()>60);
+  }
+});
+
+test('the unweighted knee softens after landing, followed by the shoulders without toe drift',()=>{
+  for(const hz of [24,60,144])for(const dir of [-1,1]){
+    const {a,s,tick}=controller(hz);
+    const p=s.locomotion.pivot;
+    a.face(dir<0?'profile-left':'profile-right');
+    const free=s.legs.sides[dir>0?0:1];
+    let inAir=0,planted,delayed=false;
+    for(let i=0;i<3*hz;i++){
+      tick();
+      if(s.legs.sides.some(l=>!l.plant))inAir++;
+      if(!p.settled)continue;
+      assert.ok(inAir>0&&s.legs.sides.every(l=>l.plant));
+      if(!planted)planted=free.world.slice();
+      near(free.world[0],planted[0],.11);
+      near(free.world[2],planted[2],.11);
+      if(dir*p.settled>.4&&a.release<.3)delayed=true;
+    }
+    assert.ok(delayed&&dir*p.settled>.995&&a.release>.99);
+    assert.ok(free.cue.pole>.045);
+    a.face('front');
+    for(let i=0;i<3*hz;i++)tick();
+    near(p.settled,0);near(a.release,0);
   }
 });
 

@@ -92,8 +92,12 @@ def check(browser, out):
         p.mouse.up()
         assert hold[1] and abs(hold[2]) < .01, hold
         p.wait_for_function("Math.abs(avatar.stage.performance.rx.x)<.01", timeout=2500)
+        # The bow probe uses the sleeveless outfit. Both editions share
+        # the camisole, but only the cardigan has the knitted side panels.
+        assert p.evaluate("""()=>avatar.stage.outfit==='silk' &&
+            !avatar.stage.drawList.some(l=>l.part==='celeste_panels')""")
         # Use identical input state for every single-frame material readback.
-        stats = p.evaluate("""()=>{
+        readback = """()=>{
           const v=avatar,s=v.stage,p=s.performance,gl=v.gl;
           const st=v.updateSimulation(.01);
           const img=document.createElement('canvas');img.width=120;img.height=164;
@@ -123,11 +127,48 @@ def check(browser, out):
             }
           }
           return {results,nonfinite,drift,gl:gl.getError()};
+        }"""
+        silk = p.evaluate(readback)
+        click('[data-outfit=celeste]')
+        p.wait_for_function("""()=>avatar.stage.outfit==='celeste' &&
+            avatar.stage.drawList.filter(l=>l.part==='celeste_panels').length===2""")
+        stats = p.evaluate(readback)
+        for sample in (silk, stats):
+            assert sample['gl']==0 and sample['nonfinite']==0 and sample['drift']<1e-5, sample
+            assert len({v[0] for v in sample['results'][:4]})==4
+            assert len({v[1] for v in sample['results']})==1
+        panels = p.evaluate("""()=>{
+          const v=avatar,s=v.stage,p=s.performance;
+          let drift=0;
+          const q=s.byId,left=q.celeste_panel_L,right=q.celeste_panel_R;
+          if(left.texture!==right.texture||left.mesh===right.mesh||
+             left.mesh.deformedPos.buffer===right.mesh.deformedPos.buffer)
+            throw Error('The two cuts must share ink but keep independent picking buffers');
+          const checkTurn=direction=>{
+            s.stance.face('profile-'+direction);
+            let state;
+            for(let i=0;i<153;i++)state=v.updateSimulation(1/60);
+            if(s.stance.yaw!==(direction==='left'?-90:90))throw Error('incomplete turn '+direction);
+            const far=direction==='left'?left:right,near=far===left?right:left;
+            const expected=q.celeste_top;
+            for(const lamp of ['original','normal','dusk']){
+              p.light=lamp;
+              v.render(state);
+              const order=s.drawList;
+              if(!(order.includes(far)&&order.indexOf(far)<order.indexOf(expected)&&
+                   order.indexOf(expected)<order.indexOf(near)))throw Error('cardigan depth');
+              for(const layer of [left,right,q.celeste_bow,q.celeste_left,q.celeste_right]){
+                const pts=layer.mesh.deformedPos,base=expected.mesh.deformedPos;
+                for(let k=0;k<pts.length;k++)drift=Math.max(drift,Math.abs(base[k]-pts[k]));
+              }
+            }
+          };
+          checkTurn('left');checkTurn('right');
+          return {drift,gl:v.gl.getError()};
         }""")
-        assert stats['gl']==0 and stats['nonfinite']==0 and stats['drift']<1e-5, stats
-        assert len({v[0] for v in stats['results'][:4]})==4
-        assert len({v[1] for v in stats['results']})==1
+        assert panels['gl']==0 and panels['drift']<1e-5, panels
         assert not p.audit, p.audit
-        return dict(controls=7, classroom=True, cursor=True, hold=hold, frames=90, **stats)
+        return dict(controls=7, classroom=True, cursor=True, hold=hold, frames=180,
+                    panels=panels, silk=silk, **stats)
     finally:
         p.close()
