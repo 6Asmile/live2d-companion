@@ -15,7 +15,7 @@
     b.setAttribute('aria-pressed',String(b.dataset[key]===value)));
   const store='companion.daily.control.v1';
   const allowed={tempo:[.5,1.45],drag:[.65,1.45],softness:[.6,1.5],pressure:[0,1.35]};
-  const defaults={tempo:1,drag:1,softness:1,pressure:1,hold:false,palm:'hang',side:'L',idle:true};
+  const defaults={tempo:1,drag:1,softness:1,pressure:1,hold:false,planted:false,palm:'hang',side:'L',idle:true};
   const initial=()=>{
     try{
       const x=JSON.parse(localStorage.getItem(store)||'{}');
@@ -23,6 +23,7 @@
       for(const [k,[min,max]] of Object.entries(allowed))if(Number.isFinite(x[k]))result[k]=Math.min(max,Math.max(min,x[k]));
       if(['easy','drape'].includes(x.palm))result.palm=x.palm;
       result.side=x.side==='R'?'R':'L';result.idle=x.idle!==false;
+      result.planted=x.planted===true;
       return result;
     }catch{return {...defaults};}
   };
@@ -38,13 +39,13 @@
       r.nextElementSibling.textContent=id==='tempo'?String(Number(v.toFixed(2)))+'×':r.value+'%';
       r.style.setProperty('--pct',100*(r.value-r.min)/(r.max-r.min)+'%');
     }
-    for(const id of ['hold','idle'])$('daily-'+id).checked=prefs[id];
+    for(const id of ['hold','idle','planted'])$('daily-'+id).checked=prefs[id];
     if(save)try{localStorage.setItem(store,JSON.stringify(prefs));}catch{}
   };
   for(const id of Object.keys(allowed)){
     $('daily-'+id).oninput=e=>{prefs[id]=Number(e.target.value)/100;sync();};
   }
-  for(const id of ['hold','idle'])$('daily-'+id).onchange=e=>{prefs[id]=e.target.checked;sync();};
+  for(const id of ['hold','idle','planted'])$('daily-'+id).onchange=e=>{prefs[id]=e.target.checked;sync();};
   all('[data-side]').forEach(b=>b.onclick=()=>{
     const s=stage();prefs.side=b.dataset.side;sync();
     if(s?.action&&s.action.source==='manual')s.gesture(s.action.name,prefs.side);

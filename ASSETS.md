@@ -22,6 +22,10 @@
 
 [运行时图集](viewer/assets/asuna/daily/profile/) 按头发与耳廓、发尾、鬓发、脸颊分成四张透明 PNG。每张图集上排为 55°，下排为 90°，两列分别取自左、右原画。[views.js](viewer/assets/asuna/daily/profile/views.js) 记录排列顺序、轮廓和校验值。眉眼和嘴型沿用可活动的正面分件。重建时先运行原三视图的登记脚本，再[重建四角度图集](docs/daily.md#重建与复测)。
 
+左右 55° 原画中，鼻尖与远侧发丝的线条相接。脸颊图集沿用净脸的轮廓，只向内取原画的肤色。鼻梁的形状由登记表里的轮廓线控制，避免把头发的墨线重复带到脸上。
+
+[pick.png](viewer/assets/asuna/daily/profile/pick.png) 只保存四张图集缩小后的透明度。程序按登记表的行号读取点击区域，前后两层头发复用同一份数据。它和四张图集由同一个脚本输出，换原画时请一起更新。
+
 ## 0.9.0 日常版
 
 [侧脸](viewer/assets/asuna/daily/profile/) 取自用户提供的[角色三视图](source/asuna_refined/source/reference.png)中朝画面左边的侧视图。用已有的 [Flow 净脸](source/asuna_refined/parts/face.png) 覆盖固定五官，保留原侧脸轮廓的墨色。右侧脸复用反向纹理坐标。眉眼、口型、发饰和耳坠各自绑定。未使用新的生成图。

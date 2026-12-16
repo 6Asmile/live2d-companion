@@ -4,7 +4,15 @@
 
 ## [场景、特写和月白穿搭](lighting.md)
 
-从右上角场景名或 **光影** 打开六处场景。在 **动作 → 日常** 点 [转头颌线](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=portrait&panel=body&focus=1&gesture=turn)，或选左、右 55° 和完整侧脸，观察肩膀和腰怎样跟着转动。切到[半身镜头](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=bust&panel=body&facing=profile-left&focus=1)，轻触脸颊看她掩笑，再试试「思考」。敬礼和拢头发时，她会先转回来一些，做完再望向原来的方向。点 **正面** 恢复朝向，底部回转箭头还会恢复全身构图。
+从右上角场景名或 **光影** 打开六处场景。在 **动作 → 日常** 里可以从三个距离观察转向。
+
+**特写** · [转头颌线](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=portrait&panel=body&focus=1&gesture=turn) 会连续扫过两侧，再回到原来的朝向。拖住脸颊能临时接管，松手后继续播放。想停在某个角度，直接点左右 55° 或侧脸按钮。
+
+**半身** · [在画室里试试托腮](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=bust&panel=body&focus=1&gesture=thinking)。勾选「保持姿势」，再手动点「思考」和不同朝向，观察指尖跟随下巴、另一只手托住手肘。轻触脸颊可以看她掩笑。敬礼和拢头发时，她会先转回来一些，做完再望向原来的方向。
+
+**全身** · [转身侧望](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=full&panel=body&focus=1&gesture=pivot) 会自动切到全身。正面起步时，「角色侧别」选右侧，角色朝画面左边转，选左侧则相反。再次播放前可调整速度。勾选「转身时固定双脚」可以只看上身转动，单独点选的脚步动作仍可播放。点 **正面** 恢复朝向，底部回转箭头还会恢复全身构图。
+
+转身途中点「拢头发」「敬礼」「单手叉腰」或任一脚步动作，会结束当前转身演示，已经迈出的脚会先落稳。反过来，点「转身侧望」也会让她放下贴在鬓边的手。托腮和掩笑可以一直保持到转身结束。
 
 ## 表情与无声互动
 
@@ -121,7 +129,11 @@
 
 ## 重建与复测
 
-`python -B scripts/check_daily.py --only profile` 在同一页切换左右 55° 和完整侧脸，比较同帧显示与隐藏远眼虹膜的像素，检查头与胸廓的转角差、发束和下颌网格、脸颊点击、闭眼、A/O/E、敬礼后回位、窄屏取景、教室站位及桌椅遮挡。
+`python -B scripts/check_daily.py --only profile` 在同一页切换左右 55° 和完整侧脸，比较同帧显示与隐藏远眼虹膜的像素，检查头与胸廓的转角差、发束和下颌网格、脸颊接管、闭眼、A/O/E、敬礼后回位、转身换步与双脚固定、窄屏取景、教室站位及桌椅遮挡。`node --test tests/daily-turn.test.mjs` 可以单独复测不同刷新率下的承重、反向、抓取和托腮。
+
+要分辨首转掉帧和动作本身的停顿，可以单独运行 `python -B scripts/benchmark_turn.py`。脚本会启动临时本机服务，分别用全身和特写向左右转，每次从新的浏览器环境开始。加 `--before work/previous/viewer` 可与支持侧脸的旧版交替测试。关闭其他预览和录制任务后再比较。
+
+打开 `work/turn-timing/first-turn.json`，先看 `readyMs`（页面开始加载到角色首屏的近似时间），再看 `maxMs`（点击后两秒内最长的帧间隔）。汇总值取每项的中位数。每次记录还包含逐帧角度和贴图估算值。侧脸图集会提前载入，`profileMiB` 只估算这四张图集及其多级纹理，不含驱动开销。
 
 只看面部和手势时，运行 `python -B scripts/check_daily.py --only portrait` 输出左右转头、半闭眼，以及三套穿搭的左右手姿势。运行 `python -B scripts/check_daily.py --only acting` 可用真实按钮检查固定神态、无声互动、打断、手机尺寸点击和草稿状态。只检查动作轮廓可以选 `--only silhouettes`。这些入口都使用当前页面，不发送对话。
 

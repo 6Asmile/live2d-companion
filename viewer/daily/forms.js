@@ -250,6 +250,22 @@
     m.w=u;m.z=z;
     return a;
   }
+  // Once a step is requested, the head still has a few frontal frames
+  // before the lead toe turns. Prepare at most one new view per frame.
+  // Both feet share the texture and its signed contour.
+  function prepareStep(stage){
+    const turn=stage.locomotion?.pivot;
+    if(!turn?.request||turn.age>.14||stage.baseOnly)return;
+    const lead=turn.request<0?'L':'R';
+    const shoe=stage.gear.shoes;
+    for(const view of ['turn','side']){
+      const layer=stage.byId[shoe+'_'+view+'_'+lead];
+      if(layer?.prepare){
+        layer.prepare();
+        break;
+      }
+    }
+  }
   function shoe(leg,set,part){
     const boot=set==='boot',keys=boot?turnKeys:['mary','butterfly','latte'].includes(set)?dressKeys:sideKeys;
     const yaw=clamp(leg.yaw+(!boot?.19*fade((-leg.tip-.18)/.67):0));
@@ -373,5 +389,5 @@
     }
     gl.activeTexture(gl.TEXTURE0);
   }
-  root.DailyForms={active,register,shoe,advance,palm,bind,compose,sections,coverage};
+  root.DailyForms={active,register,prepareStep,shoe,advance,palm,bind,compose,sections,coverage};
 })(globalThis);
