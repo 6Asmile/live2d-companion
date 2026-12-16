@@ -82,14 +82,19 @@
         const stance=viewer.stage.stance;
         // Hold framing through a left-to-right turn. The profile extends
         // behind the ear as well as in front of the nose on narrow screens.
-        const wide=viewer.stage.performance?.cue?.id==='turn'||stance?.aim.startsWith('profile-');
+        const wide=viewer.stage.performance?.cue?.route||stance?.aim.startsWith('profile-');
         const side=wide?1:fade(Math.abs(stance?.profile||0)*1.53);
         const z=Math.min((h-inset-bottom)/595,clear/(492+154*side));
         const mid=445+clamp(((h-inset-bottom)/z-595)*.32,0,146);
         // Reserve space in front of the eyes at the end of a turn. Only
         // follow the sustained pose, never chase the gaze or a cheek drag.
         const lead=(stance?.head||0)*(26+38*fade((800-clear/z)/300)*(1-side)-16*side);
-        return {x:(viewer.frameShift||0)-((viewer.stage.locomotion?.base||0)+lead)*z/h,
+        // Follow the planned change of support through the camera's own
+        // easing. A close-up should not sway by an entire stride, nor
+        // chase the small shifts of an idle shoulder.
+        const gait=viewer.stage.locomotion;
+        const balance=(gait?.pivot?.center||0)*.84;
+        return {x:(viewer.frameShift||0)-((gait?.base||0)+balance+lead)*z/h,
           y:(bottom-inset)*.5/h+(mid-768)*z/h,zoom:z*1536/h};
       }
       if(mode==='fabric'){
@@ -216,7 +221,9 @@
       this.action=null;
     }
     press(c){
-      if((c.part==='cheek'||c.part==='crown')&&this.stance?.profile)c.startYaw=this.stance.yaw;
+      if((c.part==='cheek'||c.part==='crown')&&
+         (this.stance?.profile||this.stance?.turn||this.performance?.cue?.route))
+        c.startYaw=this.stance.yaw;
       const limb=['hand','wrist','elbow','upper','shoulder','forearm','sleeve'];
       if((this.daily?limb:['hand','wrist']).includes(c.part))this.arms[c.side]?.press(c);
       // The outfit's upper panel has a local, clavicle-pinned drag. The
@@ -357,7 +364,11 @@
       this.frame=frame([this.px+st.bodyX*.028*1024,this.py+(st.bounceY-st.breath*.01)*1536],-theta,0,1);
       this.stance?.step(st,dt);
       this.legs.step(this,st,dt);
-      for(const [i,s] of ids.entries()){
+      // Solve the hand at the chin first. Its elbow is the other hand's
+      // contact target on this same tick, regardless of handedness.
+      const support=this.daily&&this.action?.name==='thinking'&&this.action.side==='R';
+      for(const s of support?['R','L']:ids){
+        const i=s==='L'?0:1;
         const a=this.arms[s];
         a.step(dt,st,this,this.motion?.pose.limbs[i]);
         if(this.daily)root.DailyForms.advance(a,dt);

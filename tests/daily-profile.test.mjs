@@ -87,6 +87,23 @@ test('the picker samples the same side and angle as the animated pigment, includ
   }
 });
 
+test('the shared pick strip has an exact, disjoint pair of rows for each profile atlas',()=>{
+  const {picker,tiles}=ProfileViews;
+  const png=file('viewer/assets/asuna/daily/profile/'+picker.file);
+  assert.equal(hash(png),picker.sha256);
+  assert.equal(png.readUInt32BE(16),320);
+  assert.equal(picker.width,320);
+  assert.equal(png.readUInt32BE(20),picker.height);
+  let offset=0;
+  for(const [part,{y,rows}] of Object.entries(tiles)){
+    const [l,t,r,b]=ProfileArt.crops[part].bounds;
+    assert.equal(y,offset);
+    assert.equal(rows,2*Math.round(160*(b-t)/(r-l)));
+    offset+=rows;
+  }
+  assert.equal(offset,picker.height);
+});
+
 test('both profile stops have a continuous path through front at 24, 60 and 144 Hz',()=>{
   for(const fps of [24,60,144]){
     const s=rigAt('portrait'),a=s.stance;
@@ -155,24 +172,31 @@ test('the two 55-degree stops are exact and turn timing is stable across frame r
   }
 });
 
-test('the turn demonstration stops on all four keys and gives the original direction back',()=>{
+test('a sweep passes through 55 without parking, visits both profiles and restores the saved direction',()=>{
   for(const initial of ['front','profile-left','oblique-right','profile-right']){
     const s=rigAt('portrait'),a=s.stance,p=s.performance;
     const advance=()=>{
       const d=p.direct(s,1/60);
-      a.direct(1/60,1,false,null,d.facing);
+      a.direct(1/60,1,false,null,d.facing,d.pace);
       assert.equal(a.aim,initial);
     };
     a.face(initial);
     for(let i=0;i<120;i++)advance();
     p.play('turn',s);
-    const holds=new Map();
+    const path=[a.yaw];
     for(let i=0;i<500&&p.cue;i++){
       advance();
-      holds.set(a.yaw,1+(holds.get(a.yaw)||0));
+      path.push(a.yaw);
     }
     assert.equal(p.cue,null);
-    for(const key of [-90,-55,55,90])assert.ok(holds.get(key)>=14,initial+'/'+key);
+    for(const key of [-90,90])assert.ok(path.includes(key),initial+'/'+key);
+    for(const sign of [-1,1]){
+      const crossing=path.findIndex((y,i)=>i>0&&Math.abs(sign*y-55)<1&&
+        Math.abs(path[i-1]-y)>.8);
+      assert.ok(crossing>0,initial+'/'+sign);
+      const moving=path.slice(crossing-2,crossing+3);
+      for(let n=1;n<moving.length;n++)assert.ok(Math.abs(moving[n]-moving[n-1])>.8);
+    }
     near(a.yaw,DailyStance.directions[initial]);
     p.play('turn',s);
     for(let i=0;i<96;i++)advance();
@@ -266,6 +290,23 @@ test('the side and front jaw share one moving neck throughout a breath',()=>{
       near(p.neckY,frontalY);
       near(p.neckX,514+1024*(a.neckX+st.faceX*.007));
     }
+  }
+});
+
+test('a first touch during the turn cannot shift either rest cheek',()=>{
+  const make=()=>({deformType:'head_base',mesh:{baseUV:new Float32Array([.452,.332,.556,.332])}});
+  const warm=make(),touched=make();
+  Profile.prepareFace(warm.mesh);
+  for(const dir of [-1,1]){
+    const p=pose(dir*.393);
+    const draw=(l,shift=0)=>{
+      const pos=l.mesh.baseUV.slice();
+      for(let k=0;k<pos.length;k+=2)
+        Profile.project(p,l,pos[k]+shift,pos[k+1]-(shift ? .002 : 0),pos,k);
+      return pos;
+    };
+    draw(touched,dir*.005);
+    assert.deepEqual(draw(touched),draw(warm));
   }
 });
 
@@ -506,13 +547,17 @@ test('only one eye, brow and front lock remain visible in profile, with a single
 
 test('the braid emerges behind the temple before the bangs with no transparent seam',()=>{
   const old={id:'front_hair',deformType:'front_hair'},next={profile:'cap'};
-  for(const dir of [-1,1])for(let i=320;i<=590;i++){
+  for(const dir of [-1,1])for(let i=155;i<=590;i++){
     const p=pose(i/1000*dir);
-    for(let a=-210;a<=210;a+=3){
+    for(const y of [194,277,357,435,503])for(let a=-210;a<=210;a+=3){
       const x=p.neckX+dir*a;
-      const out=Profile.coverage(p,old)*Profile.visible(p.sweep,old,x,357);
-      const incoming=p.cap*Profile.visible(p.sweep,next,x,357);
+      const out=Profile.coverage(p,old)*Profile.visible(p.sweep,old,x,y);
+      const incoming=p.cap*Profile.visible(p.sweep,next,x,y);
       assert.ok(1-(1-out)*(1-incoming)>.99);
+    }
+    if(i===225){
+      const x=p.neckX-dir*87;
+      assert.ok(Profile.visible(p.sweep,next,x,244)>Profile.visible(p.sweep,next,x,440));
     }
     if(i===333){
       near(Profile.visible(p.sweep,next,p.neckX-dir*135,357),1);
@@ -528,6 +573,72 @@ function layer(d){
   for(let j=0;j<=d.rows;j++)for(let i=0;i<=d.cols;i++)uv.push(i/d.cols,j/d.rows);
   return {...d,mesh:{baseUV:uv,deformedPos:new Float32Array(uv.length)}};
 }
+test('opposite crown paint orders agree with an isolated depth pass on every turn',()=>{
+  const parts=Profile.descriptors().filter(d=>d.profile==='cap');
+  const [front,back]=parts.map(layer);
+  const viewer={gl:{bindBuffer(){},bufferSubData(){}}};
+  for(const dir of [-1,1]){
+    const st={sidePose:pose(dir*.51,dir*.35),pHair:1,time:.32};
+    const [a,b]=dir<0?[front,back]:[back,front];
+    Profile.deform(viewer,a,st);
+    Profile.deform(viewer,b,st);
+    const fresh=layer(parts.find(d=>d.id===b.id));
+    Profile.deform(viewer,fresh,{...st,sidePose:pose(dir*.51,dir*.35)});
+    assert.notEqual(a.mesh.deformedPos,b.mesh.deformedPos);
+    assert.deepEqual(b.mesh.deformedPos,fresh.mesh.deformedPos);
+    assert.deepEqual(b.bounds,fresh.bounds);
+  }
+});
+
+test('the two profile pigments stay oriented and the picker samples their rendered triangles',()=>{
+  const noop=()=>{};
+  const gl={createBuffer:noop,bindBuffer:noop,bindVertexArray:noop,bufferData:noop,
+    enableVertexAttribArray:noop,vertexAttribPointer:noop};
+  const smooth=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
+  for(const d of Profile.descriptors()){
+    const l=layer(d),{cols,rows}=l,m=l.mesh;
+    Object.assign(m,{cols,rows,vertCount:m.baseUV.length/2});
+    Profile.register(gl,l,m);
+    if(!['cap','tail'].includes(l.profile)){
+      assert.equal(m.viewFlow,undefined);
+      continue;
+    }
+    const uv=m.baseUV,q=m.viewFlow;
+    assert.ok(q.some(v=>v!==0));
+    for(const flip of [0,1]){
+      l.flipProfile=!!flip;
+      const dir=flip?-1:1;
+      const coord=(k,t)=>[flip+dir*uv[k*2]+q[k*4+flip*2]*t,
+        uv[k*2+1]+q[k*4+flip*2+1]*t];
+      for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+        const a=j*(cols+1)+i,b=a+cols+1;
+        for(const tri of [[a,a+1,b],[b+1,b,a+1]]){
+          for(const delta of [-1,-.75,-.5,-.25,0,.25,.5,.75,1]){
+            const [[x,y],[u,v],[p,r]]=tri.map(k=>coord(k,delta));
+            if(dir*((u-x)*(r-y)-(p-x)*(v-y))<=0)assert.fail([d.id,flip,i,j,delta].join('/'));
+          }
+          // At a triangle centroid the GPU averages the three vertex
+          // attributes. Compare both samples and the final blend weight.
+          if((i+j)%7)continue;
+          const center=t=>tri.map(k=>coord(k,t)).reduce(([x,y],[u,v])=>[x+u/3,y+v/3],[0,0]);
+          const [u,v]=center(0);
+          for(const key of [28/63,.658,.701,1]){
+            l.turnKey=key;
+            const progress=smooth((key*63-28)/35);
+            const mix=smooth((key+.13*(v-.46)+.11*(u-.5)-.616)/.148);
+            const pick=Profile.sample((map,x,y)=>{
+              const row=y>=.5?1:0;
+              const [p,r]=center(row-progress);
+              near(x,(p+flip)/2);near(y,(r+row)/2);
+              return row;
+            },l,u,v);
+            near(pick,mix);
+          }
+        }
+      }
+    }
+  }
+});
 test('registered meshes keep positive winding while turning, looking up, nodding and forming vowels',()=>{
   const layers=Profile.descriptors().map(layer);
   const viewer={gl:{bindBuffer(){},bufferSubData(){}}};

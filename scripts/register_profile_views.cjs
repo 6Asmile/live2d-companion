@@ -234,7 +234,7 @@ function face(k,mask,edges,ctx,left,top,w,h){
   for(let j=0;j<h;j++){
     const v=y0+(j+.5)/density;
     const height=200+(v-44)*.758;
-    const sy=interp(height,rows),nearNose=!side&&height>475&&height<490;
+    const sy=interp(height,rows);
     const n=Math.round((height-start)/step);
     if(n<0||n>=edges.length)continue;
     let first=0;
@@ -243,18 +243,18 @@ function face(k,mask,edges,ctx,left,top,w,h){
       const pos=(j*w+i)*4;
       if(!d[pos+3])continue;
       const offset=(i-first)*.758/density;
-      const depth=nearNose&&offset<19?offset:offset+reach-edges[n]+2;
+      const depth=offset+reach-edges[n]+2;
       const sx=k.nose+scale*depth;
       const cheek=smooth(offset,8,27)*(1-smooth(offset,73,103));
-      let amount=cheek*smooth(height,466,484)*(1-smooth(height,504,522));
-      const line=nearNose&&offset<19&&offset>=1&&sx<k.nose+18;
-      if(!amount&&!line)continue;
+      const amount=cheek*smooth(height,466,484)*(1-smooth(height,504,522));
+      if(!amount)continue;
       rgb[3]=0;sample(src,sx,sy,rgb,0,1);
       if(rgb[3]<235)continue;
       const skin=rgb[0]>209&&rgb[1]>155&&rgb[2]>127&&rgb[0]-rgb[2]<83;
-      if(!skin&&!line)continue;
-      if(line)amount=Math.max(amount,.52*smooth(height,475,480)*(1-smooth(height,485,490))*
-        (1-smooth(offset,13,19)));
+      // At 55° a strand behind the nose meets the ink of the bridge.
+      // The mesh already traces that contour. Keep the clean outline
+      // under it and transfer only cheek pigment, never the far lock.
+      if(!skin)continue;
       for(let q=0;q<3;q++)d[pos+q]+=(rgb[q]-d[pos+q])*amount;
     }
   }
@@ -324,7 +324,19 @@ async function main(){
   const edges=views.map(trace);
   const layout={files,order:ids,density,tiles:{}};
   const mask=await loadImage(path.join(dest,'cheek.png'));
-  for(const part of ['cap','lock','tail','cheek']){
+  // Keep 160 samples across each view for picking. Even row heights keep the
+  // two angles separate. Only the small alpha strip is read back at runtime.
+  const parts=['cap','lock','tail','cheek'],width=320;
+  let height=0;
+  for(const part of parts){
+    const [x,y,r,b]=crops[part].bounds;
+    const rows=2*Math.round(width*.5*(b-y)/(r-x));
+    layout.tiles[part]={y:height,rows};
+    height+=rows;
+  }
+  const picks=createCanvas(width,height),pick=picks.getContext('2d');
+  pick.imageSmoothingQuality='high';
+  for(const part of parts){
     const [x,y,r,b]=crops[part].bounds,w=(r-x)*density,h=(b-y)*density;
     const canvas=createCanvas(w*2,h*2),ctx=canvas.getContext('2d');
     views.forEach((k,i)=>{
@@ -334,9 +346,17 @@ async function main(){
     if(part==='cap')for(const x of [0,w])crown(ctx,x,w,h);
     const png=canvas.toBuffer('image/png'),file=part+'-views.png';
     fs.writeFileSync(path.join(dest,file),png);
-    layout.tiles[part]={file,sha256:hash(png)};
+    const tile=layout.tiles[part];
+    pick.drawImage(canvas,0,tile.y,width,tile.rows);
+    Object.assign(tile,{file,sha256:hash(png)});
     console.log(file,canvas.width,canvas.height,png.length);
   }
+  pick.globalCompositeOperation='source-in';
+  pick.fillStyle='black';
+  pick.fillRect(0,0,width,height);
+  const bytes=picks.toBuffer('image/png');
+  layout.picker={file:'pick.png',width,height,sha256:hash(bytes)};
+  fs.writeFileSync(path.join(dest,layout.picker.file),bytes);
   fs.writeFileSync(path.join(dest,'views.js'),'window.ProfileViews='+JSON.stringify(layout,null,2)+';\n'+
     'window.ProfileViews.edges=[\n'+edges.map(row=>'  '+JSON.stringify(row)).join(',\n')+'\n];\n');
 }

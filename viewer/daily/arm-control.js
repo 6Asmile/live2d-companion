@@ -234,6 +234,30 @@
     target[3]=mix(target[3],depth,fold)+arc*mix(.52,.32,towardSide);
     return mix(roll,wrist,hand)-.079*arc;
   }
+  // Place the padded part of the palm under the moving elbow. Reserve some
+  // depth for the far arm, then solve both links in the projection plane.
+  // Interpolate angles before the shared anatomical and velocity limits.
+  function cradle(arm,stage,S,pose,target,roll,theta){
+    const primary=stage.arms[stage.action.side];
+    const w=envelope(phase(stage.action),.14,.349,.636,.823);
+    if(!w||primary.grip)return roll;
+    const s=arm.sign,far=fade(.5+s*(stage.stance?.sine||0)*.65);
+    const z1=mix(13,26,far)*rad,z2=mix(4,26,far)*rad;
+    const u=arm.length[0]*cos(z1),f=arm.length[1]*cos(z2);
+    const angle=mix(-101,-92,far)*rad-s*theta;
+    const length=96*(arm.handDepth||1);
+    const pad=stage.gear.sleeves==='celeste'?68:stage.gear.sleeves==='knight'?60:48;
+    const dx=s*(primary.E[0]-S[0])+13-length*sin(angle)-(arm.control.socketX||0);
+    const dy=primary.E[1]-S[1]+pad-length*cos(angle)+(arm.control.lift||0)-pose.raise;
+    const d=clamp(hypot(dx,dy),Math.abs(u-f)+1,u+f-1);
+    const alpha=atan2(dx,dy)+acos(clamp((d*d+u*u-f*f)/(2*d*u),-1,1));
+    const beta=atan2(dx-u*sin(alpha),dy-u*cos(alpha));
+    target[0]=mix(target[0],alpha+s*theta,w);
+    target[1]=mix(target[1],beta+s*theta,w);
+    target[2]=mix(target[2],z1,w);
+    target[3]=mix(target[3],z2,w);
+    return mix(roll,angle-beta,w);
+  }
   function apply(arm,st,stage,dt,S,pose,a,b,g,shape,spread){
     const {sign:s,grip:grab}=arm,theta=st.bodyZ*.45;
     const q=arm.control?.q||[arm.rest[0],arm.rest[1],rad,6*rad];
@@ -258,6 +282,8 @@
       contactPose(stage,st,arm,target,S,roll,theta);
     if(pose.approach&&!grab)
       roll=faceContact(stage,st,arm,target,S,roll,theta,pose);
+    if(stage.action?.name==='thinking'&&stage.action.side!==arm.side&&!grab)
+      roll=cradle(arm,stage,S,pose,target,roll,theta);
     // A pinch is a two-handed constraint. Aim the valley between thumb
     // and index at the moving cuff instead of pinning it to the screen.
     if(stage.action?.name==='sleeve'&&stage.action.side!==arm.side&&!grab){

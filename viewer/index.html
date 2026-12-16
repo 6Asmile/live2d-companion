@@ -73,6 +73,10 @@
               </div>
               <div id="daily-acting" hidden>
                 <div class="facing-options daily-switch" role="group" aria-label="朝向"></div>
+                <div class="daily-row">
+                  <label class="daily-check"><input type="checkbox" id="daily-planted">转身时固定双脚</label>
+                  <button id="end-cue" class="daily-text" type="button">停止演示</button>
+                </div>
                 <div class="daily-row"><span>互动演示</span><button id="mark-points" class="daily-text" aria-pressed="false">显示标注</button></div>
                 <div class="acting-list">
                   <button data-cue="hair"><i>01</i>发束行波</button>
@@ -82,7 +86,7 @@
                   <button data-cue="speech"><i>05</i>配音口型</button>
                   <button data-cue="jewels"><i>06</i>耳坠摆动</button>
                   <button data-cue="light"><i>07</i>切换光照</button>
-                  <button id="end-cue" class="daily-text">停止演示</button>
+                  <button data-cue="pivot" type="button" aria-pressed="false"><i>08</i>转身侧望</button>
                 </div>
                 <p id="acting-hint" role="status"></p>
                 <h3>日常动作</h3>
@@ -178,7 +182,7 @@
                 <div class="daily-switch"><button data-style="lively">轻快</button><button data-style="calm">优雅</button></div>
               </div>
               <button type="button" class="drawer-link" data-detail="surfaces" aria-controls="detail-surfaces" aria-expanded="false">贴图检查<span>法线、深度、材质、底色</span></button>
-              <button type="button" id="to-daily-body" class="drawer-link">互动演示<span>发束、衣料、口型等 7 项</span></button>
+              <button type="button" id="to-daily-body" class="drawer-link">互动演示<span>转身、发束、口型等 8 项</span></button>
             </section>
             <section id="detail-surfaces" class="drawer-leaf" hidden>
               <div class="surface-grid" aria-label="预览贴图">

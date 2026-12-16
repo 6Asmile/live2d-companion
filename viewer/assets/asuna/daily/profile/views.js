@@ -14,21 +14,35 @@ window.ProfileViews={
   "density": 2,
   "tiles": {
     "cap": {
+      "y": 0,
+      "rows": 374,
       "file": "cap-views.png",
       "sha256": "f56bf997a744e8d439e5799ce4454c0552bc21a900e4b848ee0a6c55f258b36f"
     },
     "lock": {
+      "y": 374,
+      "rows": 1374,
       "file": "lock-views.png",
       "sha256": "aefda94aad04a70f42408de63053bf7292dca8a88b3a210b74dc98578273103d"
     },
     "tail": {
+      "y": 1748,
+      "rows": 708,
       "file": "tail-views.png",
       "sha256": "d00630e4d361c2d8ccc5732e925322ed4475f6996dac7094546c78b68df95144"
     },
     "cheek": {
+      "y": 2456,
+      "rows": 496,
       "file": "cheek-views.png",
-      "sha256": "991b526a5d4ee651f1e615d50013062a39e472d22ea62aa158b8bc1c673515aa"
+      "sha256": "0cba244a44409e421c5297fbca034429816a6a6ffd420c4e3bf3d08a7041ed5f"
     }
+  },
+  "picker": {
+    "file": "pick.png",
+    "width": 320,
+    "height": 2952,
+    "sha256": "dc07b81cad6f25405158547707f2172b332aac5dd5c266b6fcbbc8e63d748af0"
   }
 };
 window.ProfileViews.edges=[

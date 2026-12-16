@@ -15,10 +15,12 @@
     albedo:'查看绘制的底色和原有明暗。'};
   const tips={hair:'轻拨耳边的长发，观察发梢跟随。',posture:'试试轻触脸颊或来回摸头。',
     volume:'拖住衣服前襟再松手。拉腰带可以带动脚步。',
-    turn:'依次看向两侧，在 55° 和正侧脸稍停。拖动脸颊可以随时接手。',
+    turn:'从一侧扫向另一侧。拖住脸颊可以接手，松开后继续。选 55° 可以停下检查。',
+    pivot:'随视线转身，落脚后再回望。可用下方的「角色侧别」换一边。',
     speech:'正在播放本地语音。再点一次可停止。',
     jewels:'耳坠跟着转头摆动。首饰可在衣橱开关。'};
   const instruction='点击演示，也可以直接拖动角色。';
+  const turning=id=>id==='turn'||id==='pivot';
   const prefs={...defaults};
   const own=(o,x)=>typeof x==='string'&&Object.hasOwn(o,x);
   const tunes=all('[data-tune]');
@@ -39,7 +41,11 @@
   function facing(id){
     const v=root.avatar;
     if(!v?.stage?.stance?.face(id))return;
-    if(active()?.cue?.id==='turn')stop();
+    if(active()?.cue?.route)stop();
+    // A held temple gesture limits the head to 27 degrees. An explicit
+    // deeper pose releases it, while a hand on the chin follows the turn.
+    if(Math.abs(root.DailyStance.directions[id])>27&&v.stage.settings.hold&&
+       ['salute','braid'].includes(v.stage.action?.name))v.stage.stopGesture();
     for(const k of ['faceX','bodyX','gazeX'])v.manualOverride.delete(k);
     mark('facing',id);
   }
@@ -116,9 +122,10 @@
   }
   const clearCue=()=>{
     if(!choice)return;
-    if(choice==='turn'){
+    if(turning(choice)){
       shownFacing=null;
       mark('facing',root.avatar?.stage?.stance?.aim);
+      note('');
     }
     choice='';mark('cue',choice);$('end-take').disabled=true;
     if(preview){
@@ -146,7 +153,7 @@
   function finished(){
     const v=root.avatar,p=active();
     if(!p||!choice)return;
-    if(choice==='turn'&&p.cue){
+    if(turning(choice)&&p.cue){
       const id=p.delivery.facing||v.stage.stance.aim;
       if(shownFacing!==id){mark('facing',id);shownFacing=id;}
     }
@@ -206,13 +213,25 @@
         preview={p,saved:p.jewels};p.jewels=true;sync();
       }
       if(id==='posture')s.gesture('breath',s.settings.side,'sample');
-      if(id==='turn')facing(s.stance.aim);
+      if(turning(id)){
+        facing(s.stance.aim);
+        if(id==='pivot'&&v.cameraMode!=='full')v.applyCameraMode('full');
+      }
       p.play(id,s);
     }
     if(['speech','turn','hair','jewels','posture'].includes(id))frameFace(id==='posture');
-    choice=id;mark('cue',id);note(tips[id],id==='turn'?6800:id==='speech'?6500:3900);
-    if(id==='turn')root.DailyDrawer.closeIfCompact();
+    choice=id;mark('cue',id);
+    if(turning(id)){
+      turnHint(s);
+      root.DailyDrawer.closeIfCompact();
+    }else note(tips[id],id==='speech'?6500:3900);
   }
+  function turnHint(s){
+    note(s.quiet||s.settings.planted?'双脚落稳后保持原位，头、肩和腰随视线转动。':tips[choice],16000);
+  }
+  $('daily-planted').addEventListener('change',()=>{
+    if(turning(choice))turnHint(root.avatar.stage);
+  });
   function updateTune(i){
     const p=active(),k=i.dataset.tune;if(!p)return;
     p[k]=prefs[k]=Number(i.value)/100;
@@ -235,7 +254,10 @@
     if(!active())return;
     active().followLight=prefs.followLight=e.target.checked;sync(true);
   };
-  $('stage-reduced').addEventListener('change',()=>queueMicrotask(()=>sync()));
+  $('stage-reduced').addEventListener('change',()=>queueMicrotask(()=>{
+    sync();
+    if(turning(choice))turnHint(root.avatar.stage);
+  }));
   $('light-reset').onclick=()=>{
     const p=active();if(!p)return;
     p.followLight=prefs.followLight=false;
@@ -249,7 +271,7 @@
   $('end-map').onclick=endMap;
   $('end-cue').onclick=stop;
   $('end-take').onclick=stop;
-  root.addEventListener('avatar-manual-control',()=>{if(choice==='turn'||DailyActing.has(choice))stop();});
+  root.addEventListener('avatar-manual-control',()=>{if(turning(choice)||DailyActing.has(choice))stop();});
   for(const id of ['daily-reset','stop-gesture'])$(id).addEventListener('click',stop);
   $('to-daily-body').onclick=()=>{
     DailyDrawer.select('actions');$('daily-actions').querySelector('[data-group=body]').click();
@@ -310,7 +332,7 @@
       const demo=query.get('gesture');
       if(!v.stage.quiet&&!v.stage.action&&!v.stage.speaking&&(!v.conversation||v.conversation.state==='idle')){
         if(own(DailyMotion.catalog,demo))v.stage.gesture(demo,v.stage.settings.side,'sample',.48);
-        else if(demo==='turn'||DailyActing.has(demo))play(demo);
+        else if(turning(demo)||DailyActing.has(demo))play(demo);
         if(v.stage.action?.source==='sample'||p.cue)DailyDrawer.closeIfCompact();
       }
     }else if(p)facing('front');
@@ -322,7 +344,7 @@
   const node=(tag,parent=svg)=>{
     const el=document.createElementNS('http://www.w3.org/2000/svg',tag);parent.appendChild(el);return el;
   };
-  const marks=['发束','肩颈','前襟','颌线','口型','耳坠','材质'].map((label,j)=>{
+  const marks=['发束','肩颈','前襟','颌线','口型','耳坠','材质','换步'].map((label,j)=>{
     const group=node('g'),line=node('path',group),dot=node('circle',group),text=node('text',group);
     dot.setAttribute('r',3.8);text.textContent='0'+(j+1)+'  '+label;
     text.setAttribute('text-anchor',j<3?'start':'end');
@@ -356,8 +378,9 @@
     const face=v.layers.find(l=>l.id==='head_base');
     const hair=v.layers.find(l=>l.id==='front_side_L');
     const top=q[s.gear.top+'_top']||v.layers.find(l=>l.id==='body_base');
+    // The base foot stays bound when the shoe switches its angle or style.
     const samples=[[hair,386,565],[q.collar_bridge,367,670],[top,469,770],[face,580,555],
-      [face,536,526],[face,633,492],[top,640,975]];
+      [face,536,526],[face,633,492],[top,640,975],[q['base_foot_'+s.settings.side],512,735]];
     if(st.sidePose?.hair>.5){
       const pin=root.DailyProfile.marker;
       samples[0]=pin(q.profile_lock,281,602);
@@ -367,14 +390,15 @@
     }
     const nudge=choice?1:.82;
     for(let j=0;j<marks.length;j++){
-      const {group,line,dot,text,at}=marks[j],r=j>=3;
+      const {group,line,dot,text,at}=marks[j],r=j===7?s.settings.side==='R':j>=3;
+      if(j===7)text.setAttribute('text-anchor',r?'end':'start');
       const [layer,x,y]=samples[j];
       const on=layer?.visible!==false&&(j!==5||dressed())&&(j!==2&&j!==6||!s.baseOnly);
       if(!on||!layer||!s.drawList?.includes(layer)){group.style.display='none';continue;}
       DailyPerformance.follow(layer,x,y,at);
       const tx=Math.round(ox+at[0]*z),ty=Math.round(oy+at[1]*z);
       const end=r?right-13:left+13,side=r?-1:1;
-      const ey=Math.round(Math.max(74,Math.min(h-89,ty+[ -44,0,68,61,0,-59,41 ][j])));
+      const ey=Math.round(Math.max(74,Math.min(h-89,ty+[ -44,0,68,61,0,-59,41,-52 ][j])));
       if(!Number.isFinite(tx+ty)||ty<7||ty>=h-6||Math.abs(tx-end)<86||tx<left+34||tx>right-34){
         group.style.display='none';continue;
       }
@@ -385,6 +409,6 @@
       text.setAttribute('x',end);text.setAttribute('y',ey-6);
     }
   }
-  const keys=['hair','posture','volume','turn','speech','jewels','light'];
+  const keys=['hair','posture','volume','turn','speech','jewels','light','pivot'];
   root.DailyPanel={trace,endMap,finished,backdrop};
 })(globalThis);

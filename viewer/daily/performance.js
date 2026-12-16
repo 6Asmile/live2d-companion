@@ -3,7 +3,7 @@
  * resolution, layers, and off-screen PSD export passes. */
 ((root)=>{
   'use strict';
-  const {clamp,fade}=typeof module==='object'?require('./motion.js'):root.DailyMotion;
+  const {clamp,fade,catalog}=typeof module==='object'?require('./motion.js'):root.DailyMotion;
   const Acting=typeof module==='object'?require('./acting.js'):root.DailyActing;
   const {sin,cos,exp,hypot}=Math;
   class Spring {
@@ -38,6 +38,22 @@
     }
     return out;
   }
+  // A hand at the temple limits head rotation and an authored step owns
+  // the base of support. Let the last request win in either order. A hand
+  // on the chin can keep following the head throughout the turn.
+  function blocksTurn(action){
+    const name=action?.name;
+    return name==='salute'||name==='braid'||name==='hip'||catalog[name]?.group==='feet';
+  }
+  function turnRoute(id,s){
+    const {yaw,aim}=s.stance;
+    const right=id==='pivot'?s.settings.side==='R':yaw>0;
+    const first=right?'profile-right':'profile-left',other=right?'profile-left':'profile-right';
+    const route=id==='pivot'?[yaw===(right?90:-90)?other:first]:[first,other];
+    if(id==='turn'&&Math.abs(yaw)===90)route.shift();
+    if(route.at(-1)!==aim)route.push(aim);
+    return {id,route,dwell:0};
+  }
   class DailyPerformance {
     constructor(){
       this.profile='lively';this.jewels=null;this.light='original';this.ink=true;this.lux=1;this.labels=false;
@@ -65,12 +81,15 @@
         this.cue=Acting.start(stage,id);
         return;
       }
-      this.cue={id,elapsed:0,duration:id==='turn'?6.84:id==='posture'?3.54:2.64};
-      if(id==='turn')this.cue.startRight=stage?.stance?.yaw>0;
+      if(id==='turn'||id==='pivot'){
+        if(blocksTurn(stage.action))stage.stopGesture();
+        this.cue=turnRoute(id,stage);
+      }else this.cue={id,elapsed:0,duration:id==='posture'?3.54:2.64};
     }
     direct(s,dt){
       const out=this.delivery;
       out.facing=null;
+      out.pace=1;
       out.x=out.y=out.z=out.bx=out.bz=out.gx=out.gy=out.breath=out.dx=out.dy=0;
       const v=s.viewer,t=Math.max(0,dt);
       const spot=this.spot,point=this.followLight&&!s.quiet&&this.lightTarget;
@@ -84,7 +103,9 @@
       this.tone+=((this.profile==='calm'?.61:1)-this.tone)*-Math.expm1(-t*7.5);
       this.phase+=t*(.88+.12*this.tone);
       const acting=this.cue&&Acting.has(this.cue.id);
-      if((v.contact&&v.contact.phase!=='release')||(acting&&
+      const touching=v.contact&&v.contact.phase!=='release';
+      const steering=this.cue?.route&&touching&&Number.isFinite(v.contact.startYaw);
+      if((touching&&!steering)||(this.cue?.route&&blocksTurn(s.action))||(acting&&
           ((s.action&&s.action!==this.cue.action)||s.motion||v.motion?.name||
             (v.conversation&&v.conversation.state!=='idle')))){
         if(acting&&s.action&&s.action===this.cue.action)s.stopGesture();
@@ -104,6 +125,26 @@
         return out;
       }
       this.acting.follow(null,t);
+      if(cue?.route){
+        // Advance on arrival, so a drag can borrow the head clock without
+        // skipping a destination. Only the two extremes ever take a breath.
+        const a=s.stance,tempo=s.settings.tempo||1;
+        const target=a.constructor.directions[cue.route[0]];
+        const dwell=cue.route.length===1?.52:cue.id==='pivot'?.98:.23;
+        cue.dwell=!steering&&Math.abs(a.yaw-target)<.00001?cue.dwell+t*tempo:0;
+        if(cue.dwell>=dwell){
+          cue.route.shift();
+          cue.dwell=0;
+        }
+        if(!cue.route.length){this.cue=null;return out;}
+        out.facing=cue.route[0];
+        out.pace=.73*tempo;
+        // Small pitch and counter-roll driven by travel, not a second timer.
+        const moving=clamp(Math.abs(a.rate)/117);
+        out.y=moving*2.25;
+        out.z=-a.rate*.009*this.tone;
+        return out;
+      }
       if(!cue){
         // Short ballistic eye motion is independent of the slow head drift.
         if(free&&(!v.conversation||v.conversation.state==='idle')&&v.rigOptions?.gaze!==false){
@@ -119,17 +160,7 @@
       const arc=sin(Math.PI*q)**2,roll=sin(Math.PI*2*q);
       const impulse=(a,b)=>fade((q-a)/(b-a));
       const scale=.58+.42*this.tone;
-      if(cue.id==='turn'){
-        // Use the same head, shoulder and gaze path as the facing buttons.
-        // Leave the saved direction untouched, including on interruption.
-        const sec=cue.elapsed;
-        if(sec<5.12){
-          const right=(sec<2.14)===cue.startRight;
-          const profile=sec>=1.08&&sec<2.14||sec>=4.03;
-          out.facing=(profile?'profile-':'oblique-')+(right?'right':'left');
-        }
-        out.y=2.7*arc;out.z=1.25*roll*scale;
-      }else if(cue.id==='posture'){
+      if(cue.id==='posture'){
         out.bz=scale*roll*3.5*fade(arc*3);
         out.bx=-out.bz*.56;out.x=-out.bz*1.83;
         out.z=scale*arc*5.2;out.y=arc*3;out.breath=arc*.56;

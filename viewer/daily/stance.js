@@ -9,40 +9,62 @@
     'oblique-left':-55,'oblique-right':55,'profile-left':-90,'profile-right':90});
   // Allocate more time where the far eye meets the silhouette. This
   // monotone coordinate has unit slope at the front and at either ear.
-  const travel=y=>y+Math.sign(y)*24*fade((Math.abs(y)-31)/46);
+  const travel=y=>y+Math.sign(y)*(8*fade((Math.abs(y)-22)/26)+24*fade((Math.abs(y)-31)/46));
   function yawAt(distance){
     const d=Math.abs(distance);
-    if(d<=31)return distance;
-    if(d>=101)return distance-Math.sign(distance)*24;
-    let y=31+(d-31)*46/70;
+    if(d<=22)return distance;
+    if(d>=109)return distance-Math.sign(distance)*32;
+    let y=22+(d-22)*55/87;
     for(let i=0;i<4;i++){
-      const u=(y-31)/46;
-      y-=(y+24*fade(u)-d)/(1+144*u*(1-u)/46);
+      const h=clamp((y-22)/26),u=clamp((y-31)/46);
+      y-=(travel(y)-d)/(1+48*h*(1-h)/26+144*u*(1-u)/46);
     }
     return Math.sign(distance)*y;
   }
   // Integral of smoothstep. Evaluate at elapsed time, not once per
   // video frame, so a low refresh rate doesn't skip the eased endpoints.
   const easeDistance=t=>t*t*t*(1-.5*t);
-  function beginTurn(from,to){
-    const start=travel(from),path=travel(to)-start,d=Math.abs(path);
-    const ramp=Math.min(.16,Math.sqrt(d/1000)),duration=ramp+Math.max(ramp,d/160);
-    return {start,path,to,elapsed:0,ramp,duration};
+  function beginTurn(from,to,velocity,pace){
+    const origin=travel(from),end=travel(to);
+    // On a reversal, spend the incoming velocity before moving the other
+    // way. Bound the braking arc by the remaining room at the ear.
+    const reverse=(end-origin)*velocity<0;
+    const room=travel(90)-Math.sign(velocity)*origin;
+    const brake=reverse?Math.min(.135,2*room/Math.abs(velocity)):0;
+    const start=origin+velocity*brake*.5,initial=reverse?0:velocity;
+    const path=end-start,d=Math.abs(path);
+    const ramp=Math.min(.18/pace,Math.sqrt(d/1000)/pace,initial?d/Math.abs(initial):Infinity);
+    const cruise=path-initial*ramp*.5;
+    const time=Math.max(ramp,Math.abs(cruise)/(160*pace));
+    return {to,origin,start,end,brake,velocity,initial,ramp,time,speed:cruise/time,elapsed:0};
   }
   function advanceTurn(turn,dt){
     turn.elapsed+=dt;
-    const {elapsed:t,ramp,duration,start,path}=turn;
-    if(t>=duration)return turn.to;
-    const time=duration-ramp;
-    const u=t<ramp?ramp*easeDistance(t/ramp):
-      t>time?time-ramp*easeDistance((duration-t)/ramp):t-ramp*.5;
-    return yawAt(start+path*(u/time));
+    const {elapsed,brake,ramp,time,initial,speed}=turn;
+    const t=elapsed-brake;
+    if(t<0){
+      const u=elapsed/brake;
+      turn.rate=turn.velocity*(1-fade(u));
+      return yawAt(turn.origin+turn.velocity*brake*(u-easeDistance(u)));
+    }
+    if(t<ramp){
+      turn.rate=mix(initial,speed,fade(t/ramp));
+      return yawAt(turn.start+initial*t+(speed-initial)*ramp*easeDistance(t/ramp));
+    }
+    if(t<time){
+      turn.rate=speed;
+      return yawAt(turn.start+initial*ramp*.5+speed*(t-ramp*.5));
+    }
+    const remaining=(time+ramp-t)/ramp;
+    if(remaining<=0){turn.rate=0;return turn.to;}
+    turn.rate=speed*fade(remaining);
+    return yawAt(turn.end-speed*ramp*easeDistance(remaining));
   }
   class Stance {
     static get directions(){return direction;}
     constructor(){
       this.aim='front';this.lead=this.head=this.chest=this.hip=0;
-      this.yaw=this.profile=this.blinkRest=0;this.turnBlink=false;
+      this.yaw=this.rate=this.intent=this.profile=this.blinkRest=0;this.turnBlink=false;
       this.deep=this.relative=this.crossing=0;
       this.dx=this.dy=this.neckX=this.neckY=0;
       this.sine=this.hipSin=0;this.cosine=this.hipCos=1;
@@ -55,11 +77,13 @@
     // The eyes acquire a new target while the head is still accelerating.
     // At rest they look slightly back towards the viewer. A gesture, drag
     // or automatic demo temporarily owns the gaze without losing the stance.
-    direct(dt,weight,atTemple=false,contact=null,preview=null){
+    direct(dt,weight,atTemple=false,contact=null,preview=null,pace=preview ? .73 : 1){
       // Reacquire the front hair guides when the fingertips need to
       // meet the temple. The pose choice itself survives the gesture.
       const angle=direction[preview||this.aim],before=Math.abs(this.yaw);
       this.gripped=Number.isFinite(contact?.startYaw);
+      this.intent=angle;
+      this.suspended=this.gripped||weight<.995||!!atTemple;
       let goal=clamp(angle,atTemple?-27:-90,atTemple?27:90)*weight;
       if(this.gripped){
         // Vertical dragging pitches the same profile. Travel back toward
@@ -70,16 +94,24 @@
       }
       this.crossing=follow(this.crossing,Math.abs(goal)>27||before>27||this.gripped?1:0,dt,11);
       const span=Math.abs(goal-this.yaw);
-      if(span<.001){
-        this.yaw=goal;this.turn=null;
+      if(span<(this.gripped?.001:1e-7)){
+        this.yaw=goal;this.turn=null;this.rate=0;
       }else if(this.gripped||weight>0&&weight<1){
         // A pointer or walking blend moves the target every frame. It
         // owns the head immediately and must not keep restarting a turn.
         this.turn=null;
-        this.yaw+=Math.sign(goal-this.yaw)*Math.min(160*dt,span*-Math.expm1(-dt*13));
+        const origin=travel(this.yaw);
+        const delta=clamp((travel(goal)-origin)*-Math.expm1(-dt*13),-160*dt,160*dt);
+        this.yaw=yawAt(origin+delta);
+        this.rate=dt>0?delta/dt:0;
       }else{
-        if(this.turn?.to!==goal)this.turn=beginTurn(this.yaw,goal);
+        pace=clamp(pace,.35,1);
+        if(this.turn?.to!==goal||this.turn.pace!==pace){
+          this.turn=beginTurn(this.yaw,goal,this.rate,pace);
+          this.turn.pace=pace;
+        }
         this.yaw=advanceTurn(this.turn,dt);
+        this.rate=this.turn.rate;
       }
       const now=Math.abs(this.yaw);
       this.profile=Math.sign(this.yaw)*clamp((now-27)/63);

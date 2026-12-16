@@ -483,6 +483,32 @@
     });
   }
 
+  // Queue the four portrait atlases first. Their uploads can overlap the
+  // wardrobe downloads, and a first turn never has to read a full sheet.
+  function preloadProfiles(gl,profiles,sources,live,prepared){
+    const {picker,tiles}=window.ProfileViews;
+    const picks=picker?loadImage('assets/asuna/daily/profile/'+picker.file,live).then(img=>{
+      if(!live()||img.width!==picker.width||img.height!==picker.height)return null;
+      return buildAlphaMap(img,img.width/img.height,img.width);
+    }).catch(()=>null):null;
+    for(const layer of profiles){
+      const key=layer.pigment;
+      if(sources.has(key))continue;
+      sources.set(key,Promise.all([loadImage(key,live),picks]).then(([img,map])=>{
+        if(!live())return null;
+        const {y,rows}=tiles[layer.profile];
+        // Match the offline strip's even row count. An odd fallback
+        // height would sample across the seam between 55 and 90 degrees.
+        const w=picker?.width||320;
+        const alphaMap=map&&y>=0&&rows>0&&y+rows<=map.h?
+          {w:map.w,h:rows,alpha:map.alpha.subarray(y*map.w,(y+rows)*map.w)}:
+          buildAlphaMap(img,rows?w/rows:img.width/img.height,w);
+        prepared.set(img,{alphaMap,texture:createTextureFromImage(gl,img)});
+        return img;
+      }));
+    }
+  }
+
   // The wardrobe shares images across left and right meshes. Keep original
   // decoded sources available, but avoid allocating a texture, pick mask,
   // signed contour and vertex buffers for every outfit at the loading screen.
@@ -499,6 +525,7 @@
       // left-facing sheet would remove triangles from its right counterpart.
       const mesh=buildMesh(gl,layer.cols,layer.rows,layer.bbox,
         layer.cropped&&!layer.profile&&!layer.procedural&&!window.DailyForms?.active(layer)?img:null);
+      if(layer.viewAtlas)DailyProfile.register(gl,layer,mesh);
       window.DailyForms?.register(gl,layer,mesh,alphaMap);
       for(const [key,value] of Object.entries({mesh,alphaMap,texture}))
         Object.defineProperty(layer,key,{value,enumerable:true,writable:true,configurable:true});
@@ -827,19 +854,22 @@
       this.voice=null;
       this.voiceEnvelope=null;
       loadText.textContent = '正在加载 '+cfg.name+' 分层贴图与网格...';
-      // Await CPU resources before creating GPU objects. A superseded load
-      // cannot publish stale layers or leak a partially populated VAO list.
+      // No meshes or stage state are published until the entire load wins.
       const useStage=window.AsunaStageRig?.preset(cfg);
       const originals=cfg.rigVersion===2 && !this.hasStencil ? HeadRig.mergedEyes(cfg) : cfg.layers;
       const layers=useStage?DailyPortrait.register(AsunaStageRig.layers(originals)):originals;
       const defs=useStage?layers.concat(AsunaStageRig.descriptors(layers),DailyProfile.descriptors()):layers;
       // Several meshes sample the same artwork (hair guides, left/right
       // boots and knees). Decode, upload and release each image only once.
-      const sourceMap=new Map();
+      const gl=this.gl,sourceMap=new Map(),prepared=new Map();
+      let abandoned=false;
+      const live=()=>!abandoned&&ticket===this.loadTicket;
+      if(useStage&&window.ProfileViews)
+        preloadProfiles(gl,defs.filter(l=>l.viewAtlas),sourceMap,live,prepared);
       const sources=defs.map(l=>{
         const key=l.procedural||l.pigment||l.src;
         if(!sourceMap.has(key))sourceMap.set(key,l.procedural==='blush'?createBlushCanvas(cfg):
-          l.procedural==='floor'?AsunaStageRig.shade():loadImage(key,()=>ticket===this.loadTicket));
+          l.procedural==='floor'?AsunaStageRig.shade():loadImage(key,live));
         return sourceMap.get(key);
       });
       const envelope=cfg.voice?fetch(cfg.voice.envelope).then(r=>{
@@ -849,16 +879,21 @@
       let images,voiceData,relief;
       try {
         [images,voiceData,relief]=await Promise.all([Promise.all(sources),envelope,
-          useStage&&!this.relief?loadImage('assets/asuna/daily/relief.png',()=>ticket===this.loadTicket):null]);
+          useStage&&!this.relief?loadImage('assets/asuna/daily/relief.png',live):null]);
       } catch(error) {
         if(ticket===this.loadTicket){
           overlay.classList.add('hidden');
           this.showBadge('加载失败 · '+error.message,4);
         }
         return;
+      } finally {
+        // Reject late decodes too, including after a failed voice/cloth load.
+        if(!images||!live()){
+          abandoned=true;
+          for(const m of prepared.values())gl.deleteTexture(m.texture);
+        }
       }
-      if(ticket!==this.loadTicket)return;
-      const gl=this.gl;
+      if(!live())return;
       this.restoreGarments();
       const released=new Set();
       for(const l of [...this.layers,...(this.stage?.extras||[])]){
@@ -866,6 +901,7 @@
         if(!released.has(l.texture)){gl.deleteTexture(l.texture);released.add(l.texture);
           if(l.alphaMap?.contourField)gl.deleteTexture(l.alphaMap.contourField);}
         gl.deleteVertexArray(l.mesh.vao);
+        if(l.mesh.flowBuf)gl.deleteBuffer(l.mesh.flowBuf);
         for(const name of ['posBuf','uvBuf','triEbo','wireEbo'])gl.deleteBuffer(l.mesh[name]);
       }
       if(relief)this.relief=DailyLight.upload(gl,relief);
@@ -880,10 +916,14 @@
       this.articulation.reset();
       document.querySelector('[data-motion="talk"]').textContent=cfg.voice?'语音示范':'口型演示';
       // Unused entries must not keep already-uploaded image objects alive.
-      const materials=new WeakMap();
+      const materials=new WeakMap(prepared);
       const loaded=defs.map((l,i)=>layerResource(gl,l,images[i],cfg.aspect,materials,
-        useStage&&i>=layers.length&&l.part!=='base_upper'));
+        useStage&&i>=layers.length&&!l.profile&&l.part!=='base_upper'));
       this.layers=loaded.slice(0,layers.length);
+      if(useStage){
+        const face=this.layers.find(l=>l.id==='head_base');
+        if(face)DailyProfile.prepareFace(face.mesh);
+      }
       this.stage=useStage?new AsunaStageRig(this,loaded.slice(layers.length)):null;
       document.body.classList.toggle('stage-enabled',Boolean(this.stage));
       document.body.dataset.gesture='';
@@ -1996,7 +2036,9 @@
         const yieldToStep=Math.min(1,Math.abs(this.stage.locomotion.turn)*2);
         const gesture=this.stage.action;
         const greet=gesture&&(gesture.name==='salute'||gesture.name==='braid');
-        const a=stance.direct(dt,blocked?0:1-yieldToStep,greet,headDrag?this.contact:null,live?.facing);
+        const steering=Number.isFinite(this.contact?.startYaw)&&this.contact.phase!=='release';
+        const a=stance.direct(dt,blocked?0:1-yieldToStep,greet,headDrag||steering?this.contact:null,
+          live?.facing,live?.pace);
         if(a.gripped){
           const turn=clamp(a.yaw/27,-1,1);
           targetFaceX=turn*24.5;
@@ -2331,6 +2373,11 @@
 
       const profile=st.sidePose;
       if(profile)layer.opacity*=DailyProfile.coverage(profile,layer);
+      // Once the profile owns both the skin and accessory anchors, only
+      // a live grab may still sample the outgoing portrait. Side locks
+      // remain animated because loose strands follow their tips.
+      if(profile?.hair===1&&layer.opacity===0&&(layer.id==='head_base'||layer.id==='front_hair')&&
+          !st.contact&&!this.stage.pressure?.active)return;
       if(layer.opacity<.005&&!['head_base','front_hair'].includes(type))return;
       const rotPoint = (x, y, px, py, c, s) => {
         const dx = (x - px) * aspect;
@@ -2955,7 +3002,6 @@
         this.rigOptions.shadows && this.rigOptions.contactShadows ? 16 : 0;
       const face=masks && this.layers.find(l=>l.visible && l.id==='head_base');
       const faceBit=face?1:0;
-      let preparedFace=null;
       gl.uniform1i(uniform.tex, 0);
       gl.uniform1i(uniform.turnTex,1);
       gl.uniform1i(uniform.flexTex,2);
@@ -2979,6 +3025,7 @@
       const drawList=this.stage?.paintPasses&&order===this.stage.drawList?this.stage.paintPasses:order;
       // All sides of a morph are needed before deforming the dominant mesh.
       // Finish allocation before binding any texture units for the draw.
+      if(this.stage?.daily)DailyForms.prepareStep(this.stage);
       if(this.stage)for(const layer of drawList){
         if(layer.originalLayer)continue;
         layer.prepare?.();
@@ -2995,7 +3042,9 @@
         clip[1]=.5+(-.5+offY)*iz-.005;
         clip[3]=.5+(.5+offY)*iz+.005;
       }
-      const preparedLocks=new Set();
+      // Shadow casters and the parents of loose strands are projected
+      // ahead of their paint pass. A new frame always starts empty.
+      const prepared=new Set();
       for (const layer of drawList) {
         if (!layer.visible) continue;
         if(layer.originalLayer){
@@ -3008,11 +3057,11 @@
           gl.uniform4f(uniform.depthCut,0,0,0,0);
           continue;
         }
-        if(layer.slot==='wisp'&&!preparedLocks.has(layer.parentId)){
+        if(layer.slot==='wisp'&&!prepared.has(layer.parentId)){
           this.deformLayer(this.layers.find(l=>l.id===layer.parentId),st);
-          preparedLocks.add(layer.parentId);
+          prepared.add(layer.parentId);
         }
-        if(layer!==preparedFace&&!preparedLocks.has(layer.id))this.deformLayer(layer,st);
+        if(!prepared.has(layer.id))this.deformLayer(layer,st);
         if(st.contact?.layerId===layer.id&&!st.contact.local)st.contact.attach(layer.mesh);
         if(layer.opacity<.005||layer.outside)continue;
         this.bindSurface(layer);
@@ -3045,12 +3094,14 @@
         // Reuse this projected mesh for the regular face draw, in layer order.
         if(layer.deformType==='neck' && face && st.head && this.stencilBits>=4 && this.rigOptions.shadows){
           this.deformLayer(face,st);
-          preparedFace=face;
+          prepared.add(face.id);
           this.bindSurface(face);
           if(face.opacity>.005)this.castShadow(face,8,-.005*st.faceX+this.keyShadow,.006+.005*st.head.strength,.21+.09*st.head.strength);
           if(st.sidePose?.skin>0){
             const cheek=this.stage.byId.profile_cheek;
-            this.deformLayer(cheek,st);this.bindSurface(cheek);
+            this.deformLayer(cheek,st);
+            prepared.add(cheek.id);
+            this.bindSurface(cheek);
             this.castShadow(cheek,8,-.004*st.faceX+this.keyShadow,.010,.26);
           }
         }

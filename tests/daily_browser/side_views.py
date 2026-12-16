@@ -5,16 +5,27 @@ from preview import launch, shot
 SETUP = """()=>{
   const v=avatar,s=v.stage;
   window.originalStage=s;
+  const profiles=s.extras.filter(l=>l.profile);
+  if(profiles.length!==5||profiles.some(l=>l.prepare)||new Set(profiles.map(l=>l.texture)).size!==4)
+    throw Error('profile textures are not ready or shared');
+  if(profiles.some(l=>l.alphaMap.h!==ProfileViews.tiles[l.profile].rows)||
+     new Set(profiles.map(l=>l.alphaMap.alpha.buffer)).size!==1)
+    throw Error('profile pick strip failed to load');
+  const head=v.layers.find(l=>l.id==='head_base').mesh;
+  if(!head.leftBridge?.some(Boolean)||!head.rightBridge?.some(Boolean))
+    throw Error('cheek correspondence unavailable at first interaction');
+  let cheekPasses=0;
+  const deform=v.deformLayer.bind(v);
+  v.deformLayer=(l,st)=>{
+    if(l.profile==='cheek')cheekPasses++;
+    return deform(l,st);
+  };
   s.settings.idle=false;
   v.toggles.dragFollow=false;
   v.toggles.autoBlink=false;
   document.querySelector('#fps-display').style.display='none';
-  window.stepPose=(count=1)=>{
-    let st;
-    for(let n=0;n<count;n++)st=v.updateSimulation(1/60);
-    v.render(st);
-    const active=s.drawList.filter(l=>l.visible&&l.opacity>.008);
-    for(const l of active){
+  const verifyMeshes=layers=>{
+    for(const l of layers){
       const {cols,rows,deformedPos:p}=l.mesh;
       if(!p.every(Number.isFinite))throw Error('bad vertex '+l.id);
       if(!l.profile&&!['head_base','front_hair','back_hair','eye_lash','eye_sclera','eye_iris','mouth_open',
@@ -24,13 +35,60 @@ SETUP = """()=>{
       for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
         const k=j*stride+2*i;
         if(det(k,k+2,k+stride)<=0||det(k+stride+2,k+stride,k+2)<=0)
-          throw Error('inverted profile triangle '+[l.id,s.stance.yaw,i,j].join(','));
+          throw Error('inverted profile triangle '+[l.id,s.stance.yaw,v.params.faceY,i,j].join(','));
       }
     }
+  };
+  window.stepPose=(count=1)=>{
+    let st;
+    for(let n=0;n<count;n++)st=v.updateSimulation(1/60);
+    cheekPasses=0;
+    v.render(st);
+    if(cheekPasses>1)throw Error('recomputed the cheek for shadow and paint');
+    DailyPanel.finished();
+    const active=s.drawList.filter(l=>l.visible&&l.opacity>.008);
+    verifyMeshes(active);
     if(v.gl.getError())throw Error('WebGL failed');
     window.lastStep=st;
     return {ids:active.map(l=>l.id),direction:s.stance.aim,yaw:s.stance.yaw,
       action:s.action?.name,stage:v.stage===originalStage,gear:s.outfit};
+  };
+  // Combining pitch with yaw used to turn a thin strip of the fringe
+  // inside out near 57 degrees, just before it left the draw list.
+  window.sweepTilt=()=>{
+    const layers=v.layers.filter(l=>['front_hair','head_base'].includes(l.id));
+    if(layers.length!==2)throw Error('missing frontal meshes');
+    const dt=1/120,previous=v.params.faceY,manual=v.manualOverride.has('faceY');
+    v.manualOverride.add('faceY');
+    let frames=0;
+    try{
+      for(const pitch of [30,-30,16]){
+        v.params.faceY=pitch;
+        s.stance.face('profile-right');
+        for(let i=0;i<260;i++)v.updateSimulation(dt);
+        for(const side of ['profile-left','profile-right']){
+          s.stance.face(side);
+          const overlap=new Set();
+          for(let i=0;i<264;i++){
+            const st=v.updateSimulation(dt),yaw=s.stance.yaw;
+            if(Math.abs(yaw)<27||Math.abs(yaw)>60)continue;
+            if(Math.abs(Math.abs(yaw)-57)<1)overlap.add(Math.sign(yaw));
+            st.head=HeadRig.pose(v.currentChar,st,v.rigOptions);
+            st.sidePose=DailyProfile.pose(s,st);
+            for(const l of layers)v.deformLayer(l,st);
+            verifyMeshes(layers);
+            frames++;
+          }
+          if(overlap.size!==2)throw Error('missed fringe transition at '+pitch);
+        }
+      }
+    }finally{
+      v.params.faceY=previous;
+      if(!manual)v.manualOverride.delete('faceY');
+      s.stance.face('front');
+      stepPose(195);
+    }
+    return frames;
   };
   // The stencil or the bangs can hide an iris even if its layer has
   // full opacity. Compare the *painted* pixels with and without that
@@ -209,16 +267,36 @@ def check(browser, out):
         page.locator('[data-cue=turn]').click()
         demo = page.evaluate("""()=>{
           const s=avatar.stage,values=[];
-          for(let i=0;i<32;i++){
-            const pose=stepPose(15);
+          for(let i=0;i<80;i++){
+            const pose=stepPose(6);
             if(!pose.stage || pose.direction!=='oblique-left')throw Error('saved direction lost');
             values.push(pose.yaw);
           }
           return values;
         }""")
-        assert {-90, -55, 55, 90} <= set(demo) and demo[-1] == -55, demo
+        assert {-90, 90} <= set(demo) and demo[-1] == -55, demo
+        crossing = demo[demo.index(-90):demo.index(90)]
+        assert crossing == sorted(crossing) and all(
+            not 42 < abs(a) < 64 or b-a > 4 for a, b in zip(crossing, crossing[1:])), crossing
         page.locator('#daily-actions [data-facing=front]').click()
         assert page.evaluate('stepPose(120).yaw') == 0
+        # A cheek drag pauses the route. The next leg of the sweep starts
+        # from the actual release pose, even after a long press.
+        page.locator('[data-cue=turn]').click()
+        assert page.evaluate('stepPose(80).yaw') == -90
+        point = page.evaluate("pickSide('cheek')")
+        page.mouse.move(point['x'], point['y'])
+        page.mouse.down()
+        page.mouse.move(point['x']+98, point['y']-9, steps=6)
+        assert -82 < page.evaluate('stepPose(160).yaw') < -30
+        assert page.evaluate("avatar.stage.performance.cue?.route[0]==='profile-left'")
+        page.mouse.up()
+        assert page.evaluate("stepPose(120); avatar.stage.performance.cue?.route[0]==='profile-right'")
+        page.locator('#end-cue').click()
+        assert page.evaluate('stepPose(150).yaw') == 0
+        pivot = turn_feet(page)
+        tilt_frames = page.evaluate('sweepTilt()')
+        assert tilt_frames > 0
         page.locator('[data-page=lighting]').click()
         page.locator('[data-scene=classroom]').click()
         page.wait_for_function("document.querySelector('#app').dataset.environment==='classroom'")
@@ -263,7 +341,68 @@ def check(browser, out):
     finally:
         page.close()
     return {'photos': photos, 'floors': floors, 'turning': turning, 'oblique': oblique,
-            'demo': demo, 'phone': phone(browser)}
+            'demo': demo, 'pivot': pivot, 'tilt_frames': tilt_frames, 'phone': phone(browser)}
+
+
+def turn_feet(page):
+    turns = []
+    # A held temple gesture used to win every tick and strand the route
+    # at 27 degrees. The turn button owns this transition.
+    page.locator('#daily-hold').check()
+    page.locator('[data-gesture=braid]').click()
+    assert page.evaluate('stepPose(130).action') == 'braid'
+    page.locator('#mark-points').click()
+    for pinned in (False, True):
+        page.locator('#daily-planted').set_checked(pinned)
+        page.locator('[data-cue=pivot]').click()
+        assert page.evaluate("avatar.cameraMode==='full'")
+        results = page.evaluate("""()=>{
+          const s=avatar.stage;
+          const steps={L:0,R:0};
+          const lift={L:0,R:0};
+          const start=s.legs.sides.map(l=>l.world[0]);
+          const marker=[...document.querySelectorAll('#daily-points text')]
+            .find(x=>x.textContent.includes('换步')).parentNode;
+          const xs=[];
+          let peak=0,frames=0,excursion=0;
+          while(s.performance.cue&&frames++<400){
+            const pose=stepPose(2);
+            DailyPanel.trace(avatar,lastStep);
+            if(frames>20&&marker.style.display!=='none')xs.push(+marker.querySelector('circle').getAttribute('cx'));
+            const [left,right]=s.legs.sides;
+            if(!left.plant&&!right.plant)throw Error('no support');
+            for(const [i,l] of s.legs.sides.entries()){
+              if(l.lift>0&&!lift[l.id])steps[l.id]++;
+              lift[l.id]=l.lift;
+              excursion=Math.max(excursion,Math.abs(l.world[0]-start[i]));
+            }
+            peak=Math.max(peak,Math.abs(pose.yaw));
+          }
+          const end=stepPose(90);
+          return {steps,excursion,peak,frames,end:end.yaw,markers:xs.length,
+            travel:Math.max(...xs)-Math.min(...xs),rest:s.legs.sides.every((l,i)=>
+            l.plant&&Math.abs(l.world[0]-start[i])<.1)};
+        }""")
+        assert results['frames'] < 400 and results['peak'] == 90, results
+        assert results['rest'] and results['end'] == 0, results
+        assert set(results['steps'].values()) == {0 if pinned else 2}, results
+        assert (results['excursion'] == 0 if pinned else results['excursion'] > 60), results
+        assert results['markers'] > 30 and (pinned or results['travel'] > 10), results
+        turns.append(results)
+    page.locator('#mark-points').click()
+    page.locator('#daily-planted').uncheck()
+    # Reverse the order too. A held gesture started after the turn must
+    # release the route and clear its button, even with one shoe in flight.
+    page.locator('[data-cue=pivot]').click()
+    assert -90 < page.evaluate('stepPose(58).yaw') < -40
+    page.locator('[data-gesture=braid]').click()
+    interrupted = page.evaluate('stepPose(145)')
+    assert interrupted.get('action') == 'braid' and interrupted['yaw'] == 0, interrupted
+    assert page.evaluate('!avatar.stage.performance.cue && avatar.stage.legs.sides.every(l=>l.plant)')
+    assert page.locator('[data-cue=pivot]').get_attribute('aria-pressed') == 'false'
+    page.locator('#stop-gesture').click()
+    page.locator('#daily-hold').uncheck()
+    return turns
 
 
 def phone(browser):
@@ -308,11 +447,38 @@ def phone(browser):
         page.locator('[data-group=body]').tap()
         page.locator('[data-cue=turn]').tap()
         assert page.locator('#daily-drawer').is_hidden()
-        assert page.evaluate('stepPose(113).yaw') == 90
+        arrival = page.evaluate("""()=>{
+          let before=avatar.stage.stance.yaw;
+          for(let n=1;n<=60;n++){
+            const yaw=stepPose().yaw;
+            if(yaw<=before)throw Error('stopped on the way to profile '+[n,before,yaw]);
+            if(yaw===90)return n;
+            before=yaw;
+          }
+        }""")
+        assert 30 <= arrival <= 50, arrival
+        assert page.evaluate('0 < stepPose(30).yaw && avatar.stage.stance.yaw < 90')
         page.locator('#open-acts').tap()
         page.locator('#daily-actions [data-facing=oblique-left]').tap()
         assert page.locator('#daily-drawer').is_hidden()
         assert page.evaluate('!avatar.stage.performance.cue && stepPose(120).yaw===-55')
+        # Track the entire near-side change of support, including the
+        # point of maximum stride, not just each settled side key.
+        margin = page.evaluate("""()=>{
+          const v=avatar,s=v.stage,h=v.canvas.clientHeight,w=v.frameWidth;
+          document.querySelector('[data-cue=turn]').click();
+          let margin=w,peak=0;
+          for(let n=0;n<420;n+=3){
+            const f=stepPose(3),tail=s.byId.profile_tail;
+            if(tail.opacity<.06||!f.ids.includes(tail.id))continue;
+            const point=x=>w/2+(x*1024-512+s.shift[0])*h*v.cam.zoom/1536+
+              (v.cam.x+v.charPos.x-v.frameShift)*h;
+            margin=Math.min(margin,point(tail.bounds[0]),w-point(tail.bounds[2]));
+            peak=Math.max(peak,Math.abs(s.shift[0]));
+          }
+          return {margin,peak,done:!s.performance.cue};
+        }""")
+        assert margin['margin'] > 0 and margin['peak'] > 60 and margin['done'], margin
         assert not page.audit, page.audit
     finally:
         page.close()

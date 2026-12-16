@@ -3,7 +3,7 @@
 ((root)=>{
   'use strict';
   const {PI,sin,cos,abs,exp,sign,min,max}=Math;
-  const {clamp,mix,fade,envelope,phase}=typeof module==='object'?require('./motion.js'):root.DailyMotion;
+  const {clamp,mix,fade,envelope,phase,catalog}=typeof module==='object'?require('./motion.js'):root.DailyMotion;
   const follow=(value,target,dt,gain=16)=>mix(value,target,-Math.expm1(-gain*dt));
   const legParts=['thigh','shin','knee','shoe','ankle'];
   const trunk=['belt','waist','armor'];
@@ -146,15 +146,17 @@
     const side=c.side,s=side==='L'?-1:1,f=p[side];
     const high=c.part==='thigh'||c.part==='knee',shin=c.part==='shin';
     const start=grip.pose[side],base=grip.anchor;
-    const x=c.dx*1024*s*(high?.62:shin?.87:1)+s*(start.x-base);
-    const rise=start.lift-c.dy*1536*(high?.74:shin?.92:1);
+    const startX=s*(start.x-base),dx=c.dx*1024*s*(high?.62:shin?.87:1);
+    const dy=-c.dy*1536*(high?.74:shin?.92:1),rise=start.lift+dy;
     // Keep the grab point continuous if the user takes over a moving foot.
     const lift=rise<=start.lift?max(0,rise):
       start.lift+(342-start.lift)*Math.tanh((rise-start.lift)/max(1,342-start.lift));
     const up=fade(lift/202),raised=fade((lift-80)/240);
-    const cap=x<0?122:369-85*raised;
-    const raw=cap*Math.tanh(x/cap);
-    const motion=fade((abs(x)+lift)/155);
+    // Limit just the travel left from the actual grip, not the already
+    // planted offset. Preserve depth and toe angle under a still pointer.
+    const cap=max(0,dx<0?122+startX:369-85*raised-startX);
+    const raw=startX+cap*Math.tanh(dx/max(1,cap));
+    const motion=fade((abs(startX+dx)+lift)/155);
     const out=raw/369,foot=fade((lift-7)/88);
     f.x+=s*raw;
     f.z=clamp(lift*.17*(1-.85*raised)+max(0,-rise)*.31,0,128);
@@ -163,8 +165,105 @@
     f.yaw=clamp(.11*motion+.72*abs(out)+.14*up);
     f.pole=clamp((high?.26:.075)*out+.106*up-.083*raised,-.135,.243);
     f.roll=s*(.04*up+.066*out)*foot;
+    const travel=fade(Math.hypot(dx,dy)/94);
+    for(const key of ['z','tip','yaw','pole','ankle','roll'])f[key]=mix(start[key],f[key],travel);
     p.x+=s*(raw*(.075-.059*up)-81*fade(lift/163));
     p.y+=6*motion-14*up-16*raised;
+  }
+
+  // The hips can turn over planted feet. A committed look beyond the
+  // oblique key also changes their ground anchors, one shoe at a time.
+  // Keep each landing independent: a reversal may arrive between steps.
+  function footprint(side,heading){
+    if(!heading)return {x:0,z:0,yaw:0};
+    const lead=(side==='L'?-1:1)===heading;
+    // Use the three-quarter shoe, not the lateral one. In a reversal
+    // both leads touch down briefly before the former lead can pivot in.
+    return {x:heading*(lead?72:39),z:lead?-54:39,yaw:lead?.46:0};
+  }
+  class TurnSteps{
+    constructor(){
+      this.planted={L:0,R:0};
+      this.active=null;
+      this.request=this.age=this.lean=this.weight=this.center=0;
+    }
+    advance(stage,gait,dt){
+      const a=stage.stance,action=stage.action;
+      const fixed=stage.quiet||stage.settings.planted;
+      const busy=!a||a.suspended||gait.track||gait.grip||gait.carry||gait.handoff||
+        catalog[action?.name]?.group==='feet'||action?.name==='hip'||stage.viewer.contact?.phase==='drag';
+      const ready=!fixed&&!busy;
+      const request=ready&&abs(a.intent)>65?sign(a.intent):0;
+      this.age=ready&&this.request===request?this.age+dt:0;
+      this.request=request;
+      const {planted}=this;
+      const side=request<0?'L':request>0?'R':(planted.L||planted.R)<0?'R':'L';
+      const other=side==='L'?'R':'L';
+      // It is safe to abandon a weight transfer while both soles are
+      // grounded. After toe-off, finish that step before changing support.
+      if(this.active&&this.active.time<=this.active.load&&
+          (!ready||request!==this.active.heading))this.active=null;
+      // Wait for the head to leave the forward cone. In a side-to-side
+      // turn, unload the old lead as the head comes back through centre.
+      const crossing=planted.L===-request||planted.R===-request;
+      const reach=request?a.yaw*request>(crossing?-40:31):abs(a?.yaw||0)<76;
+      if(ready&&!this.active&&this.age>=.14&&reach){
+        const id=planted[side]!==request?side:planted[other]!==request?other:null;
+        if(id&&!gait.pose.L.lift&&!gait.pose.R.lift){
+          const from=footprint(id,planted[id]),to=footprint(id,request);
+          const distance=abs(to.x-from.x);
+          const pace=clamp(stage.settings.tempo||1,.5,1.22);
+          this.active={id,from,to,heading:request,time:0,load:.16/pace,
+            duration:(.215+distance*.00155)/pace,height:16+distance*.41};
+        }
+      }
+      const step=this.active;
+      if(step){
+        step.time+=dt;
+        if(step.time>=step.load+step.duration){
+          planted[step.id]=step.heading;
+          this.active=null;
+        }
+      }
+      const moving=this.active;
+      const heading=(planted.L+planted.R)*.5;
+      let bias=heading*18;
+      if(ready&&!request&&!heading)bias=sign(a.yaw)*29*fade((abs(a.yaw)-26)/30);
+      if(moving){
+        const s=moving.id==='L'?-1:1;
+        const u=clamp((moving.time-moving.load)/moving.duration);
+        const next=planted[s<0?'R':'L']!==moving.heading;
+        bias=mix(-s*66,next?s*54:moving.heading*18,fade((u-.52)/.48));
+      }
+      this.lean=follow(this.lean,bias,dt,moving?11:7);
+      const involved=!!(moving||planted.L||planted.R||bias);
+      this.weight=follow(this.weight,involved?1:0,dt,involved?19:7);
+    }
+    apply(p){
+      const step=this.active;
+      this.center=this.lean;
+      for(const id of ['L','R']){
+        const f=p[id],at=footprint(id,this.planted[id]);
+        if(step?.id===id){
+          const s=id==='L'?-1:1;
+          const {u,lift,tip}=stepCurve(step.time,step.load,step.load+step.duration);
+          // Toe-off and heel strike happen at a stationary world position.
+          // Finish the horizontal arc before the last bit of clearance.
+          const t=fade((u-.10)/.73);
+          for(const k of ['x','z','yaw'])at[k]=mix(step.from[k],step.to[k],t);
+          f.lift+=step.height*lift;
+          f.tip+=.32*tip+.18*envelope(step.time/step.load,.24,.89,1,1.36);
+          f.ankle+=.22*lift;
+          f.roll+=s*.044*lift;
+          f.pole+=.048*lift;
+          p.y+=7*fade(step.time/step.load)*(1-u)+4*envelope(u,.61,.82,.83,1);
+          p.swing+=.42*s*lift;
+        }
+        f.x+=at.x;f.z+=at.z;f.yaw+=at.yaw;
+        this.center+=at.x*.5;
+      }
+      p.x+=this.center;
+    }
   }
   class Locomotion{
     constructor(){this.reset();}
@@ -173,6 +272,7 @@
       this.goal=0;this.track=null;this.grip=null;this.pose=rest();
       this.carry=null;this.handoff=null;
       this.blocked={L:null,R:null};
+      this.pivot=new TurnSteps();
     }
     interrupt(){
       if(!this.track&&!this.grip?.live)
@@ -228,7 +328,7 @@
         const progress=stride.time/stride.duration;
         const lead=stride.delta>0?'R':'L',other=lead==='R'?'L':'R';
         let nextTime=stride.time+dt;
-        if(progress<.107&&this.pose[other].lift>=.7)
+        if(progress<.107&&(this.pose[other].lift>=.7||this.pivot.active))
           nextTime=min(nextTime,stride.duration*.105);
         if(progress<.551&&this.pose[lead].lift>=.7)
           nextTime=min(nextTime,stride.duration*.549);
@@ -253,15 +353,20 @@
       }else if(a&&t>0)authored(p,a,t);
       else if(!stage.quiet&&!g&&!this.carry){
         const v=sin(st.time*.865)*.72+.28*sin(st.time*.456+1.52);
-        p.x+=v*18+15;p.y+=3.4*sin(st.time*1.738-.24);
-        p.L.pole=.09-.038*v;p.R.pole=-.04+.036*v;
+        const free=1-this.pivot.weight;
+        p.x+=(v*18+15)*free;p.y+=3.4*sin(st.time*1.738-.24)*free;
+        p.L.pole=(.09-.038*v)*free;p.R.pole=(-.04+.036*v)*free;
         // The free knee softens as weight settles on the opposite hip.
         // Both shoe contacts remain on their original ground anchors.
-        p.L.tip=.05+.038*v;p.L.yaw=.13+.026*v;
+        // Ease the heel down before take-off. A planted toe cannot yaw
+        // with a breathing cycle, or slide as idle motion fades out.
+        if(!stage.settings.planted)p.L.tip=(.05+.038*v)*free;
       }
+      this.pivot.apply(p);
       if(c&&g.live&&trunk.includes(c.part)){
         p.y+=clamp(c.dy*485,-19,82);
       }else if(c&&g.live&&legParts.includes(c.part)&&!this.track){
+        p[c.side]=neutral();p[c.side].x=this.base;
         leadFoot(p,c,g);
       }else if(this.carry&&!this.track){
         const {p:source,side,age}=this.carry;
@@ -274,6 +379,7 @@
     }
     step(stage,st,dt){
       if(this.carry)this.carry.age+=dt;
+      this.pivot.advance(stage,this,dt);
       const target=this.sample(stage,st),prev=this.pose;
       if(this.handoff){
         const h=this.handoff;
@@ -294,7 +400,9 @@
           // support. Start the new swing from the actual planted pose.
           this.blocked[other]={from:{...prev[other],lift:0},age:0};
           target[other]={...prev[other],lift:0};
-          target[side].lift=0;
+          // A pivot has a committed landing of its own. Forcing it down
+          // here would lift the same foot again on the next sampled frame.
+          if(this.pivot.active?.id!==side)target[side].lift=0;
         }
       }
       const gain=this.grip?.live?23:stage.action||this.track?36:17;
@@ -314,7 +422,7 @@
             if(w>=1)this.blocked[side]=null;
           }
         }
-        const footGain=this.track?48:gain;
+        const footGain=this.track||this.pivot.active?48:gain;
         for(const k in f){
           if(abs(f[k]-a[k])>(k==='x'||k==='z'||k==='lift'?.05:.0004))
             f[k]=follow(a[k],f[k],dt,footGain);
