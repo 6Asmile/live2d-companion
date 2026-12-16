@@ -250,9 +250,17 @@
     m.w=u;m.z=z;
     return a;
   }
-  // Once a step is requested, the head still has a few frontal frames
-  // before the lead toe turns. Prepare at most one new view per frame.
-  // Both feet share the texture and its signed contour.
+  // Only the pair worn at startup needs turning contours immediately.
+  // The mirrored mesh on the other foot shares the expensive map.
+  function prepareShoes(stage){
+    if(stage.quiet||stage.settings.planted||stage.baseOnly)return;
+    for(const view of ['turn','side']){
+      const part=stage.gear.shoes+'_'+view+'_';
+      for(const side of ['L','R'])stage.byId[part+side]?.prepare?.();
+    }
+  }
+  // A shoe selected later, or a released foot lock, still has a few
+  // frontal frames before the lead toe turns. Load one new view per frame.
   function prepareStep(stage){
     const turn=stage.locomotion?.pivot;
     if(!turn?.request||turn.age>.14||stage.baseOnly)return;
@@ -389,5 +397,5 @@
     }
     gl.activeTexture(gl.TEXTURE0);
   }
-  root.DailyForms={active,register,prepareStep,shoe,advance,palm,bind,compose,sections,coverage};
+  root.DailyForms={active,register,prepareShoes,prepareStep,shoe,advance,palm,bind,compose,sections,coverage};
 })(globalThis);

@@ -459,6 +459,7 @@
     // changes across a row, never along a shared seam at the temple.
     wisp(gl,l,st){
       const parent=this.viewer.layers.find(p=>p.id===l.parentId);
+      if(parent.opacity===0&&!st.contact){l.opacity=0;return;}
       const rig=this.viewer.hairRig,main=rig.chains[parent.id],guide=rig.strands[parent.id][l.strand];
       const side=main.side,inner=l.strand===1;
       const {mesh}=l,src=parent.mesh.deformedPos,dest=mesh.deformedPos;

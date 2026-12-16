@@ -232,6 +232,12 @@
       sweep:sweep(t,dir,neckX+154*Math.sin(angle),neckY-154*Math.cos(angle),theta),
       cap:ramp(t,sweepStart,.155),lock:ramp(t,.147,.246),tail:ramp(t,dir<0?.096:.148,.259),
       settle:1-ramp(t,.456,.94),orbit:1-ramp(t,0,.97),
+      // Blend weights are per pose, not per hair, nose or eyelid vertex.
+      back:ramp(t,.015,.71),tie:ramp(t,.106,.291)*(1-ramp(t,.55,.86)),
+      fold:ramp(t,.114,.257)*(1-ramp(t,.27,.41)),fringe:ramp(t,0,.735),
+      sideNear:ramp(t,0,.705),sideFar:ramp(t,0,.65),farWidth:.66-.23*ramp(t,.21,.51),
+      partIn:1-ramp(t,.296,.459),partOut:ramp(t,.11,.337)*(1-ramp(t,.375,.457)),
+      skinTurn:ramp(t,.017,.568),tipTurn:ramp(t,.43,.51),slice:{},
       features:ramp(t,-.05,.983),up:ramp(faceY,.18,.89),roll:angle,pitch,cos:Math.cos(theta),sin:Math.sin(theta),
       pitchCos:Math.cos(pitch),pitchSin:Math.sin(pitch),
       neckX,neckY,cs:Math.cos(angle),sn:Math.sin(angle),open:st.jawOpen||0,
@@ -272,10 +278,10 @@
   }
   // Match the two skin meshes to the actual nose, lips and chin of
   // the chosen side. Only the far half of each row needs correction.
-  function cheekEnvelope(p,y){
+  function envelope(p){
     const {start,step,rows}=root.ProfileArt.bridge;
     const edges=root.ProfileViews?.edges;
-    if(!edges)return 0;
+    if(!edges)return null;
     if(!p.envelope){
       const index=p.dir>0?1:0;
       const mid=edges[index],end=edges[index+2];
@@ -286,10 +292,7 @@
         return ramp(h,312,393)*(mix(end[i],mid[i],p.oblique)-rest);
       });
     }
-    const h=200+(y-44)*.758;
-    const f=clamp((h+1.62*ramp(h,516,593)-start)/step,0,rows.length-1);
-    const i=Math.floor(f);
-    return mix(p.envelope[i],p.envelope[Math.min(i+1,rows.length-1)],f-i);
+    return p.envelope;
   }
   // Bind each frontal skin vertex to a horizontal scan of the side key.
   // Only the short interval with two skin materials needs this mapping.
@@ -327,6 +330,19 @@
       right[k/2]=transfer(x,y,1,tip);
     }
   }
+  // Keep one envelope sample per mesh row. The entire cheek, from
+  // the nose to the ear, uses the same height in the reference art.
+  function cheekEnvelope(p,y){
+    if(y===p.rowY)return p.rowOffset;
+    const list=envelope(p);
+    if(!list)return 0;
+    const {start,step}=root.ProfileArt.bridge;
+    const h=200+(y-44)*.758;
+    const f=clamp((h+1.62*ramp(h,516,593)-start)/step,0,list.length-1);
+    const i=Math.floor(f);
+    p.rowY=y;
+    return p.rowOffset=mix(list[i],list[Math.min(i+1,list.length-1)],f-i);
+  }
   function cheekPoint(p,x,y,out,k){
     const hinge=ramp(y,437,557)*(1-.89*ramp(x,184,370));
     const lip=ramp(y,440,477)*(1-ramp(y,492,538));
@@ -343,7 +359,7 @@
   function partShift(p,x,y,incoming){
     // Release the old part once it is behind the incoming braid. The
     // receding fringe is already narrow when it reaches the silhouette.
-    const w=incoming?1-ramp(p.t,.296,.459):ramp(p.t,.11,.337)*(1-ramp(p.t,.375,.457));
+    const w=incoming?p.partIn:p.partOut;
     if(!w||y<167||y>463)return 0;
     const s=p.dir*(x-514);
     const field=ramp(s,-140,-10)*(1-ramp(s,93,190));
@@ -352,6 +368,25 @@
     const shift=p.dir<0?(incoming?-28:32):(incoming?-20:25);
     const curl=p.dir>0?(incoming?8:-10):0;
     return p.dir*w*field*(shift*root+curl*tips)*(incoming?1:1-.43*p.up);
+  }
+  // The frontal skin grid is row-major. All points across a scanline
+  // share the ridge, jaw and bridge height. A cheek press can change
+  // individual heights, so use the actual y rather than a row index.
+  function faceRow(p,y){
+    const q=p.slice;
+    if(q.y!==y){
+      q.y=y;
+      q.chin=ramp(y,495,595);
+      const tip=ramp(y,450,486)*(1-ramp(y,486,528));
+      q.ridge=123+19*tip-17*ramp(y,487,536)-15*ramp(y,531,593);
+      q.edge=y>444?Math.max(0,119-.35*(y-444)):119;
+      q.slope=.107+.069*ramp(y,504,548)-.04*tip-tip*.048*p.tipTurn;
+      q.plane=1.48+.142*tip+.09*(1-ramp(y,482,534));
+      q.brow=ramp(y,245,313)*(1-ramp(y,334,419));
+      q.sheet=(y-7*noseWeight(y)-1.62*ramp(y,516,593)-200)/.758+44;
+      q.blend=p.match*ramp(y,312,401);
+    }
+    return q;
   }
   function project(p,l,u,v,out,k){
     const dir=p.dir,near=p.near===l.side;
@@ -364,10 +399,10 @@
       const root=ramp(srcY,304,562);
       x=514+(srcX-514)*(.37+.138*root+.235*drape)-dir*(68+27*root+60*drape);
       y+=128*(1-ramp(srcY,248,680));
-      f=ramp(p.t,.015,.71);
+      f=p.back;
       // Keep the uninterrupted base of the rear curtain under the nape.
       // Its tiny original ponytail has a separate, source-UV occluder.
-      const tie=ramp(p.t,.106,.291)*(1-ramp(p.t,.55,.86));
+      const tie=p.tie;
       x=mix(oldX,x,f);
       y=mix(oldY,y,f);
       const stem=dir*(x-514);
@@ -376,8 +411,7 @@
       // Bring the short tuft on the frontal sheet behind the incoming
       // braid before its replacement emerges from the same point.
       if(dir<0&&l.id==='back_right'&&srcX>641){
-        const fold=ramp(p.t,.114,.257)*(1-ramp(p.t,.27,.41));
-        x-=(srcX-641)*.31*fold*(1-ramp(srcY,530,685));
+        x-=(srcX-641)*.31*p.fold*(1-ramp(srcY,530,685));
       }
       // A narrow part of the rear hair is visible below the jaw in the
       // supplied side view. It remains behind the neck and both shoulders.
@@ -391,12 +425,12 @@
       // around the skull on an arc rather than collapsing into the eye.
       const front=(dir<0?118:127)+(sideCenter-dir*25)*(sideCenter>dir*25?.214:.863);
       const contour=mix(sideCenter,front,ramp(srcY,255,386));
-      const width=near?.84:.66-.23*ramp(p.t,.21,.51);
+      const width=near?.84:p.farWidth;
       x=514+dir*(l.side?(near?14:146)+(sideCenter+(near?122:-122))*width+d*(near?62:33):contour);
       // Looking up already foreshortens the outer fringe. Reserve vertical
       // room for it before rolling over the brow, especially on the right.
       if(!l.side)y-=(.735-.41*p.up)*Math.max(0,srcY-349)*ramp(sideCenter,42,86);
-      f=ramp(p.t,0,l.side?(near?.705:.65):.735);
+      f=l.side?(near?p.sideNear:p.sideFar):p.fringe;
       if(l.side&&!near){
         // The root rolls behind the far cheek first. Let the end
         // trail behind the shoulder before the layer leaves the draw.
@@ -409,18 +443,11 @@
       // Trace the same nose, cheek and chin at the three-quarter handoff
       // as on the registered profile. The receding ear folds under the
       // temple, while the near jaw keeps its full length.
-      const chin=ramp(srcY,495,595);
-      const tip=ramp(srcY,450,486)*(1-ramp(srcY,486,528));
-      const ridge=123+19*tip-17*ramp(srcY,487,536)-15*ramp(srcY,531,593);
-      const edge=srcY>444?Math.max(0,119-.35*(srcY-444)):119;
-      const far=Math.min(edge,s)+Math.max(0,s-edge)*.11;
-      const slope=.107+.069*ramp(srcY,504,548)-.04*tip;
-      const plane=1.48+.142*tip+.09*(1-ramp(srcY,482,534));
-      const outer=far*(slope-tip*.048*ramp(p.t,.43,.51));
-      const forehead=16*ramp(s,56,108)*ramp(srcY,245,313)*(1-ramp(srcY,334,419));
-      x=514+dir*(ridge+forehead+(s>0?outer:s*plane));
-      y+=chin*p.open*12;
-      f=ramp(p.t,.017,.568);
+      const q=faceRow(p,srcY);
+      const far=Math.min(q.edge,s)+Math.max(0,s-q.edge)*.11;
+      x=514+dir*(q.ridge+16*ramp(s,56,108)*q.brow+(s>0?far*q.slope:s*q.plane));
+      y+=q.chin*p.open*12;
+      f=p.skinTurn;
     }else if(kind.startsWith('eye_')||kind==='eyebrows'){
       const s=l.side==='L'?-1:1;
       const brow=kind==='eyebrows',pupil=kind==='eye_iris';
@@ -463,14 +490,11 @@
     }
     if(kind==='head_base'&&p.match&&srcY>312&&l.mesh){
       if(!l.mesh.leftBridge)prepareFace(l.mesh);
-      const tip=noseWeight(srcY);
       const a=(dir<0?l.mesh.leftBridge:l.mesh.rightBridge)[k/2];
-      const height=srcY-7*tip-1.62*ramp(srcY,516,593);
-      const b=(height-200)/.758+44;
       const point=p.anchor||=[0,0];
-      cheekPoint(p,a,b,point,0);
+      cheekPoint(p,a,p.slice.sheet,point,0);
       const x=point[0]-514,y=point[1]-454;
-      const w=p.match*ramp(srcY,312,401);
+      const w=p.slice.blend;
       out[k]=mix(out[k],(514+x*p.pitchCos+y*p.pitchSin)/1024,w);
       out[k+1]=mix(out[k+1],(454+y*p.pitchCos-x*p.pitchSin)/1536,w);
     }

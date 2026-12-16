@@ -60,6 +60,25 @@ function contacts(s,tick){
   };
 }
 
+test('at startup only the equipped turning shoes are prepared, keeping fixed feet lazy',()=>{
+  for(const look of ['celeste','knight','sport']){
+    const {s}=controller();
+    s.equip(look,false);
+    const calls=[];
+    for(const l of s.extras)l.prepare=()=>{calls.push(l.id);l.prepare=null;};
+    for(const [quiet,planted,baseOnly] of [[true,false,false],[false,true,false],[false,false,true]]){
+      s.quiet=quiet;s.settings.planted=planted;s.baseOnly=baseOnly;
+      DailyForms.prepareShoes(s);
+    }
+    assert.deepEqual(calls,[]);
+    s.baseOnly=false;
+    DailyForms.prepareShoes(s);
+    DailyForms.prepareShoes(s);
+    const views=look==='sport'?['side']:['turn','side'];
+    assert.deepEqual(calls,views.flatMap(id=>['L','R'].map(side=>s.gear.shoes+'_'+id+'_'+side)));
+  }
+});
+
 test('a requested step prepares just the lead shoe over two frontal frames',()=>{
   for(const facing of ['profile-left','profile-right','oblique-left','pinned','quiet']){
     const {s,a,tick}=controller();

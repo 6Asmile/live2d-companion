@@ -941,6 +941,7 @@
       this.resetClothAttach(true);
       this.applyCameraMode(this.stage?this.cameraMode:'bust', true);
       window.dispatchEvent(new Event('avatar-loaded'));
+      if(this.stage?.daily)DailyForms.prepareShoes(this.stage);
       this.buildLayerListUI();
 
       Object.values(this.springs).forEach((s) => s.reset());
@@ -2252,9 +2253,20 @@
     // =========================================================
     // The split armour shares a rigid frame. Compute the rotation once and
     // skip the legacy chest and free-cloth kernels for these five meshes.
-    deformGarment(layer, st) {
+    deformGarment(layer, st, sewn) {
       const {aspect,landmarks:{bodyPivot:p}}=this.currentChar;
       const {baseUV:uv,deformedPos:out,posBuf}=layer.mesh;
+      // All five sewn panels use the same body UV grid. Only positions
+      // travel together. Keep separate VAOs, masks, bounds and hit targets.
+      if(sewn && layer.bbox===sewn.bbox && layer.cols===sewn.cols && layer.rows===sewn.rows){
+        out.set(sewn.mesh.deformedPos);
+        (layer.bounds ||= new Float32Array(4)).set(sewn.bounds);
+        layer.opacity=1;
+        layer.pressure=null;
+        this.gl.bindBuffer(this.gl.ARRAY_BUFFER,posBuf);
+        this.gl.bufferSubData(this.gl.ARRAY_BUFFER,0,out);
+        return;
+      }
       const cos=Math.cos(st.bodyZ*.45),sin=Math.sin(st.bodyZ*.45);
       const ox=p.x+st.bodyX*.028,oy=p.y+st.bounceY-st.breath*.01;
       const flex=this.rigOptions.cloth && this.garmentRig;
@@ -2373,10 +2385,9 @@
 
       const profile=st.sidePose;
       if(profile)layer.opacity*=DailyProfile.coverage(profile,layer);
-      // Once the profile owns both the skin and accessory anchors, only
-      // a live grab may still sample the outgoing portrait. Side locks
-      // remain animated because loose strands follow their tips.
-      if(profile?.hair===1&&layer.opacity===0&&(layer.id==='head_base'||layer.id==='front_hair')&&
+      // Once the profile owns the anchors, only a live grab may still
+      // sample a fully hidden frontal layer. Its wisps inherit its opacity.
+      if(profile?.hair===1&&layer.opacity===0&&(layer.id==='head_base'||type==='front_hair')&&
           !st.contact&&!this.stage.pressure?.active)return;
       if(layer.opacity<.005&&!['head_base','front_hair'].includes(type))return;
       const rotPoint = (x, y, px, py, c, s) => {
@@ -2443,16 +2454,15 @@
 
         } else if (type === 'back_hair') {
           const rootY = lm.hairRootY;
-          const hang = smoothstep(rootY, rootY + 0.36, y);
-          const tip = Math.pow(hang, 1.35);
-
-          [x, y] = rotPoint(x, y, headPivotX, headPivotY, cosH, sinH);
+          const tip = lock&&st.head ? 0 : Math.pow(smoothstep(rootY,rootY+.36,y),1.35);
           if(st.head){
             HeadRig.project(layer.binding,st.head,i,uv[idx],uv[idx+1],out,idx);
             if(profile)DailyProfile.project(profile,layer,uv[idx],uv[idx+1],out,idx);
-            [x,y]=rotPoint(out[idx],out[idx+1],headPivotX,headPivotY,cosH,sinH);
-            x+=headFollowX;y+=headFollowY;
+            const dx=(out[idx]-headPivotX)*aspect,dy=out[idx+1]-headPivotY;
+            x=headPivotX+(dx*cosH-dy*sinH)/aspect+headFollowX;
+            y=headPivotY+(dx*sinH+dy*cosH)+headFollowY;
           }else{
+            [x,y]=rotPoint(x,y,headPivotX,headPivotY,cosH,sinH);
             x += headFollowX - st.faceX * 0.016 * (1 - tip * 0.3);
             y += headFollowY - st.faceY * 0.008;
           }
@@ -2891,9 +2901,9 @@
           }
 
           // 3) 头部 Z 倾斜（绕颈部-下巴枢轴）+ 跟随身体重心与呼吸
-          [x, y] = rotPoint(x, y, headPivotX, headPivotY, cosH, sinH);
-          x += headFollowX;
-          y += headFollowY;
+          const hx=(x-headPivotX)*aspect,hy=y-headPivotY;
+          x=headPivotX+(hx*cosH-hy*sinH)/aspect+headFollowX;
+          y=headPivotY+(hx*sinH+hy*cosH)+headFollowY;
         }
 
         out[idx] = x;
@@ -3045,6 +3055,7 @@
       // Shadow casters and the parents of loose strands are projected
       // ahead of their paint pass. A new frame always starts empty.
       const prepared=new Set();
+      let sewn=null;
       for (const layer of drawList) {
         if (!layer.visible) continue;
         if(layer.originalLayer){
@@ -3061,7 +3072,10 @@
           this.deformLayer(this.layers.find(l=>l.id===layer.parentId),st);
           prepared.add(layer.parentId);
         }
-        if(!prepared.has(layer.id))this.deformLayer(layer,st);
+        if(layer.sewn && !this.stage.pressure?.active){
+          this.deformGarment(layer,st,sewn);
+          sewn=layer;
+        }else if(!prepared.has(layer.id))this.deformLayer(layer,st);
         if(st.contact?.layerId===layer.id&&!st.contact.local)st.contact.attach(layer.mesh);
         if(layer.opacity<.005||layer.outside)continue;
         this.bindSurface(layer);
