@@ -140,9 +140,11 @@
         // Roll the visible knit over the back as it leaves the armhole.
         // Preserve the normal map's small stitches across that large arc.
         float shoulder=nearSide*smoothstep(.27,.72,nearSide)*hollow;
-        N.x+=side*(.22+.32*shoulder);
+        float back=smoothstep(.27,.76,nearSide)*smoothstep(.157,.249,abs(v_uv.x-.502));
+        N.x+=side*(.22+.32*shoulder+.59*back);
         N.y-=.093*shoulder;
-        occlusion+=.10*shoulder;
+        N.z-=.17*back;
+        occlusion+=.10*shoulder-.094*back;
       }
     }
     N=normalize(N);

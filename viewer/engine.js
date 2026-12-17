@@ -2382,8 +2382,12 @@
         minX=Math.min(minX,out[k]);maxX=Math.max(maxX,out[k]);
         minY=Math.min(minY,out[k+1]);maxY=Math.max(maxY,out[k+1]);
       }
-      // Folding toward an inner seam stays inside the unrolled bounds.
-      if(layer.sewn)this.stage?.tailoring?.wrap(layer.mesh);
+      // The near side panel can now extend behind the shoulder. Its pick
+      // bounds must contain the extended mesh as well as the front seam.
+      if(layer.sewn){
+        const extra=this.stage?.tailoring?.wrap(layer.mesh,layer.part==='celeste_panels')||0;
+        minX-=extra;maxX+=extra;
+      }
       const bounds=layer.bounds ||= new Float32Array(4);
       bounds[0]=minX;bounds[1]=minY;bounds[2]=maxX;bounds[3]=maxY;
       this.stage?.pressure?.apply(layer);

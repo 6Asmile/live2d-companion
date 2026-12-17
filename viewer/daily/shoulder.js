@@ -3,7 +3,7 @@
  * copies, extra meshes, image generation or per-pixel CPU work. */
 ((root)=>{
   'use strict';
-  const uniforms=['skinMate','joinKind','armL','armR','armScale','elbowSeat','sleeveFold','shoulderLift','foreAxis'];
+  const uniforms=['skinMate','joinKind','armL','armR','armScale','elbowSeat','sleeveFold','shoulderLift','foreAxis','upperAxis'];
   const fade=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x);};
   // Work in each sleeve's own bone axes. sin(beta-alpha) is continuous
   // across the +/-pi seam and picks the inside of both elbow panels.
@@ -115,6 +115,15 @@
           tex=s.byId.base_upper_L.texture;
           kind=elbow?(l.side==='L'?4:5):core?3:1;
         }
+      }else if(l.part==='celeste_panels'&&s.stance?.deep){
+        const side=s.stance.chest>0?'L':'R';
+        if(l.id==='celeste_panel_'+side&&visible(s,'celeste_upper_'+side)&&visible(s,'celeste_lower_'+side)){
+          const {S,E,W}=s.arms[side];
+          gl.uniform4f(u.upperAxis,S[0],S[1],E[0]-S[0],E[1]-S[1]);
+          gl.uniform4f(u.foreAxis,E[0],E[1],W[0]-E[0],W[1]-E[1]);
+          gl.uniform3f(u.elbowSeat,s.stance.deep,fade((E[2]-S[2])/284),fade((W[2]-E[2])/281));
+          kind=7;
+        }
       }else if(l.slot==='cap'&&l.side&&s.arms[l.side]){
         // The lower arm casts a soft contact shadow on the upper sleeve
         // when it passes in front. Use the live projected bones so a
@@ -147,7 +156,7 @@
   uniform int u_joinKind;
   uniform vec4 u_armL,u_armR,u_armScale;
   uniform vec3 u_elbowSeat;
-  uniform vec4 u_foreAxis;
+  uniform vec4 u_foreAxis,u_upperAxis;
   uniform vec4 u_sleeveFold;
   uniform vec2 u_shoulderLift;
 
@@ -192,7 +201,17 @@
     return pigment*(1.-compression*(.106+.066*ridge));
   }
 
+  float panelShade(vec4 axis,float depth){
+    vec2 p=v_model-axis.xy;
+    float t=clamp(dot(p,axis.zw)/max(1.,dot(axis.zw,axis.zw)),0.,1.);
+    float d=length(p-t*axis.zw);
+    return (1.-smoothstep(53.,128.+24.*depth,d))*(1.-.74*depth*t);
+  }
   vec3 skinJoin(vec3 color,vec2 uv,inout vec4 relief){
+    if(u_joinKind==7){
+      float shade=max(panelShade(u_upperAxis,u_elbowSeat.y),panelShade(u_foreAxis,u_elbowSeat.z));
+      return color*(1.-shade*u_elbowSeat.x*vec3(.192,.227,.245));
+    }
     if(u_joinKind==6){
       vec2 p=v_model-u_foreAxis.xy;
       vec2 axis=u_foreAxis.zw;

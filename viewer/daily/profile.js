@@ -610,7 +610,7 @@
       // root, far nape, braid and independent chain displacement stay fixed.
       if(p.blade){
         const lay=ramp(srcY,506,760)*(1-ramp(srcY,807,1284));
-        x-=dir*p.blade*lay*(14+19*ramp(dir*(514-srcX),0,214));
+        x-=dir*p.blade*lay*(19+33*ramp(dir*(514-srcX),0,214));
       }
       f=1;
     }else if(kind==='front_hair'){

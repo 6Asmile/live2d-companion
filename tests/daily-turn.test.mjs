@@ -33,8 +33,8 @@ test('cardigan side seams roll behind the ribs without turning a mesh triangle i
       const k=i*stride+j*2;
       uv[k]=x+(x1-x)*j/cols;uv[k+1]=y+(y1-y)*i/rows;
     }
-    const area=(a,b,c)=>((pos[b]-pos[a])*(pos[c+1]-pos[a+1])-
-      (pos[c]-pos[a])*(pos[b+1]-pos[a+1]))*1024*1536;
+    const area=(mesh,a,b,c)=>(mesh[b]-mesh[a])*(mesh[c+1]-mesh[a+1])-
+      (mesh[c]-mesh[a])*(mesh[b+1]-mesh[a+1]);
     s.settings.hold=true;s.gesture('stretch',side);
     for(const target of ['profile-left','profile-right','front']){
       a.face(target);
@@ -47,13 +47,20 @@ test('cardigan side seams roll behind the ribs without turning a mesh triangle i
           a.cloth(uv[k],uv[k+1],pos,k);
         }
         const k=23*stride,span=pos[k+cols*2]-pos[k],mid=pos[k+cols];
+        const reverse=pos.slice();
         s.tailoring.wrap({cols,rows,baseUV:uv,deformedPos:pos});
         near(pos[k+cols],mid);
         if(a.deep>.95)assert.ok(pos[k+cols*2]-pos[k]<.9*span);
-        for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
+        const extent=s.tailoring.wrap({cols,rows,baseUV:uv,deformedPos:reverse},true);
+        near(reverse[k+cols],mid);
+        const edge=a.chest>0?k:k+cols*2,other=a.chest>0?k+cols*2:k;
+        near(reverse[other],pos[other]);
+        if(a.deep>.95)assert.ok((pos[edge]-reverse[edge])*Math.sign(a.chest)*1024>30);
+        for(let j=0;j<pos.length;j+=2)assert.ok(Math.abs(reverse[j]-pos[j])<=extent+1e-6);
+        for(const mesh of [pos,reverse])for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
           const i=r*stride+c*2;
-          if(Math.min(area(i,i+2,i+stride),area(i+stride+2,i+stride,i+2))<=0)
-            assert.fail([side,target,a.yaw,c,r].join('/'));
+          if(Math.min(area(mesh,i,i+2,i+stride),area(mesh,i+stride+2,i+stride,i+2))<=0)
+            assert.fail([mesh===pos?'trim':'side panel',side,target,a.yaw,c,r].join('/'));
         }
       }
       const paint=s.order(s.viewer.layers).map(l=>l.id),index=paint.indexOf(panel.id);

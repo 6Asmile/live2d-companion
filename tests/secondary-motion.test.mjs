@@ -32,6 +32,35 @@ function displacement(rig,id,st,[u,v]){
   return offset;
 }
 
+test('the rear curtain follows the nearer scapula, pins the nape and settles after a reversal',()=>{
+  for(const sign of [-1,1]){
+    const rig=new HairRig(cfg),dt=1/90;
+    rig.profile('soft');
+    const st={...baseline(),daily:{},torsoYaw:0,arms:{L:{control:{lift:0}},R:{control:{lift:0}}}};
+    const at=v=>displacement(rig,'back_center',st,[.5,v]);
+    rig.step(dt,st);
+    st.torsoYaw=sign*.87;
+    for(let i=0;i<7;i++)rig.step(dt,st);
+    assert.ok(sign*at(.68)[0]<-2);
+    assert.deepEqual(at(.28),[0,0]);
+    for(let i=0;i<140;i++)rig.step(dt,st);
+    assert.ok(Math.abs(at(.68)[0])<.01);
+    st.arms[sign>0?'R':'L'].control.lift=42;
+    for(let i=0;i<40;i++)rig.step(dt,st);
+    assert.ok(Math.abs(at(.51)[1])<.01);
+    st.arms[sign>0?'L':'R'].control.lift=42;
+    for(let i=0;i<40;i++)rig.step(dt,st);
+    assert.ok(at(.51)[1]<-2);
+    assert.deepEqual(at(.28),[0,0]);
+    st.torsoYaw=-sign*.87;
+    for(let i=0;i<8;i++)rig.step(dt,st);
+    assert.ok(sign*at(.68)[0]>2);
+    st.torsoYaw=0;
+    for(let i=0;i<150;i++)rig.step(dt,st);
+    assert.ok(Math.hypot(...at(.68))<.01);
+  }
+});
+
 test('a lifted shoulder raises its own lock first, leaving the temple pinned',()=>{
   for(const side of ['L','R']){
     const rig=new HairRig(cfg),st={...baseline(),daily:{},arms:{[side]:{control:{lift:42}}},pHair:.96};

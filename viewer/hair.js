@@ -283,6 +283,7 @@
     reset(){
       this.ready=false;
       this.vx=this.vy=this.time=0;
+      this.rearLead=this.rearTrail=this.rearYoke=0;
       for(const g of this.list)g.reset();
       for(const group of Object.values(this.strands))for(const a of group)a.reset();
     }
@@ -296,6 +297,21 @@
       const y=-(st.charY||0)+(st.travelY||0)+(st.bounceY||0)-.01*(st.breath||0)-.023*st.faceY;
       const vx=this.ready?clamp((x-this.x)/dt,-1.25,1.25):0;
       const vy=this.ready?clamp((y-this.y)/dt,-.9,.9):0;
+      // The rear sheets share one contact with the near shoulder blade.
+      // Follow the thorax instead of the camera, and let the lower ends
+      // follow a moment later without pulling the nape or the braid.
+      const draped=st.daily&&this.soft&&st.pHair>0;
+      const turn=draped?st.torsoYaw||0:0;
+      const close=st.arms?.[turn>0?'L':'R'];
+      const load=turn*smooth(.32,.81,Math.abs(turn))*smooth(3,40,close?.control?.lift||0);
+      if(!this.ready||!draped){
+        this.rearLead=this.rearTrail=turn;
+        this.rearYoke=load;
+      }else{
+        this.rearLead=mix(this.rearLead,turn,-Math.expm1(-dt*15*this.follow));
+        this.rearTrail=mix(this.rearTrail,this.rearLead,-Math.expm1(-dt*8*this.follow));
+        this.rearYoke=mix(this.rearYoke,load,-Math.expm1(-dt*14*this.follow));
+      }
       this.x=x;this.y=y;this.ready=true;
       const n=Math.ceil(dt*240),h=dt/n,alpha=-Math.expm1(-h/.044);
       const c=st.contact;
@@ -402,6 +418,12 @@
         const shared=1/(1+dist*dist*2.5);
         x=mix(tail.x*b.centerT*gain+center.pullX*shared,x,b.seam);
         y=mix(tail.y*b.centerT*gain+center.pullY*shared,y,b.seam);
+        if(g.extended&&this.soft&&gain>0){
+          const free=smooth(.32,.73,v),yoke=smooth(.31,.49,v)*(1-smooth(.51,.74,v));
+          const delayed=(this.rearTrail-this.rearLead)*free;
+          x+=gain*(.17*delayed-.043*this.rearYoke*yoke);
+          y-=gain*(.017*Math.abs(delayed)+.024*Math.abs(this.rearYoke)*yoke);
+        }
       }
       if(g.extended&&!g.fringe){
         if(this.soft&&gain>0){

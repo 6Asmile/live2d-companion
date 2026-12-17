@@ -206,7 +206,9 @@
     // angle is foreshortened, and the palm faces slightly forward.
     resting(side){
       const near=side*this.sine<0;
-      return {upper:this.deep*(near?-.115:-.212),fore:this.deep*(near?-.189:-.24)};
+      // The near elbow hangs beside the ribs while its wrist clears the
+      // side seam. Let the other sleeve recede beneath the far armhole.
+      return {upper:this.deep*(near?-.204:-.256),fore:this.deep*(near?-.279:-.303)};
     }
     joint(x,y,point){
       if(this.chest||this.hip){
