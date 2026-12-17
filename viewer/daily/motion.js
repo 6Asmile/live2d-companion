@@ -12,19 +12,19 @@
   const foot=(label,duration,arm,companion,look)=>spec(label,duration,arm,companion,look,'feet');
   const catalog={
     wave:spec('挥手',2.58,[59,179,183,10,15,'open',19],null,[6,2,-5,3]),
-    peace:spec('比耶',2.51,[45,211,194,22,14,'peace',16],null,[8,1,-6,3]),
+    peace:spec('比耶',2.51,[45,211,194,26,22,'peace',16],null,[8,1,-6,3]),
     heart:spec('比心',2.76,[32,220,200,32,23,'heart',13],null,[6,0,-5,2]),
     thumb:spec('点赞',2.26,[28,166,178,31,39,'thumb',14],null,[4,2,2,3]),
     ok:spec('没问题',2.38,[48,198,184,18,15,'ok',11],null,[8,2,-3,3]),
     point:spec('指向一旁',2.63,[51,102,98,14,13,'point',8],null,[19,0,3,6]),
     present:spec('请看',2.82,[32,116,112,13,34,'offer',8],null,[16,-5,4,5]),
     promise:spec('拉钩',2.65,[24,172,172,30,55,'promise',9],null,[5,1,3,4]),
-    salute:spec('敬礼',2.82,[69,212,231,41,18,'flat',24],null,[3,2,1,2]),
+    salute:spec('敬礼',2.82,[64,209,225,45,14,'flat',24],null,[3,2,1,2]),
     cheer:spec('加油',2.48,[40,196,196,24,27,'pep',20],[25,189,192,26,37,'pep',8],[5,2,-3,2]),
     hand_to_heart:spec('抚心',2.77,[19,-135,-139,17,19,'soft',13],null,[-5,-5,3,-3],'body'),
     open_arms:spec('展开双臂',3.18,[74,92,100,9,22,'open',16],[66,89,96,7,18,'offer',13],[4,4,2,2],'body'),
     thinking:spec('思考',3.74,[14,-139,-154,26,14,'pinch',9],[20,-89,-97,11,10,'drape',1],[10,5,5,4],'body'),
-    braid:spec('拢头发',3.36,[59,215,188,40,16,'comb',18],null,[-11,-3,6,-3],'body'),
+    braid:spec('拢头发',3.36,[39,202,183,53,15,'comb',18],null,[-11,-3,6,-3],'body'),
     smile:spec('掩笑',2.93,[15,-139,-148,46,17,'gather',10],null,[-7,-3,6,-2],'body'),
     stretch:spec('伸懒腰',3.94,[119,166,181,13,24,'easy',26],[111,164,177,10,17,'soft',23],[-5,9,6,-6],'body'),
     bow:spec('欠身致意',2.94,[14,-62,-50,13,20,'soft',4],[13,-52,-48,9,16,'flat',5],[0,-17,1,0],'body'),
@@ -48,6 +48,17 @@
   // before the elbow bends, and let the wrist settle last on contact.
   function travel(t){
     const u=clamp(t);return u*u*u*(10+u*(6*u-15));
+  }
+  // Integrate a short cosine ramp at each end. A roughly constant mid-
+  // stroke speed buys time for the palm to pass the camera-facing axis.
+  function sweep(t){
+    const ramp=.24,x=clamp(t),u=Math.min(x,1-x);
+    const d=u<ramp?.5*(u-ramp/PI*sin(PI*u/ramp)):u-ramp*.5;
+    const p=x<.5?d/(1-ramp):1-d/(1-ramp);
+    // The forearm covers a larger projected arc as it turns past the
+    // camera. Slow down here while keeping both ends at rest.
+    const offset=.12*2*PI;
+    return p+.061*(sin(2*PI*p-offset)+sin(offset));
   }
   function approach(t){
     return {
@@ -208,8 +219,9 @@
     const t=act.stayUp&&primary?tick+.285*(1-fade(tick/.48)):tick;
     const touch=primary&&(n==='smile'||n==='thinking')?approach(t):null;
     const temple=primary&&(n==='salute'||n==='braid');
+    const foldIn=temple||n==='cheer'||(primary&&['peace','heart','ok'].includes(n));
     const u=envelope(t,.015,.278,.712,1),h=envelope(t,.115,.33,.674,.92);
-    const v=touch?touch.fold:temple?travel(t/.356)*travel((.986-t)/.321):envelope(t,.063,.298,.683,.963);
+    const v=touch?touch.fold:foldIn?sweep(t/.345)*sweep((.997-t)/.33):envelope(t,.063,.298,.683,.963);
     if(!src){
       relaxed.a+=u*4.6;relaxed.b+=v*6.4;relaxed.g+=h*5.2;
       relaxed.z1+=u*3;relaxed.z2+=v*8;
@@ -239,7 +251,7 @@
       // Brush from the temple down the outer lock. Keep the pads towards
       // the hair, with the same knuckle view throughout the stroke.
       const slip=fade((t-.325)/.346);
-      a-=slip*31;b-=slip*7;z1-=21*slip;g+=slip;z2+=slip*15;
+      a-=slip*16;b-=slip*5;z1-=28*slip;g-=slip*2;z2+=slip*12;
     }else if(n==='sleeve'){
       g+=ripple*(primary?3:7);b+=ripple*(primary?1.5:2);
     }else if(n==='hip'&&primary){
@@ -269,30 +281,34 @@
       else if(v<.36)shape=neutral;
     }
     if(touch)return {...relaxed,shape,approach:touch,raise:raise*touch.lead,spread:mix(.18,.62,touch.hand)};
-    if(temple){
-      // Let the hand start rising just before the humerus opens out.
-      // The former late abduction drove the elbow through a second,
-      // much quicker arc immediately before touching the hair.
-      const lift=travel((t-.037)/.329)*travel((1-t)/.349);
-      const palm=travel((t-.061)/.301)*travel((.958-t)/.318);
-      const turn=mix(b0,b,v);
-      return {a:mix(a0,a,lift),b:turn,g:turn+mix(-3.4,g-b,palm)-via*5,
-        z1:mix(relaxed.z1,z1,lift)+via*4,z2:mix(relaxed.z2,z2,v)+via*42,
-        shape,spread:mix(.18,.65,palm),raise:raise*lift,
-        temple:{end:[a*rad,b*rad,z1*rad,z2*rad],lift,fold:v,roll:(g-b)*rad,
-          brush:n==='braid'?fade((t-.325)/.346):null}};
+    if(foldIn){
+      const lift=sweep(t/.34)*sweep((1-t)/.344);
+      const palm=travel((v-.53)/.47);
+      const near=clamp(-s*(stage.stance?.sine||0)/.783,0,1);
+      if(n==='braid'){
+        a-=near*29;b-=near*6;g-=near*6;z1+=near*6;
+      }else if(!temple){
+        // In a turn, bring the near fist towards the forward shoulder.
+        // Let the hand on the other side keep its silhouette.
+        a-=near*(n==='cheer'?23:13);
+        z1+=near*10;
+        b+=near*5;g+=near*5;
+      }
+      const fold={end:[a*rad,b*rad,z1*rad,z2*rad],lift,progress:v,palm,near,together:n==='cheer',release:t>.6,
+        roll:(g-b)*rad,brush:n==='braid'?fade((t-.325)/.346):null};
+      return {...relaxed,shape,spread:mix(.18,.65,palm),raise:raise*lift,
+        fold,temple:temple?fold:null};
     }
     // Tuck the elbows against the ribs on the way up. Delay abduction
     // until the forearm is rotating through the high quadrant.
     // Bring a greeting up in front of the rib cage. Swinging a straight
     // arm out to the side made even a small finger heart read like a salute.
     const greeting=d.group==='hand'&&src[1]>150;
-    const close=n==='cheer'||greeting;
     const tucked=greeting&&stage.viewer.cameraMode==='bust';
-    const shoulder=tucked?u*mix(.25,1,fade((v-.47)/.48)):close?u*mix(.38,1,fade((v-.34)/.54)):u;
+    const shoulder=tucked?u*mix(.25,1,fade((v-.47)/.48)):greeting?u*mix(.38,1,fade((v-.34)/.54)):u;
     const lift=mix(a0,a,shoulder)+2*live*sin(PI*t*3)-anticipation*3-(tucked?6*via:0);
     const fore=mix(b0,b,v)+peak*ripple*1.35;
-    const depth=Math.min(close?53:42,Math.abs(b-b0)*(close?.33:.22),67-z2*.63);
+    const depth=Math.min(greeting?53:42,Math.abs(b-b0)*(greeting?.33:.22),67-z2*.63);
     return {a:lift,b:fore,g:fore+mix(-3.4,g-b,h)+via*(t<.5?-7:6),z1:mix(relaxed.z1,z1,u),
       z2:mix(relaxed.z2,z2,v)+via*(depth+(tucked?3:0)),
       shape,spread:mix(.17,shape==='open'?1:.65,h),raise:raise*u+2*peak*ripple};

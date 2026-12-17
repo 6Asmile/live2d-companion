@@ -349,7 +349,11 @@
       // Honour reduced motion and never replace an active conversation.
       const demo=query.get('gesture');
       if(!v.stage.quiet&&!v.stage.action&&!v.stage.speaking&&(!v.conversation||v.conversation.state==='idle')){
-        if(own(DailyMotion.catalog,demo))v.stage.gesture(demo,v.stage.settings.side,'sample',.48);
+        // Shared links name the character's hand. The two layer ids are
+        // camera sides. Do not overwrite the user's saved preference.
+        const hand=query.get('hand');
+        const side=hand==='right'?'L':hand==='left'?'R':v.stage.settings.side;
+        if(own(DailyMotion.catalog,demo))v.stage.gesture(demo,side,'sample',.48);
         else if(turning(demo)||DailyActing.has(demo))play(demo);
         if(v.stage.action?.source==='sample'||p.cue)DailyDrawer.closeIfCompact();
       }

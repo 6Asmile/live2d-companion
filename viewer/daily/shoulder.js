@@ -3,7 +3,7 @@
  * copies, extra meshes, image generation or per-pixel CPU work. */
 ((root)=>{
   'use strict';
-  const uniforms=['skinMate','joinKind','armL','armR','armScale','elbowSeat','sleeveFold','shoulderLift'];
+  const uniforms=['skinMate','joinKind','armL','armR','armScale','elbowSeat','sleeveFold','shoulderLift','foreAxis'];
   const fade=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x);};
   // Work in each sleeve's own bone axes. sin(beta-alpha) is continuous
   // across the +/-pi seam and picks the inside of both elbow panels.
@@ -19,6 +19,7 @@
     frame.knit=knit;frame.flex=flex;frame.inside=direction;frame.fore=fore;
     frame.elbow=elbow;frame.weight=cloth*(knit?1:.5);
     frame.projected=fore?a.fScale:a.uScale;
+    frame.shortening=fade((.88-frame.projected)/.46);
     frame.sign=a.sign;
     frame.gravity=-Math.sin(angle)*frame.weight;
     frame.strength=flex*(knit?1:.39);
@@ -32,8 +33,11 @@
     // Compress the inner material where the two knitted pieces overlap.
     // The outer edge remains round. Folds stop before the ribbed cuff.
     const pinch=f.strength*patch;
-    const taper=f.knit?(.064+.051*f.flex)*fade((distance+55)/105)*fade((271-distance)/82):0;
-    const crease=Math.sin(distance/17+x*f.inside*.012)*center*f.weight*f.strength;
+    // Narrow the crowded middle of the knit when the arm comes towards
+    // the camera. Leave the rounded end cap and the cuff at full size.
+    const taper=f.knit?(.064+.051*f.flex+.118*f.shortening*center)
+      *fade((distance+55)/105)*fade((271-distance)/82):0;
+    const crease=Math.sin(distance/17+x*f.inside*.012)*center*f.weight*f.strength*(1-.44*f.shortening);
     out[0]=x*(1-pinch*(.155+.178*inside)-taper)+center*f.gravity*(f.knit?7:3)
       +crease*1.96*f.inside;
     out[1]=y+(f.fore?1:-1)*(pinch*inside*distance*.13+crease*(1.4+2.9*inside));
@@ -111,6 +115,22 @@
           tex=s.byId.base_upper_L.texture;
           kind=elbow?(l.side==='L'?4:5):core?3:1;
         }
+      }else if(l.slot==='cap'&&l.side&&s.arms[l.side]){
+        // The lower arm casts a soft contact shadow on the upper sleeve
+        // when it passes in front. Use the live projected bones so a
+        // mirrored outfit and its bare arm have the same depth order.
+        const a=s.arms[l.side];
+        const shadow=fade((a.bend-.65)/1.16)*fade((.36-Math.cos(a.beta-a.alpha))/.91)
+          *fade((a.W[2]-a.E[2]+29)/112);
+        const garment=s.gear.sleeves;
+        const skin=l.part==='base_upper';
+        const knit=garment==='celeste';
+        const lower=skin?'base_lower':garment+'_lower';
+        if(shadow>0&&visible(s,lower+'_'+l.side)&&s.byId[lower+'_'+l.side]?.visible){
+          gl.uniform4f(u.foreAxis,a.E[0],a.E[1],a.W[0]-a.E[0],a.W[1]-a.E[1]);
+          gl.uniform3f(u.elbowSeat,skin?42:knit?77:61,skin?22:32,shadow*(skin?.12:.21));
+          kind=6;
+        }
       }else if(l.deformType==='neck'){
         const yoke=s.drawList.find(part=>part.part==='base_core'||part.part==='collar_bridge');
         if(yoke?.visible){tex=yoke.texture;kind=2;}
@@ -127,6 +147,7 @@
   uniform int u_joinKind;
   uniform vec4 u_armL,u_armR,u_armScale;
   uniform vec3 u_elbowSeat;
+  uniform vec4 u_foreAxis;
   uniform vec4 u_sleeveFold;
   uniform vec2 u_shoulderLift;
 
@@ -172,6 +193,15 @@
   }
 
   vec3 skinJoin(vec3 color,vec2 uv,inout vec4 relief){
+    if(u_joinKind==6){
+      vec2 p=v_model-u_foreAxis.xy;
+      vec2 axis=u_foreAxis.zw;
+      float t=clamp(dot(p,axis)/max(1.,dot(axis,axis)),0.,1.);
+      float radius=u_elbowSeat.x*(.86+.19*smoothstep(0.,.40,t)-.44*smoothstep(.54,.97,t));
+      float d=length(p-t*axis)-radius;
+      float occlusion=u_elbowSeat.z*smoothstep(.01,.20,t)*(1.-smoothstep(-14.,u_elbowSeat.y,d));
+      return color*(1.-occlusion*vec3(.80,1.,1.06));
+    }
     vec2 board=v_uv*vec2(1024.,1536.);
     if(u_joinKind==2){
       // The original neck has a pale lower crescent intended to sit inside

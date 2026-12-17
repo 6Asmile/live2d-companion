@@ -202,8 +202,10 @@
       const custom=this.daily&&Object.hasOwn(DailyMotion.catalog,name)?DailyMotion.catalog[name]:null;
       if((i<0&&!custom)||this.motion?.active||!ids.includes(side))return false;
       if(source==='conversation'&&((this.action&&this.action.source!=='idle')||this.viewer.contact))return false;
+      // An inward lift can reach the same upright forearm on either side
+      // of the angle seam. Test its direction in the image.
       const stayUp=this.daily&&custom?.group==='hand'&&custom.pose[1]>102&&
-        this.action?.side===side&&this.arms[side].control?.q[1]>1.84&&delay<=0;
+        this.action?.side===side&&Math.cos(this.arms[side].beta)<Math.cos(1.84)&&delay<=0;
       if(this.action){
         if(this.daily)DailyMotion.interrupt(this);
         this.locomotion?.interrupt();
@@ -637,7 +639,7 @@
           const fore=slot==='fore',fabric=!l.part.startsWith('base_');
           const flex=Math.sin(a.beta-a.alpha);
           if(fabric){
-            const free=fade((v-.08)/.55)*(1-.87*fade((v-.61)/.26));
+            const free=fade((v-.08)/.55)*(1-fade((v-.61)/.26));
             const drift=(a.cuff*29+st.wind*3.8*sin(st.time*2.6+v*4+s))*free*cloth;
             x+=drift;
             if(elbowPanel){

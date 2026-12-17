@@ -1,0 +1,109 @@
+"""Check both arm branches in the real daily viewer and take over a held hand."""
+from math import dist
+from preview import launch
+
+
+SETUP = """() => {
+  const viewer=avatar, stage=viewer.stage;
+  viewer.toggles.autoBlink=viewer.toggles.dragFollow=stage.settings.idle=false;
+  stage.settings.tempo=1;
+  const pixel=([x,y])=>{
+    const {u,v}=viewer.screenToCharUV(0,0);
+    const height=viewer.cam.zoom*viewer.canvas.getBoundingClientRect().height;
+    return [(x/1024-u)*viewer.currentChar.aspect*height,(y/1536-v)*height];
+  };
+  window.advanceArm=(n,side)=>{
+    let st;
+    for(let i=0;i<n;i++)st=viewer.updateSimulation(1/120);
+    viewer.render(st);DailyPanel.finished();
+    if(viewer.gl.getError())throw Error('arm render failed');
+    const arm=stage.arms[side],c=viewer.contact;
+    return {name:stage.action?.name,part:c?.part,yaw:stage.stance.yaw,
+      outward:arm.sign*(arm.W[0]-arm.E[0]),height:arm.E[1]-arm.S[1],
+      target:c?pixel([c.liveU*1024,c.liveV*1536]):null,shape:arm.shape,
+      contact:arm.templeDistance};
+  };
+  window.raiseArm=([side,facing,part])=>{
+    viewer.cancelInteraction();stage.stopGesture();
+    stage.settings.hold=true;stage.stance.face(facing);advanceArm(255,side);
+    const arm=stage.arms[side];
+    if(part==='hand')stage.gesture('braid',side);
+    const peak=advanceArm(part==='hand'?258:3,side);
+    const center=part==='hand'?arm.palm:arm.E;
+    for(let i=0;i<60;i+=3)for(let j=0;j<20;j++){
+      const t=j*Math.PI/10;
+      const [x,y]=pixel([center[0]+i*Math.sin(t),center[1]+i*Math.cos(t)]).map(Math.round);
+      if(document.elementFromPoint(x,y)!==viewer.canvas)continue;
+      const uv=viewer.screenToCharUV(x,y),hit=viewer.pickContact(uv.u,uv.v);
+      if(hit?.side===side&&hit.part===part)return {x,y,peak};
+    }
+    throw Error('Could not pick '+side+' '+part+' '+facing);
+  };
+  return stage.action?.side;
+}"""
+
+
+def check(browser, out):
+    query = 'scene=atelier&look=celeste&view=bust&focus=1&panel=body&gesture=braid'
+    rows = []
+    for touch in (False, True):
+        page = launch(browser, 990 if touch else 1440, 900, touch=touch, lock=True,
+                      query=query + ('&hand=left' if touch else '&hand=right'))
+        try:
+            assert page.evaluate(SETUP) == ('R' if touch else 'L')
+            channel = page.context.new_cdp_session(page) if touch else None
+            for side in ('L', 'R'):
+                near = 'profile-right' if side == 'L' else 'profile-left'
+
+                def step(n):
+                    return page.evaluate('([n,s])=>advanceArm(n,s)', [n, side])
+
+                for facing, part in [('front', 'hand'), (near, 'hand'), (near, 'elbow')]:
+                    seed = page.evaluate('config=>raiseArm(config)', [side, facing, part])
+                    if part == 'hand':
+                        assert seed['peak']['contact'] < 12, seed
+                    x, y = seed['x'], seed['y']
+                    dx = -12 if side == 'L' else 12
+                    dy = -11
+                    if touch:
+                        channel.send('Input.dispatchTouchEvent', dict(type='touchStart',
+                                     touchPoints=[dict(x=x, y=y, id=2)]))
+                    else:
+                        page.mouse.move(x, y)
+                        page.mouse.down()
+                    assert step(4)['part'] == part
+                    for j in range(1, 5):
+                        tx, ty = x + dx*j/4, y + dy*j/4
+                        if touch:
+                            channel.send('Input.dispatchTouchEvent', dict(type='touchMove',
+                                         touchPoints=[dict(x=tx, y=ty, id=2)]))
+                        else:
+                            page.mouse.move(tx, ty)
+                        step(4)
+                    pose = step(47)
+                    error = dist(pose['target'], (x+dx, y+dy))
+                    assert not pose.get('name') and pose['part'] == part, pose
+                    assert error < 9, (side, facing, part, error, pose)
+                    if part == 'hand':
+                        assert pose['shape'] == 'comb' and pose['outward'] < 0, pose
+                    if touch:
+                        channel.send('Input.dispatchTouchEvent', dict(type='touchEnd', touchPoints=[]))
+                    else:
+                        page.mouse.up()
+                    assert step(150)['shape'] == 'hang'
+                    rows.append(dict(touch=touch, side=side, facing=facing,
+                                     part=part, errorCssPx=round(error, 2)))
+                duration = page.evaluate("""side=>{
+                  const s=avatar.stage;
+                  s.settings.hold=false;s.gesture('braid',side);
+                  return s.action.duration;
+                }""", side)
+                # At the old defective release frame the hand pointed backwards.
+                pose = step(round(120 * duration * .85))
+                assert pose['outward'] < -70 and pose['height'] > 120, pose
+                if not touch:
+                    page.screenshot(path=out / ('braid-release-' + near + '.png'))
+            assert not page.audit, page.audit
+        finally:
+            page.close()
+    return rows
