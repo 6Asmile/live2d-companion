@@ -2,7 +2,7 @@
   <img src="docs/assets/companion.svg" width="36" height="36" alt=""> Live2D Companion
 </h1>
 
-<p align="center"><b>浏览器里的 2.5D 互动伙伴，能聊天、换装，也会回应你的触碰。</b></p>
+<p align="center"><b>在浏览器里和亚丝娜聊天、换装、互动。</b></p>
 
 <p align="center">
   <a href="#-快速开始"><img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-3974A5?logo=python&amp;logoColor=white"></a>
@@ -12,7 +12,6 @@
 
 <h4 align="center">
   <a href="#-快速开始">快速开始</a> ·
-  <a href="#-主要功能">主要功能</a> ·
   <a href="docs/models.md">模型与语音</a> ·
   <a href="docs/development.md">开发指南</a> ·
   <a href="docs/roadmap.md">路线图</a>
@@ -21,12 +20,12 @@
 <p align="center">
   <img src="docs/assets/atelier-demo.webp" width="100%" alt="画室里的亚丝娜边说话边转向侧面，抬手将一缕头发拢到耳后，再回过头来">
   <br>
-  <sub>画室 · 月白开衫 · <a href="#-快速开始">拢发轻语</a>　｜　动图无声，本地播放可听配音</sub>
+  <sub>画室 · 月白开衫 · <a href="#-快速开始">拢发轻语</a>（本机播放有声）</sub>
 </p>
 
-## 💡 Live2D Companion 是什么？
+## 💡 项目简介
 
-Live2D Companion 把语音对话、角色动作和换装放在同一个画面里。你可以和亚丝娜聊聊今天的事，也可以收起对话框，给她换上月白开衫，去观星台看夜景。
+Live2D Companion 是一个在本机运行的 2.5D 互动角色项目。你可以和亚丝娜聊聊今天的事，也可以收起对话框，给她换上月白开衫，去观星台看夜景。
 
 试着在她挥手时牵住她的手。她会顺着你的手势放下手臂，继续把话说完。
 
