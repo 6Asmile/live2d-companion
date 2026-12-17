@@ -14,6 +14,7 @@ from companion_api import CompanionAPI, load_config, public_config
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = '0.14.0'
+ATELIER = '?scene=atelier&look=celeste&view=bust&panel=body&focus=1'
 
 
 class PreviewServer(ThreadingHTTPServer):
@@ -71,10 +72,13 @@ def main():
     parser.add_argument('--link-companion', action='store_true',
                         help='Read the sibling full-body viewer OpenAI profile without copying its key')
     parser.add_argument('--no-open', action='store_true')
+    parser.add_argument('--atelier', action='store_true',
+                        help='Start in the atelier with the cardigan, bust camera and daily actions')
     args = parser.parse_args()
     if args.link_companion:
         companion_api.LINKED_PROFILE = ROOT.parent / 'live2d-companion' / '.local' / 'config.json'
     url = f'http://127.0.0.1:{args.port}/'
+    entry = url + (ATELIER if args.atelier else '')
     try:
         server = PreviewServer(('127.0.0.1', args.port), functools.partial(Handler, directory=str(ROOT/'viewer')))
     except OSError as error:
@@ -90,11 +94,11 @@ def main():
             return 1
         print(f'已运行：{url}')
         if not args.no_open:
-            webbrowser.open(url)
+            webbrowser.open(entry)
         return 0
     print(f'Live2D 日常版 {VERSION}  {url}\n保持窗口打开。按 Ctrl+C 停止。', flush=True)
     if not args.no_open:
-        webbrowser.open(url)
+        webbrowser.open(entry)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

@@ -59,6 +59,8 @@ def check(browser, out):
                       query=query + ('&hand=left&panel=body' if touch else '&hand=right&panel=hand'))
         try:
             assert page.evaluate(SETUP) == requested
+            page.locator('#fps-display').dispatch_event('pointerenter')
+            assert page.locator('#fps-display').get_attribute('title').startswith('WebGL 2 · ')
             assert page.locator('#daily-list').get_attribute('data-group') == ('body' if touch else 'hand')
             preference = """()=>[
                 avatar.stage.settings.side,

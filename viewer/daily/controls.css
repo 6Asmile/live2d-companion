@@ -17,7 +17,7 @@ body.stage-enabled #gl-canvas:active{cursor:grabbing}
 .stage-enabled .brand-pill,.stage-enabled .fps-pill{background:none;border:0;padding:0}
 .brand-title{font-size:15px;font-weight:650;letter-spacing:.01em}
 .daily-mark{display:block;flex:none}
-.stage-enabled .fps-pill{font-size:11px;font-weight:500;text-shadow:none;color:#bdaebb;font-variant-numeric:tabular-nums}
+.stage-enabled .fps-pill{font-size:11px;font-weight:500;text-shadow:none;color:#bdaebb;font-variant-numeric:tabular-nums;cursor:help}
 .stage-enabled #stage-focus{
  border:1px solid var(--daily-line);background:#27232ea3;color:#d6c9d8;padding:8px 12px;
  border-radius:10px;font-size:12px;line-height:16px;white-space:nowrap}
