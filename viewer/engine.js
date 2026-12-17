@@ -354,15 +354,25 @@
   // vertex array for picking, constraints, wireframe and fold checks. Use
   // source resolution and leave a gutter for bilinear + mipmap filtering.
   const cellMasks=new WeakMap();
+  function samplingContext(width,height){
+    // Picking and culling are CPU reads only. Never attach a composited
+    // canvas to the frame or change the source's downsampling algorithm.
+    const options={willReadFrequently:true};
+    if(typeof OffscreenCanvas==='function'){
+      const ctx=new OffscreenCanvas(width,height).getContext('2d',options);
+      if(ctx)return ctx;
+    }
+    const cv=document.createElement('canvas');
+    cv.width=width;cv.height=height;
+    return cv.getContext('2d',options);
+  }
   function visibleCells(img, cols, rows) {
     // Several sleeve, sock and jacket passes share one decoded source.
     // A replacement PNG is a different image and gets its own mask.
     const saved=cellMasks.get(img);
     if(saved&&saved.cols===cols&&saved.rows===rows)return saved.mask;
     const w=img.width,h=img.height;
-    const cv=document.createElement('canvas');
-    cv.width=w;cv.height=h;
-    const ctx=cv.getContext('2d',{willReadFrequently:true});
+    const ctx=samplingContext(w,h);
     ctx.drawImage(img,0,0);
     const pixels=ctx.getImageData(0,0,w,h).data;
     const mask=new Uint8Array(cols*rows);
@@ -480,10 +490,7 @@
   // 构建轻量 Alpha 命中图（用于精准区分空白区域拖拽 vs 人物不同部位拖拽）
   function buildAlphaMap(img, aspect, w=160) {
     const h = Math.round(w / aspect);
-    const cv = document.createElement('canvas');
-    cv.width = w;
-    cv.height = h;
-    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    const ctx=samplingContext(w,h);
     ctx.drawImage(img, 0, 0, w, h);
     const data = ctx.getImageData(0, 0, w, h).data;
     const alpha = new Uint8Array(w * h);
@@ -554,27 +561,44 @@
   let inFlight = 0;
   function drainTextures() {
     while (inFlight < 4 && textureQueue.length) {
-      const {src,resolve,reject,live} = textureQueue.shift();
+      const {src,resolve,reject,live,atlas} = textureQueue.shift();
       if (!live()) { resolve(null); continue; }
       ++inFlight;
-      decodeImage(src).catch(async error => {
-        if (!live()) return null;
-        await new Promise(done => setTimeout(done, 120));
-        return decodeImage(src);
-      }).then(resolve,reject).finally(() => { --inFlight; drainTextures(); });
+      // Free the download slot on load. The browser can decode this PNG
+      // while fetching the next one. The caller still awaits both.
+      requestImage(src,atlas).finally(()=>{--inFlight;drainTextures();})
+        .then(img=>img.decode?img.decode().then(()=>img):img).then(resolve,reject);
     }
   }
-  function loadImage(src, live=()=>true) {
-    return new Promise((resolve,reject) => {
-      textureQueue.push({src,live,resolve,reject});
+  function loadImage(src, live=()=>true, atlas='') {
+    const request=mode=>new Promise((resolve,reject) => {
+      textureQueue.push({src,live,resolve,reject,atlas:mode});
       drainTextures();
     });
+    return request(atlas).catch(async()=>{
+      if(!live())return null;
+      // Keep the original image path for unsupported bitmap options,
+      // failed decodes and transient local network errors.
+      await new Promise(done=>setTimeout(done,120));
+      return request('');
+    });
   }
-  function decodeImage(src) {
+  async function requestImage(src,atlas) {
+    // Only the four profile sheets and the packed normal map can bypass
+    // HTMLImageElement. Downscaled picking masks on the rest (including
+    // the signed hand and shoe outlines) must use the original sampler.
+    if(atlas&&window.createImageBitmap){
+      const res=await fetch(src);
+      if(!res.ok)throw Error('Failed to load '+src);
+      // WebGL ignores unpack flags for ImageBitmap. Roughness is data,
+      // not opacity, so multiplying the normal by alpha would corrupt it.
+      return createImageBitmap(await res.blob(),atlas==='data'?
+        {premultiplyAlpha:'none',colorSpaceConversion:'none'}:{premultiplyAlpha:'premultiply'});
+    }
     return new Promise((resolve, reject) => {
       const img = new Image();
       img.crossOrigin = 'anonymous';
-      img.onload = () => img.decode().then(()=>resolve(img),reject);
+      img.onload = () => resolve(img);
       img.onerror = () => reject(new Error('Failed to load ' + src));
       img.src = src;
     });
@@ -591,17 +615,22 @@
     for(const layer of profiles){
       const key=layer.pigment;
       if(sources.has(key))continue;
-      sources.set(key,Promise.all([loadImage(key,live),picks]).then(([img,map])=>{
-        if(!live())return null;
-        const {y,rows}=tiles[layer.profile];
-        // Match the offline strip's even row count. An odd fallback
-        // height would sample across the seam between 55 and 90 degrees.
-        const w=picker?.width||320;
-        const alphaMap=map&&y>=0&&rows>0&&y+rows<=map.h?
-          {w:map.w,h:rows,alpha:map.alpha.subarray(y*map.w,(y+rows)*map.w)}:
-          buildAlphaMap(img,rows?w/rows:img.width/img.height,w);
-        prepared.set(img,{alphaMap,texture:createTextureFromImage(gl,img)});
-        return img;
+      sources.set(key,Promise.all([loadImage(key,live,'color'),picks]).then(([img,map])=>{
+        try{
+          if(!live())return null;
+          const {y,rows}=tiles[layer.profile];
+          // Match the offline strip's even row count. An odd fallback
+          // height would sample across the seam between 55 and 90 degrees.
+          const w=picker?.width||320;
+          const alphaMap=map&&y>=0&&rows>0&&y+rows<=map.h?
+            {w:map.w,h:rows,alpha:map.alpha.subarray(y*map.w,(y+rows)*map.w)}:
+            buildAlphaMap(img,rows?w/rows:img.width/img.height,w);
+          // Only the shared texture, dimensions and pick strip survive
+          // the upload. No deferred sleeve or hair mesh reads these pixels.
+          const size={width:img.width,height:img.height};
+          prepared.set(size,{alphaMap,texture:createTextureFromImage(gl,img)});
+          return size;
+        }finally{img?.close?.();}
       }));
     }
   }
@@ -972,9 +1001,16 @@
       }):null;
       let images,voiceData,relief;
       try {
-        [images,voiceData,relief]=await Promise.all([Promise.all(sources),envelope,
-          useStage&&!this.relief?loadImage('assets/asuna/daily/relief.png',live):null]);
-        if(live())bindPaint(this);
+        const material=useStage&&!this.relief?
+          loadImage('assets/asuna/daily/relief.png',live,'data').then(img=>{
+            if(live())relief=img;
+            else img?.close?.();
+          }):null;
+        [images,voiceData]=await Promise.all([Promise.all(sources),envelope,material]);
+        if(live()){
+          bindPaint(this);
+          if(relief)this.relief=DailyLight.upload(gl,relief);
+        }
       } catch(error) {
         abandoned=true;
         if(ticket===this.loadTicket){
@@ -983,6 +1019,7 @@
         }
         return;
       } finally {
+        relief?.close?.();
         // Reject late decodes too, including after a failed voice/cloth load.
         if(!images||!live()){
           for(const m of prepared.values())gl.deleteTexture(m.texture);
@@ -999,7 +1036,6 @@
         if(l.mesh.flowBuf)gl.deleteBuffer(l.mesh.flowBuf);
         for(const name of ['posBuf','uvBuf','triEbo','wireEbo'])gl.deleteBuffer(l.mesh[name]);
       }
-      if(relief)this.relief=DailyLight.upload(gl,relief);
       this.currentChar=cfg;
       this.hairRig=cfg.headRig&&cfg.garmentRig?new HairRig(cfg):null;
       this.garmentRig=cfg.garmentRig?new GarmentRig(cfg):null;
