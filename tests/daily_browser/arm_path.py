@@ -51,11 +51,22 @@ def check(browser, out):
     query = 'scene=atelier&look=celeste&view=bust&focus=1&gesture=braid'
     rows = []
     for touch in (False, True):
+        requested, saved = ('R', 'L') if touch else ('L', 'R')
+        seed_side = ("localStorage.setItem('companion.daily.control.v1', "
+                     "JSON.stringify({side:'" + saved + "'}));")
         page = launch(browser, 990 if touch else 1440, 900, touch=touch, lock=True,
+                      init=seed_side,
                       query=query + ('&hand=left&panel=body' if touch else '&hand=right&panel=hand'))
         try:
-            assert page.evaluate(SETUP) == ('R' if touch else 'L')
+            assert page.evaluate(SETUP) == requested
             assert page.locator('#daily-list').get_attribute('data-group') == ('body' if touch else 'hand')
+            preference = """()=>[
+                avatar.stage.settings.side,
+                document.querySelector('#stage-actions [data-side][aria-pressed=true]').dataset.side,
+                JSON.parse(localStorage.getItem('companion.daily.control.v1')).side,
+                avatar.stage.action?.side
+            ]"""
+            assert page.evaluate(preference) == [requested, requested, saved, requested]
             channel = page.context.new_cdp_session(page) if touch else None
             for side in ('L', 'R'):
                 near = 'profile-right' if side == 'L' else 'profile-left'
@@ -138,6 +149,19 @@ def check(browser, out):
                     assert sign['yaw'] == (90 if side == 'L' else -90), sign
                     if not touch and name == 'wave':
                         page.screenshot(path=out / ('wave-' + near + '.png'))
+            # Replaying the link by hand and adjusting speed must not
+            # copy a one-off choice into the user's saved preferences.
+            page.evaluate("""()=>{
+              const stage=avatar.stage;
+              stage.stopGesture();
+              const speed=document.getElementById('daily-tempo');
+              speed.value='110';speed.dispatchEvent(new Event('input'));
+              document.querySelector('#daily-list [data-gesture=braid]').click();
+            }""")
+            assert page.evaluate(preference) == [requested, requested, saved, requested]
+            for selected in (saved, requested):
+                page.locator('#stage-actions [data-side=' + selected + ']').evaluate('b=>b.click()')
+                assert page.evaluate(preference) == [selected]*4
             assert not page.audit, page.audit
         finally:
             page.close()

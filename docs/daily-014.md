@@ -15,7 +15,7 @@
 | [侧身挥手](http://127.0.0.1:8937/?scene=atelier&look=sailor&view=bust&panel=hand&focus=1&facing=profile-right&gesture=wave&hand=right) | 靠镜头的一只手朝视线前方挥动。再试「点赞」和「拉钩」，留意两种手指动作的区别。 |
 | [迈步与换重心](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=full&panel=feet&focus=1&gesture=forward&hand=left) | 全身镜头下前脚落地，再从同一抽屉切到日常动作。 |
 
-链接中的 `hand=left` 和 `hand=right` 只为本次手势选择角色的手。内部图层名以画面为准，正面时角色右手对应 `L`。链接不改写已保存的侧别。开启减少动态效果时，可以在「动作 → 日常」主动点一次「拢头发」。如要逐次对比，在同一抽屉下方切换「角色侧别」，把速度设为 1×。
+链接里的 `hand=left` 和 `hand=right` 以角色本人为准。内部图层名以画面为准，正面时角色右手对应 `L`。同一个页面里的预览、按钮和重播使用同一侧。调速度或重播不会改写平时的侧别偏好，手动点选「角色侧别」才会保存选择。开启减少动态效果时，可以在「动作 → 日常」主动点一次「拢头发」。建议先用 1× 对比，再调慢细看。
 
 ### 三种手动检查
 
