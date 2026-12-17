@@ -546,6 +546,24 @@ test('only one eye, brow and front lock remain visible in profile, with a single
   }
 });
 
+test('fringe exposure is fixed to the skull through a nod, tilt and weight shift',()=>{
+  for(const dir of [-1,1])for(let i=0;i<=28;i++){
+    const profile=dir*(18+i*.25)/63;
+    const neutral=pose(profile),moved=Profile.pose({body:([x,y])=>[x+47,y-38]},
+      {profile,faceX:dir*.81,faceY:-.67,faceZ:dir*.185,bodyZ:-.11,jawOpen:.66});
+    for(const l of [{id:'front_hair'},{profile:'cap'}]){
+      for(let x=-92;x<155;x+=7)for(let y=246;y<=424;y+=17){
+        const read=p=>{
+          const pos=[];
+          Profile.point(p,514+x*dir,y,pos,0);
+          return Profile.visible(p.sweep,l,...pos);
+        };
+        near(read(moved),read(neutral));
+      }
+    }
+  }
+});
+
 test('the braid emerges behind the temple before the bangs with no transparent seam',()=>{
   const old={id:'front_hair',deformType:'front_hair'},next={profile:'cap'};
   for(const dir of [-1,1])for(let i=155;i<=590;i++){

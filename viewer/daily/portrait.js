@@ -237,9 +237,17 @@
         float t=abs(u_profileSweep.w);
         float blend=smoothstep(.09,.21,t)*(1.-smoothstep(.42,.65,t));
         float height=290.+.00156*across*across+12.*u_illumination.z;
-        float shine=falloff(vec2(across,v_model.y),vec2(34.*u_mimic.w,height),vec2(164.,37.));
+        float row=dot(v_model,u_hairRow.xy)+u_hairRow.z;
+        float shine=falloff(vec2(across,row),vec2(34.*u_mimic.w,height),vec2(164.,37.));
         float gold=smoothstep(.41,.63,paint.g)*smoothstep(.57,.82,paint.r);
         paint+=blend*(vec3(.076,.098,.080)*shine*gold-vec3(.041,.077,.058)*fibres);
+        if(u_profileSweep.w<0.){
+          // Match the rich frontal ink to the finer side-view lines as
+          // each fork turns away. Keep the silhouette at full contrast.
+          float ink=(1.-smoothstep(.42,.72,paint.r))*smoothstep(.16,.32,t);
+          float part=falloff(vec2(across,row),vec2(61.,317.),vec2(92.,80.));
+          paint+=vec3(.26,.138,.088)*ink*part;
+        }
         band*=1.-blend;
       }
       return paint+vec3(.061,.084,.074)*band*fibres;

@@ -317,7 +317,7 @@
   }
   function materialPass(gl,program){
     const u={};
-    for(const name of ['resolution','camOffset','camZoom','charAspect','opacity','clipUV','profileSweep','profileViews','turnMask','eyePlane','depthCut',
+    for(const name of ['resolution','camOffset','camZoom','charAspect','opacity','clipUV','profileSweep','hairRow','profileViews','turnMask','eyePlane','depthCut',
         'maskThreshold','textureRect','tex','cast','shadow','faceFrame','faceLight','pressure','skinContact','sheen','turnTex','flexTex','poseMix','thread','edgeA','edgeB','edgeC',...DailyLight.uniforms]){
       u[name]=gl.getUniformLocation(program,'u_'+name);
     }
