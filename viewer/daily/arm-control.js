@@ -149,7 +149,7 @@
   // A salute meets the temple, slightly above the outer end of the brow.
   // Attach the target to the same skull and collar frame as the face. No
   // screen position, camera scale or result of a previous draw is used.
-  function temple(stage,st,arm){
+  function temple(stage,st,arm,brush=null){
     const cfg=stage.viewer.currentChar,m=cfg.landmarks,side=arm.side;
     const x=m['eyeOuter'+side].x+.011*arm.sign,y=m['brow'+side].y-.003;
     const pin=arm.temple||=head.bind(cfg,{deformType:'head_base',mesh:{vertCount:1,baseUV:[x,y]}});
@@ -160,18 +160,61 @@
     const pivot=m.headPivot,joint=stage.body([pivot.x*1024,pivot.y*1536]);
     const dx=(uv[0]-pivot.x)*1024,dy=(uv[1]-pivot.y)*1536;
     const roll=(st.faceZ||0)*.82+st.bodyZ*.35;
-    return [joint[0]+dx*cos(roll)-dy*sin(roll)+faceX*7.168,
-            joint[1]+dy*cos(roll)+dx*sin(roll)-Math.min(0,faceY)*6.144];
+    const tx=joint[0]+dx*cos(roll)-dy*sin(roll)+faceX*7.168;
+    const ty=joint[1]+dy*cos(roll)+dx*sin(roll)-Math.min(0,faceY)*6.144;
+    const shift=brush===null?0:arm.sign*(26+brush*12);
+    const drop=brush===null?0:12+brush*158;
+    const goal=arm.templePin||=[0,0];
+    let weight=0;
+    if(st.profile){
+      const view=profile||root.DailyProfile,p=view.pose(stage,st);
+      view.templePoint(p,arm.side,brush,goal);
+      weight=fade((p.t-.026)/.422);
+    }
+    goal[0]=mix(tx+shift*cos(roll)-drop*sin(roll),goal[0],weight);
+    goal[1]=mix(ty+shift*sin(roll)+drop*cos(roll),goal[1],weight);
+    return goal;
   }
-  function contactPose(stage,st,arm,target,S,roll,theta,templeKey=false){
-    const salute=stage.action.name==='salute';
-    const amount=templeKey?1:envelope(phase(stage.action),.19,.37,.61,.795);
+  // Solve at the pad between index and middle finger. Preserve the authored
+  // approach and wrist roll. In a deep turn, share the extra reach between
+  // two elevations and two depth angles rather than stretching the hand.
+  function templeContact(stage,st,arm,S,key,pose,target,theta){
+    const {end,lift,fold,roll,brush}=key;
+    const s=arm.sign,goal=temple(stage,st,arm,brush);
+    arm.templeGoal=goal;
+    const pad=arm.fingerPad||=[0,0];
+    pad[0]=brush===null?0:45.5*root.DailyShoulder.scale(arm,stage);
+    pad[1]=(brush===null?169:152)*(arm.handDepth||1);
+    const x=s*(goal[0]-S[0])-(arm.control.socketX||0);
+    const y=goal[1]-S[1]+(arm.control.lift||0)-pose.raise;
+    const q=end.slice(),[u,f]=arm.length;
+    const Jx=[],Jy=[];
+    for(let n=0;n<6;n++){
+      const a=q[0]-s*theta,b=q[1]-s*theta,g=b+roll;
+      const U=u*cos(q[2]),F=f*cos(q[3]);
+      const ax=U*sin(a),ay=U*cos(a);
+      const bx=F*sin(b)+pad[1]*sin(g)+pad[0]*cos(g);
+      const by=F*cos(b)+pad[1]*cos(g)-pad[0]*sin(g);
+      const ex=x-ax-bx,ey=y-ay-by;
+      if(ex*ex+ey*ey<.01)break;
+      Jx[0]=ay;Jx[1]=by;Jx[2]=-u*sin(q[2])*sin(a);Jx[3]=-f*sin(q[3])*sin(b);
+      Jy[0]=-ax;Jy[1]=-bx;Jy[2]=-u*sin(q[2])*cos(a);Jy[3]=-f*sin(q[3])*cos(b);
+      let xx=510,yy=510,xy=0;
+      for(let i=0;i<4;i++){xx+=Jx[i]*Jx[i];yy+=Jy[i]*Jy[i];xy+=Jx[i]*Jy[i];}
+      const k=.9/(xx*yy-xy*xy);
+      const vx=(ex*yy-ey*xy)*k,vy=(ey*xx-ex*xy)*k;
+      for(let i=0;i<4;i++)q[i]+=clamp(Jx[i]*vx+Jy[i]*vy,-.18,.18);
+      q[1]=clamp(q[1],165*rad,233*rad);
+      restrict(q);
+    }
+    for(let i=0;i<4;i++)target[i]+=(q[i]-end[i])*(i%2?fold:lift);
+  }
+  function heartContact(stage,arm,target,S,roll,theta){
+    const amount=envelope(phase(stage.action),.19,.37,.61,.795);
     if(!amount)return;
-    // Align the fingertip with the turning temple or the centre of the
-    // palm with the upper sternum, in the current deformed body frame.
-    const s=arm.sign,[tx,ty]=salute?temple(stage,st,arm):stage.body([512,742]);
+    const s=arm.sign,[tx,ty]=stage.body([512,742]);
     const upper=arm.length[0]*cos(target[2]),fore=arm.length[1]*cos(target[3]);
-    const tip=salute?169:96,origin=target[0],elbow=target[1];
+    const tip=96,origin=target[0],elbow=target[1];
     let a=origin,b=elbow;
     for(let i=0;i<3;i++){
       const u=a-s*theta,f=b-s*theta,g=f+roll;
@@ -272,14 +315,11 @@
       target[0]+=resting.upper*low;
       target[1]+=resting.fore*low;
     }
-    if(pose.temple&&!grab&&stage.action.name==='salute'){
-      const {end,lift,fold,roll}=pose.temple;
-      const result=end.slice();
-      contactPose(stage,st,arm,result,S,roll,theta,true);
-      target[0]+=(result[0]-end[0])*lift;
-      target[1]+=(result[1]-end[1])*fold;
+    arm.templeGoal=null;
+    if(pose.temple&&!grab){
+      templeContact(stage,st,arm,S,pose.temple,pose,target,theta);
     }else if(stage.action?.name==='hand_to_heart'&&stage.action.side===arm.side&&!grab)
-      contactPose(stage,st,arm,target,S,roll,theta);
+      heartContact(stage,arm,target,S,roll,theta);
     if(pose.approach&&!grab)
       roll=faceContact(stage,st,arm,target,S,roll,theta,pose);
     if(stage.action?.name==='thinking'&&stage.action.side!==arm.side&&!grab)

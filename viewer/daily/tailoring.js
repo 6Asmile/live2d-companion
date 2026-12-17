@@ -102,7 +102,11 @@
       const near=fade(.5-x*s/140);
       const neck=fade((y-607)/60)*fade((783-y)/73);
       const turn=plate?.62:1;
-      out[k]+=s*turn*(yoke*(16-9*edge)+shell*(15*near-7)*edge+neck*(8-15*edge))/1024;
+      // As the far edge recedes the yoke already foreshortens. Ease its
+      // second contraction before the upper placket would reverse direction.
+      const farRoll=s*s*(1-near);
+      out[k]+=s*turn*(yoke*(16-9*edge)+shell*(15*near-7)*edge+neck*(8-15*edge)
+        +farRoll*edge*(7*neck+3*shell))/1024;
       out[k+1]+=turn*((-x*s*.065+7*s*s*(1-edge))*yoke+neck*near*edge*s*s*6)/1536;
     }
     // Project the pleats around the pelvis, keeping the belt sewn down.
@@ -141,7 +145,7 @@
         const start=r*(cols+1)*2,y=baseUV[start+1]*1536;
         const arc=turn*fade((y-687)/186);
         if(!arc)continue;
-        const far=arc*(.59+.17*fade((y-926)/204)),near=.16*arc;
+        const far=arc*(.59+.17*fade((y-926)/204)),near=.085*arc;
         for(let c=0;c<=cols;c++){
           if(c>=from&&c<=to)continue;
           const k=start+2*c,p=start+2*(c<from?from:to),t=(c>to)===right?far:near;
@@ -151,7 +155,7 @@
       }
     }
     vertex(l,u,v,out,k){
-      if(this.chest&&(l.sewn||l.id==='body_base'))
+      if(this.chest&&(l.sewn||l.id==='body_base'||l.part==='collar_bridge'))
         this.bodice(u*1024-514,v*1536,out,k,l.id==='body_base');
       const side=u-.5,d=Math.abs(side),b=side<0?this.L:this.R;
       if(v<.374||v>.726||(!l.sewn&&d>.278))return;

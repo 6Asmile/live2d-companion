@@ -134,7 +134,7 @@ test('both profile stops have a continuous path through front at 24, 60 and 144 
 test('a hand can reach the temple, a drag can take over and the chosen stance returns',()=>{
   const s=rigAt('bust'),a=s.stance;
   a.face('profile-right');
-  for(const [weight,temple,expected] of [[1,false,90],[1,true,27],[0,false,0],[1,false,90]]){
+  for(const [weight,temple,expected] of [[1,false,90],[1,true,90],[0,false,0],[1,false,90]]){
     for(let i=0;i<120;i++)a.direct(1/60,weight,temple);
     near(a.yaw,expected);
     assert.equal(a.aim,'profile-right');
@@ -166,7 +166,7 @@ test('the two 55-degree stops are exact and turn timing is stable across frame r
     }
     a.face('oblique-right');
     for(let i=0;i<hz;i++)a.direct(1/hz,1,true);
-    near(a.yaw,27);
+    near(a.yaw,55);
     for(let i=0;i<hz;i++)a.direct(1/hz,1);
     near(a.yaw,55);
   }

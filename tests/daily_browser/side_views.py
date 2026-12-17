@@ -53,6 +53,56 @@ SETUP = """()=>{
     return {ids:active.map(l=>l.id),direction:s.stance.aim,yaw:s.stance.yaw,
       action:s.action?.name,stage:v.stage===originalStage,gear:s.outfit};
   };
+  // Paint the same simulation frame using the full shader and a complete
+  // lattice for all four source views. No second camera or simulation tick.
+  window.comparePaint=()=>{
+    const gl=v.gl,fast=v.hairPass;
+    if(!v.fastPortrait)throw Error('optimized path inactive');
+    const plain=[],stats={max:0,alpha:0,over:0,changed:0,drawn:0,unculled:0};
+    const read=()=>{
+      v.render(lastStep);
+      const frame=new Uint8Array(gl.drawingBufferWidth*gl.drawingBufferHeight*4);
+      gl.readPixels(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight,gl.RGBA,gl.UNSIGNED_BYTE,frame);
+      return frame;
+    };
+    try{
+      const a=read();
+      gl.bindVertexArray(null);
+      for(const l of s.extras.filter(l=>l.profile)){
+        const m=l.mesh,{cols,rows,triEbo,triCount}=m,ids=[];
+        for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
+          const k=y*(cols+1)+x,j=k+cols+1;
+          ids.push(k,j,k+1,k+1,j,j+1);
+        }
+        plain.push({m,triEbo,triCount});
+        stats.drawn+=triCount/3;
+        if(l.id!=='profile_nape')stats.unculled+=2*cols*rows;
+        m.triEbo=gl.createBuffer();m.triCount=ids.length;
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,m.triEbo);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(ids),gl.STATIC_DRAW);
+      }
+      v.hairPass=null;
+      const b=read();
+      for(let i=0;i<b.length;i++){
+        const d=Math.abs(a[i]-b[i]);
+        stats.max=Math.max(stats.max,d);
+        if(i%4===3)stats.alpha=Math.max(stats.alpha,d);
+        if(d>2)stats.over++;
+        if(d)stats.changed++;
+      }
+      return stats;
+    }finally{
+      v.hairPass=fast;
+      for(const {m,triEbo,triCount} of plain){
+        gl.bindVertexArray(m.vao);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,triEbo);
+        gl.deleteBuffer(m.triEbo);
+        m.triEbo=triEbo;m.triCount=triCount;
+      }
+      v.render(lastStep);
+      const error=gl.getError();if(error)throw Error('WebGL mismatch in reference comparison '+error);
+    }
+  };
   // Combining pitch with yaw used to turn a thin strip of the fringe
   // inside out near 57 degrees, just before it left the draw list.
   window.sweepTilt=()=>{
@@ -171,7 +221,7 @@ SETUP = """()=>{
       const alpha=g.getImageData((x-dst.left)*ground.width/dst.width,(y-dst.top)*ground.height/dst.height,1,1).data[3];
       return {u:(x-img.left)/img.width,v:(y-img.top)/img.height,alpha,x,y};
     });
-    return {coords,ready:dst.width>0&&dst.height>0&&!ground.hidden,room:s.performance.scene};
+    return {coords,band:dst.height/box.height,ready:dst.width>0&&dst.height>0&&!ground.hidden,room:s.performance.scene};
   };
 }"""
 
@@ -180,7 +230,7 @@ def check(browser, out):
     page = launch(browser, 1366, 846, lock=True,
                   query='scene=conservatory&look=knight&view=portrait&panel=lighting&focus=1&facing=profile-left')
     page.set_default_timeout(10000)
-    photos, floors, oblique = [], [], []
+    photos, floors, oblique, paint = [], [], [], []
     try:
         page.evaluate(SETUP)
         page.wait_for_function("document.querySelector('#app').dataset.environment==='conservatory'")
@@ -234,6 +284,8 @@ def check(browser, out):
             }""")
             assert 'eye_'+eye+'_closed' in closed['ids'] and 'eye_'+eye+'_iris' not in closed['ids']
             assert 'mouth_a' in closed['ids'] and 'mouth_closed' not in closed['ids'], closed
+            assert page.evaluate("avatar.lipEdge.length === 17 && avatar.lipEdge.every(Number.isFinite)")
+            paint.append(page.evaluate("comparePaint()"))
             shot(page, facing+'-closed')
             for vowel in ['o','e','a']:
                 shapes = page.evaluate("""vowel=>{
@@ -256,13 +308,18 @@ def check(browser, out):
             row = page.evaluate('turnSamples(1)[0]')
             assert 33 < row['chest'] * sign < 42 and 13 < row['hip'] * sign < 20, row
             oblique.append(row)
+            paint.append(page.evaluate("comparePaint()"))
             shot(page, facing)
             photos.append(facing)
+        for result in paint:
+            assert result['alpha'] <= 1 and result['max'] <= 6 and result['over'] < 40, result
+            assert 0 < result['drawn'] < result['unculled'], result
         click('profile-right')
         assert page.evaluate('stepPose(120).yaw') == 90
         page.evaluate("avatar.stage.gesture('salute','L')")
         salute = page.evaluate('stepPose(70)')
-        assert salute.get('action') == 'salute' and salute['yaw'] == 27
+        assert salute.get('action') == 'salute' and salute['yaw'] == 90
+        assert page.evaluate('avatar.stage.arms.L.templeDistance < 12')
         assert page.evaluate('stepPose(176).yaw') == 90
         page.evaluate("""()=>{
             const x=document.querySelector('#param-faceX');
@@ -320,6 +377,7 @@ def check(browser, out):
               avatar.applyCameraMode('full',true);stepPose(90);return inspectGround();
             }""")
             assert data['ready'] and data['room'] == 'classroom', data
+            assert 0 < data['band'] < .45, data
             a, b = data['coords']
             assert abs((a['u']+b['u'])/2-.315) < .014 and abs(a['v']-.902) < .04, data
             assert min(a['alpha'], b['alpha']) > 55, data
@@ -351,7 +409,7 @@ def check(browser, out):
         assert not page.audit, page.audit
     finally:
         page.close()
-    return {'photos': photos, 'floors': floors, 'turning': turning, 'oblique': oblique,
+    return {'photos': photos, 'floors': floors, 'turning': turning, 'oblique': oblique, 'paint': paint,
             'demo': demo, 'pivot': pivot, 'tilt_frames': tilt_frames, 'phone': phone(browser)}
 
 

@@ -47,6 +47,8 @@
 - **按住说话** 首次使用前阅读费用提示并允许浏览器访问麦克风。按住录音，松开后把录音发送至 OpenAI 转写。上滑松开或按 Esc 可取消。单次最长 60 秒。转写会追加到输入框，检查后自行发送。
 - **实时通话** 需要单独确认。开始后建立音频 WebRTC 会话，可直接插话。点挂断结束通话并关闭音轨。实时通话与文字聊天的消息队列独立。
 
+实时通话中，音量控制嘴巴开合。只有聊天栏已经显示的转写片段带有明确提示时，角色才会调整神态，例如听到「我今天有点不开心」时偏向关切，回答「太好了」时偏向开心。转写晚到时可以从中性过渡一次。判断使用浏览器里的少量短语规则，遇到反讽或复杂上下文可能猜错。挂断会清除这次通话的表情状态。普通文字聊天按回复分段里的情绪和强度演出。
+
 浏览器使用 http://127.0.0.1:8937/ 访问本机页面。麦克风不可用时先确认浏览器已授权，设备没有被独占。接口权限、可用模型和余额按账号情况判断，模型名可见无法证明余额和语音质量。
 
 实现见 `viewer/daily/` 和 `scripts/studio_voice.py`。当前转写使用 `gpt-transcribe`，自然配音使用 `gpt-realtime-2.1-mini`，实时通话使用 `gpt-live-1.1`。接入方式可查看 [OpenAI 转写](https://developers.openai.com/api/docs/guides/speech-to-text)、[语音合成](https://developers.openai.com/api/docs/guides/text-to-speech) 和 [WebRTC](https://developers.openai.com/api/docs/guides/voice-webrtc?voice-api=live)。

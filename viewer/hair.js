@@ -89,7 +89,7 @@
       for(const q of this.links)q.theta=q.speed=q.x=q.y=q.twist=0;
       this.pullX=this.pullY=this.vx=this.vy=this.grip=0;
       this.near=this.shoulderLift=this.drape=0;this.contact=null;this.curve?.fill(0);this.wave.fill(0);
-      this.sweep=0;this.trail=0;this.tv=0;
+      this.sweep=0;this.brushSpeed=0;this.trail=0;this.tv=0;
       this.released=false;
       this.strokeU=.493;
     }
@@ -308,8 +308,10 @@
         g.setContact(hit?c:null);
         if(g.extended&&g.side){
           const r=st.brush,combing=!hit&&r?.side===(g.side<0?'L':'R');
-          const force=combing?g.side*r.w*(.049-.012*r.u):0;
-          g.sweep=mix(g.sweep,force,-Math.expm1(-dt*(combing?16:8)));
+          const force=combing?g.side*r.w*(.043-.011*r.u):0;
+          const before=g.sweep;
+          g.sweep=mix(before,force,-Math.expm1(-dt*(combing?16:8)));
+          g.brushSpeed=clamp((g.sweep-before)/dt,-.47,.47);
         }
         if(g.side&&this.soft){
           // Only a moving forearm close to this lock contributes. Pressure
@@ -348,7 +350,7 @@
           const input=(gain*drive+direction*lift)*(g.extended&&this.soft?1.3*g.flex:1);
           const acting=st.articulation??1;
           const relay=clamp((st.wave??1)*acting,0,1.5);
-          g.relay(h,-this.vx+direction*this.vy*.27+(g.side?g.vx*.16:0),relay,
+          g.relay(h,-this.vx+direction*this.vy*.27+(g.side?g.vx*.16+g.brushSpeed*.83:0),relay,
             g.extended&&this.soft&&st.pHair>0&&relay>0);
           g.advance(h,input*(this.soft&&g.side?1.65:1)*acting,roll,wind);
           if(this.soft){
@@ -424,7 +426,7 @@
         // fraction of a pulled strand, preserving their shared seam.
         if(g.back&&g.id!=='back_center'){
           const neighbour=this.chains[g.id==='back_left'?'front_side_L':'front_side_R'];
-          if(neighbour)x+=neighbour.trail*.18*b.seam*b.centerT;
+          if(neighbour)x+=(neighbour.trail*.18+neighbour.sweep*.21)*b.seam*b.centerT;
         }
       }else if(Math.abs(g.pullX)+Math.abs(g.pullY)>1e-7){
         const d=(b.arc-g.grip)/g.radius;

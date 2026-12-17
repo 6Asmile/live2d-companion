@@ -6,16 +6,27 @@
   const modes=['original','dusk','candle','moon','normal','depth','material','albedo'];
   const tags={face:1,hair:2,skin:3,silk:4,wool:5,gem:6,plate:7,brocade:8,cloth:9,profile:10};
   const uniforms=['relief','surfaceRect','material','mode','illumination','spot','floorLight','clothArc','ink','feature','eyes','mimic','profileExtent',
-    ...root.DailyShoulder.uniforms];
+    'lipAxis','lipEdge','roomLight',...root.DailyShoulder.uniforms];
   const chunk=String.raw`
   uniform sampler2D u_relief;
   uniform vec4 u_surfaceRect;
-  uniform int u_material;
+  #if defined(HAIR_MESH)
+    const int u_material=2;
+  #elif defined(FACE_MESH)
+    #define u_material (u_profileViews.x==0.?1:10)
+  #else
+    uniform int u_material;
+  #endif
   uniform int u_mode;
   uniform vec4 u_illumination; // time, head yaw, pitch, relative key strength
   uniform vec4 u_spot; // model xy, local light strength, right-hand window
   uniform vec3 u_floorLight;
-  uniform vec4 u_clothArc; // chest, hip, trailing hem, surface group
+  uniform vec4 u_roomLight; // indirect colour, window direction
+  #ifdef SKULL_MESH
+    const vec4 u_clothArc=vec4(0.);
+  #else
+    uniform vec4 u_clothArc; // chest, hip, trailing hem, surface group
+  #endif
   uniform float u_ink;
   ${root.DailyPortrait.chunk}
   ${root.DailyShoulder.chunk}
@@ -28,15 +39,21 @@
     // the adjacent fragment can fall outside the face or inside the ear.
     vec2 gradient=vec2(dFdx(gap),dFdy(gap));
     float px=max(.12,length(gradient));
-    vec2 inward=(dFdx(uv)*gradient.x+dFdy(uv)*gradient.y)/px;
+    vec2 dx=dFdx(uv),dy=dFdy(uv);
+    vec2 inward=(dx*gradient.x+dy*gradient.y)/px;
     bool profile=u_material==10;
+    vec2 size=u_surfaceRect.zw*vec2(textureSize(u_relief,0));
+    float area=abs(dx.x*dy.y-dy.x*dx.y)*size.x*size.y;
     if(profile){
       // On the side plate use the projected area per pixel for line
       // scale. Derivatives of a quantised distance can jump one step
       // between adjacent pixel pairs on an otherwise smooth jaw.
-      vec2 size=u_surfaceRect.zw*vec2(textureSize(u_relief,0));
-      vec2 dx=dFdx(uv)*size,dy=dFdy(uv)*size;
-      px=max(.12,sqrt(abs(dx.x*dy.y-dy.x*dx.y)));
+      px=max(.12,sqrt(area));
+    }else{
+      // The frontal field measures vertical distance to a graph y(x).
+      // Its screen slope cannot be smaller than the height normal to x.
+      // Enforce this bound when two adjacent distances quantise together.
+      px=max(px,area/max(.001,length(vec2(dx.x,dy.x))*size.x));
     }
     if(u_ink<=0.0 || gap>12. || (!profile&&(uv.y<.705 || abs(uv.x-.5)>.36)))return color;
     // Convert the measured coverage to screen pixels, including steep
@@ -48,7 +65,7 @@
       ramp=smoothstep(.417,.52,uv.y)*(1.-smoothstep(.562,.742,uv.x));
       width=u_ink*(1.04+.13*smoothstep(.83,.97,uv.y));
     }
-    float feather=profile?.64:.57;
+    float feather=profile?.78:.74;
     float line=1.0-smoothstep(width-feather,width+feather,d);
     // Follow the actual inward surface normal. A fixed offset from the
     // centre sampled the neighbouring ink again on a steep turning jaw.
@@ -58,20 +75,32 @@
     vec3 shade=clamp(color/max(vec3(.055),local.rgb/max(.02,local.a)),.72,1.);
     float coverage=(1.0-smoothstep(3.0,5.8,gap))*smoothstep(.68,.97,base.a);
     vec3 pigment=mix(color,base.rgb/max(.05,base.a)*shade,coverage);
+    // A steeply rotated grid can put a partially transparent outer texel
+    // just outside the distance field. Do not repaint it in skin colour.
+    float edge=1.-smoothstep(.31,.94,local.a);
+    line=max(line,edge*.88);
+    // Replacing the full inner stroke with a bright skin sample produces
+    // a white seam on the shadowed cheek. Retain a thin wash of its ink.
+    float original=1.-smoothstep(.19,.72,local.g/max(.03,local.a));
+    line=max(line,original*(profile?.115:.29)*coverage);
     return mix(color,mix(pigment,vec3(.218,.107,.078),line),ramp);
   }
   vec3 shadeSurface(vec3 albedo,vec4 packedData,vec2 uv){
     float time=u_illumination.x;
     vec2 slope=packedData.rg*2.0-1.0;
+    #ifndef BODY_MESH
     if(u_material==1 && u_turnMask.x!=0.){
       // The silhouette already carries the nose. Remove the frontal
       // highlight together with its brush mark and ambient shadow.
       slope*=1.-bridgeToProfile()*falloff(uv,vec2(.5,.704),vec2(.154,.112));
     }
-    float depth=packedData.b;
     bool face=u_material==1||u_material==10;
-    bool skin=face||u_material==3;
     bool hair=u_material==2;
+    #else
+    const bool face=false,hair=false;
+    #endif
+    float depth=packedData.b;
+    bool skin=face||u_material==3;
     bool metal=u_material==6||u_material==7;
     float rough=face?.74:clamp(packedData.a,.16,.96);
     float metalness=u_material==6?.56:u_material==7?.32:0.;
@@ -80,8 +109,13 @@
     // Convert the tangent frame to screen coordinates, including mirrored
     // sleeves. A texture flip must not flip the direction of incident light.
     vec2 tx=vec2(gradX.x,gradY.x),ty=vec2(gradX.y,gradY.y);
-    N.xy=tx*inversesqrt(max(dot(tx,tx),1e-15))*N.x+
-         ty*inversesqrt(max(dot(ty,ty),1e-15))*N.y;
+    vec2 bitangent=ty*inversesqrt(max(dot(ty,ty),1e-15));
+    // Rows shear around the nose and lips when registering the two cheeks.
+    // Keep the skin tangent perpendicular to the row normal. Directly
+    // lighting that shear painted a horizontal stripe through the cheek.
+    vec2 tangent=face?vec2(-bitangent.y,bitangent.x)*sign(u_textureRect.z):
+      tx*inversesqrt(max(dot(tx,tx),1e-15));
+    N.xy=tangent*N.x+bitangent*N.y;
     if(face||hair||u_material==6){
       float wrap=u_material==10?.22:face?.49:hair?.26:.23;
       N.xy+=vec2(u_illumination.y,-u_illumination.z)*wrap;
@@ -103,7 +137,12 @@
       if(u_clothArc.w==2.){
         float hollow=1.-smoothstep(724.,985.,v_uv.y*1536.);
         occlusion-=.055+.12*hollow+.085*max(0.,yaw*side);
-        N.x+=side*.22;
+        // Roll the visible knit over the back as it leaves the armhole.
+        // Preserve the normal map's small stitches across that large arc.
+        float shoulder=nearSide*smoothstep(.27,.72,nearSide)*hollow;
+        N.x+=side*(.22+.32*shoulder);
+        N.y-=.093*shoulder;
+        occlusion+=.10*shoulder;
       }
     }
     N=normalize(N);
@@ -175,27 +214,52 @@
     // Preserve fine dark ink and the chroma of the original painting.
     float line=smoothstep(.02,.35,max(albedo.r,max(albedo.g,albedo.b)));
     vec3 result=mix(albedo*.86,rgb,line);
-    // Falloff and bounce from the visible floor. Kept out of atlas
-    // diagnostics, portrait lighting, manual lamps and green screens.
+    // Keep the low-frequency room response when the camera moves in.
+    // Sunlit edges pick up the window hue. Painting and alpha stay
+    // independent, including the stray hairs around the silhouette.
     float height=smoothstep(520.,2550.,v_model.y);
-    result*=vec3(1.)+u_floorLight*(.67+.61*height)*line;
+    result*=vec3(1.)+(u_roomLight.rgb*.67+u_floorLight*.61*height)*line;
+    if(u_roomLight.w!=0.){
+      float center=514.+u_illumination.y*23.;
+      float screen=(v_model.x-center)/165.;
+      float towards=clamp(screen*u_roomLight.w,-1.,1.);
+      float upper=1.-smoothstep(830.,1590.,v_model.y);
+      float band=smoothstep(.19,.99,towards);
+      float soft=smoothstep(-.96,.56,towards);
+      float glancing=hair?.29:skin?.194:u_material==5?.148:.067;
+      vec3 sky=u_mode==3?vec3(.59,.78,1.):u_mode==2?vec3(1.,.53,.27):vec3(1.,.83,.57);
+      float lit=clamp(.63*N.z+.26*dot(N,L)+.31,0.,1.);
+      float weave=smoothstep(.16,.88,albedo.g);
+      result+=line*upper*(sky*glancing*band*lit*(.48+.52*weave)-
+        vec3(.074,.085,.075)*(1.-soft)*(hair?1.56:.88));
+    }
     return mix(albedo,clamp(result,0.,1.),u_illumination.w);
   }
   vec3 finishSurface(vec3 tint,float alpha){
+    #ifdef BODY_MESH
+    const bool face=false;
+    #else
     bool face=u_material==1||u_material==10;
+    #endif
     if((u_mode==0 && !face && u_feature==0 && u_joinKind==0 && u_sleeveFold.x==0.)||u_material<0)return tint;
     vec2 uv=(v_uv-u_textureRect.xy)/u_textureRect.zw;
     vec4 material=vec4(.5,.5,.66,.73);
     if(u_material>0&&(u_mode>0||face))material=textureLod(u_relief,u_surfaceRect.xy+uv*u_surfaceRect.zw,0.);
     vec3 paint=tint/max(.0039,alpha);
-    if(u_joinKind!=0)paint=skinJoin(paint,uv,material);
-    if(u_sleeveFold.x>0.)paint=sleeveShade(paint,uv,material);
+    #ifndef SKULL_MESH
+      if(u_joinKind!=0)paint=skinJoin(paint,uv,material);
+      if((u_joinKind==1||u_joinKind==3)&&u_mode>0&&u_mode<4)
+        paint=clavicle(paint,material);
+      if(u_sleeveFold.x>0.)paint=sleeveShade(paint,uv,material);
+    #endif
+    #ifndef BODY_MESH
     // The original face and fringe use antialiased green-key edges.
     // Neutralise only leftover olive matte, keeping their coverage.
     if(u_mode<4&&(u_material==1||u_material==2)&&paint.g+.016>=paint.r&&paint.g>paint.b+.027)
       paint.g=min(paint.g,.56*paint.r+.44*paint.b);
     if(face&&u_mode!=7)paint=jawInk(paint,uv,material.a);
     if(u_feature!=0)paint=clamp(portraitPaint(paint,uv,alpha),0.,1.);
+    #endif
     if(u_mode>0)paint=shadeSurface(paint,material,uv);
     return paint*alpha;
   }
@@ -223,7 +287,12 @@
     const spot=p?.spot,weight=mode>0&&mode<4&&!viewer.stage?.quiet?spot?.weight||0:0;
     const axis=windowRight?.88:mode===3?.76:mode===2?-.53:mode===1?-.84:-.34;
     const incidence=axis+((Math.tanh((spot?.x||0)*2.8))-axis)*weight*.78;
-    const floor=p?.autoLight&&!viewer.bgMode&&root.DailyGround?.illumination(viewer.cameraMode,p.scene);
+    const room=root.DailyGround?.room(p?.scene,p?.autoLight,viewer.bgMode,mode);
+    // The observatory's sky light enters on the left. The warmer, moving
+    // handheld key on the right remains independent of that fixed window.
+    if(room)gl.uniform4f(u.roomLight,room[0],room[1],room[2],p.scene==='observatory'?-.88:axis);
+    else gl.uniform4f(u.roomLight,0,0,0,0);
+    const floor=room&&root.DailyGround.illumination(viewer.cameraMode,p.scene);
     if(floor)gl.uniform3fv(u.floorLight,floor);
     else gl.uniform3f(u.floorLight,0,0,0);
     gl.uniform4f(u.spot,spot?.x||0,spot?.y||0,weight,windowRight?1:0);

@@ -9,6 +9,7 @@
   // same artboard space as the WebGL fragment and the hand picker.
   function covered(pass,x,y){
     const [cx,cy,s,edge]=pass.depthCut;
+    if(Math.abs(s)>2)return Math.sign(s)*(x-cx)+.23*(y-cy)<edge;
     if(Math.abs(s)>1)return .5*s*(x-cx)+.64*(cy-y)<edge;
     const along=clamp((y-cy)/650,-.21,1.4);
     return s*(x-cx)<edge+along*(75-38*along);
@@ -222,22 +223,25 @@
     const turn=fade(((stage.stance?.deep||0)-.006)/.74);
     const far=turn>0?(stage.stance.chest>0?'R':'L'):null;
     const behind=[],late=new Set();
+    stage.templeBarrier=null;
     const under=ordered.length;
     // The far sleeve and its placket rotate around the same side seam.
     // Paint the opaque reverse pass first. Where the chest covers it,
     // roll the front pass away over the arc, with no new skinning pass.
-    function cover(layer,dest,amount,side=far,lock=false){
+    function cover(layer,dest,amount,side=far,plane='shoulder'){
       if(amount<=.001){dest.push(layer);return;}
-      behind.push(layer);
+      const temple=plane==='temple',lock=plane==='lock';
+      (temple?rear:behind).push(layer);
       if(amount>=.999)return;
+      if(temple&&!stage.templeBarrier)stage.templeBarrier=face.find(l=>!stage.hiddenParts?.has(l.id));
       let pass=covers.get(layer);
       if(!pass){
         pass=Object.assign(Object.create(layer),{originalLayer:layer,depthCut:new Float32Array(4)});
         covers.set(layer,pass);
       }
-      const arm=stage.arms[side],cut=pass.depthCut;
-      cut[0]=arm.S[0];cut[1]=arm.S[1];cut[2]=arm.sign*(lock?2:1);
-      cut[3]=lock?-340+amount*505:-157+amount*315;
+      const arm=stage.arms[side],cut=pass.depthCut,anchor=temple?arm.templeGoal:arm.S;
+      cut[0]=anchor[0];cut[1]=anchor[1];cut[2]=arm.sign*(temple?3:lock?2:1);
+      cut[3]=temple?-74+amount*202:lock?-340+amount*505:-157+amount*315;
       late.add(layer);
       dest.push(pass);
     }
@@ -245,7 +249,7 @@
       // First slip behind the jaw, then travel around the shoulder.
       // During a reversal the head can lead the chest by several frames.
       const above=[],over=fade((Math.abs(angle)-.381)/.271);
-      for(const l of receding)cover(l,above,over,away,true);
+      for(const l of receding)cover(l,above,over,away,'lock');
       face.unshift(...above);
     }
     if(joined){
@@ -333,10 +337,16 @@
       const inward=arm.sign*(arm.E[0]-arm.W[0])/arm.length[1];
       const down=amount&&!arm.grip?amount*fade((173-arm.W[2])/210)*
         fade((arm.W[1]-arm.S[1]-253)/207)*(1-fade((inward-.09)/.29)):0;
+      // The tips roll around the far temple first. Keep the same opaque
+      // lower arm in front of the torso but behind the moving fringe.
+      // The opposite sweep unwinds this cut without swapping a whole hand.
+      const tuck=arm.front&&arm.templeGoal&&!arm.grip?fade((angle*arm.sign-.068)/.41):0;
       const dest=arm.front?front:rear;
-      cover(part('base_lower'),dest,down);
-      cover(palm,dest,down);
-      if(cuff)cover(cuff,dest,down);
+      for(const layer of [part('base_lower'),palm,cuff]){
+        if(!layer)continue;
+        if(tuck>.001)cover(layer,front,tuck,side,'temple');
+        else cover(layer,dest,down);
+      }
     }
     if(torso&&g.sleeves==='celeste'){
       cover(q.celeste_left,ordered,far==='L'?turn:0);

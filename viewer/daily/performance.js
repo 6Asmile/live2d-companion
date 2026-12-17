@@ -38,9 +38,8 @@
     }
     return out;
   }
-  // A hand at the temple limits head rotation and an authored step owns
-  // the base of support. Let the last request win in either order. A hand
-  // on the chin can keep following the head throughout the turn.
+  // A full turn demo owns the base of support. A manual change of facing
+  // and a spoken hair stroke can still keep a hand at the temple.
   function blocksTurn(action){
     const name=action?.name;
     return name==='salute'||name==='braid'||name==='hip'||catalog[name]?.group==='feet';
@@ -53,6 +52,50 @@
     if(id==='turn'&&Math.abs(yaw)===90)route.shift();
     if(route.at(-1)!==aim)route.push(aim);
     return {id,route,dwell:0};
+  }
+  // The six phrases of the local recording already drive lip sync. Change
+  // direction in the pauses and start the stroke at the second breath.
+  // Keep the selected stance, arm, speed and hold preferences untouched.
+  function spokenTurn(s){
+    const spans=s.viewer.voicePhrases,side=s.settings.side;
+    if(!spans||spans.length<6||s.quiet)return {id:'spoken-turn',voiceOnly:true};
+    return {id:'spoken-turn',side,action:null,
+      look:spans[0][1],lift:spans[1][1],glance:spans[3][1],rest:spans[4][1]};
+  }
+  function speak(c,s,out,acting,dt){
+    const voice=s.viewer.voice;
+    if(!voice||voice.ended||s.viewer.motion?.name!=='talk'||
+       (s.action&&s.action!==c.action)||(s.viewer.contact&&s.viewer.contact.phase!=='release')){
+      if(c.action&&s.action===c.action)s.stopGesture();
+      acting.follow(null,dt);
+      return false;
+    }
+    if(c.voiceOnly||s.quiet){
+      if(c.action&&s.action===c.action)s.stopGesture();
+      c.voiceOnly=true;
+      acting.follow(null,dt);
+      return true;
+    }
+    const t=voice.currentTime,dir=c.side==='L'?1:-1;
+    if(t>=c.lift&&t<c.glance&&!c.action){
+      if(!s.gesture('braid',c.side,'sample'))return false;
+      c.action=s.action;
+      c.action.voiceStart=c.lift;
+      c.action.t=t-c.lift;
+    }
+    out.facing=t<c.look?'front':t<c.glance?(dir>0?'profile-right':'profile-left'):
+      t<c.rest?(dir>0?'oblique-left':'oblique-right'):s.stance.aim;
+    out.pace=.94;
+    const lead=at=>fade((t-at+.19)/.15)*(1-fade((t-at)/.36));
+    const stroke=fade((t-c.lift)/1.25)*(1-fade((t-c.glance+.81)/.81));
+    const returnLook=fade((t-c.glance)/.86)*(1-fade((t-c.rest)/.72));
+    out.gx=dir*.21*(lead(c.look)-lead(c.glance));
+    out.gy=-.08*stroke;
+    out.z=dir*(stroke*2.6-returnLook*1.7);
+    out.breath=.27*lead(c.lift);
+    acting.follow({close:.16*stroke,tilt:.14*returnLook,
+      smile:.28*stroke+.49*returnLook,warm:.08*returnLook},dt);
+    return true;
   }
   class DailyPerformance {
     constructor(){
@@ -77,6 +120,10 @@
       this.lightTarget=null;this.spot.weight=0;
     }
     play(id,stage){
+      if(id==='spoken-turn'){
+        this.cue=spokenTurn(stage);
+        return;
+      }
       if(Acting.has(id)){
         this.cue=Acting.start(stage,id);
         return;
@@ -102,6 +149,10 @@
       if(!point&&spot.weight<.001)spot.weight=0;
       this.tone+=((this.profile==='calm'?.61:1)-this.tone)*-Math.expm1(-t*7.5);
       this.phase+=t*(.88+.12*this.tone);
+      if(this.cue?.id==='spoken-turn'){
+        if(!speak(this.cue,s,out,this.acting,t))this.cue=null;
+        return out;
+      }
       const acting=this.cue&&Acting.has(this.cue.id);
       const touching=v.contact&&v.contact.phase!=='release';
       const steering=this.cue?.route&&touching&&Number.isFinite(v.contact.startYaw);
@@ -258,12 +309,17 @@
         }else{
           // A far ornament rolls out of sight with its own temple. It
           // must not slide across the forehead to the opposite ear.
-          l.opacity*=1-fade((p.t-.226)/.152);
+          // The far pin tucks behind the crown before the last frontal
+          // highlights. Its backing must not float beyond the new hairline.
+          l.opacity*=flower?1-fade((p.t-.202)/.097):1-fade((p.t-.226)/.152);
         }
       }
+      // A far flower turns edge-on as its stem disappears. Foreshorten
+      // both the petals and the outer end of the pin about that stem.
+      const edge=flower&&st.sidePose?.dir===1?fade((st.sidePose.t-.044)/.24):0;
       l.clipFace=!flower;
       for(let j=0;j<uv.length;j+=2){
-        const x=(uv[j]-.5)*w*(flower?1-.14*Math.max(0,st.faceX):1);
+        const x=(uv[j]-.5)*w*(flower?1-.14*Math.max(0,st.faceX):1)*(1-.69*edge)-9*edge;
         const y=(uv[j+1]-(flower?.52:.106))*h;
         v[j]=(a[0]+cs*x-sn*y)/1024;v[j+1]=(a[1]+sn*x+cs*y)/1536;
       }

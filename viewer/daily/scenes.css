@@ -39,8 +39,29 @@ body.stage-enabled[data-camera=full] #app[data-environment=classroom]:not(.bg-li
 body:not(.stage-enabled) #daily-ground,body:not(:is([data-camera=full],[data-camera=feet])) #daily-ground{display:none}
 #app[data-environment] #daily-environment::after{
   content:'';position:absolute;inset:0;
-  background:linear-gradient(180deg,#0e0b185e,transparent 20%,transparent 71%,#100d1c66),
+  background:var(--room-window,linear-gradient(transparent,transparent)),
+    linear-gradient(180deg,#0e0b185e,transparent 20%,transparent 71%,#100d1c66),
     radial-gradient(ellipse 71% 91% at var(--middle) 46%,#170f1c0a,#140e1c36 65%,#15101fd1)
+}
+/* The window is part of the plate. Light stays behind the character,
+   separate from picking, projection masks and transparent exports. */
+#app[data-environment=atelier][data-room-light=atelier] #daily-environment{
+  --room-window:radial-gradient(ellipse 47% 64% at 14% 28%,#ffe5ac30,transparent 89%),
+    linear-gradient(132deg,transparent 13%,#ffe6b310 22%,transparent 24%,#ffe6b316 28%,#ffebcb07 39%,transparent 48%)
+}
+#app[data-environment=conservatory][data-room-light=conservatory] #daily-environment{
+  --room-window:radial-gradient(ellipse 53% 58% at 18% 21%,#fff6c52b,transparent 96%)
+}
+#app[data-environment=classroom][data-room-light=classroom] #daily-environment{
+  --room-window:radial-gradient(ellipse 52% 82% at 90% 31%,#ffecbc2b,transparent 87%)
+}
+#app[data-environment=observatory][data-room-light=observatory] #daily-environment{
+  --room-window:radial-gradient(ellipse 60% 81% at 23% 4%,#86b9ff35,transparent 85%),
+    radial-gradient(ellipse 32% 51% at 88% 73%,#f8b8730d,transparent)
+}
+#app[data-environment=rain_study][data-room-light=rain_study] #daily-environment{
+  --room-window:radial-gradient(ellipse 32% 51% at 10% 83%,#ffad5930,transparent 80%),
+    radial-gradient(ellipse 37% 56% at 22% 13%,#8bbeec13,transparent)
 }
 #app[data-environment=balcony] #daily-environment::after{
   background:linear-gradient(180deg,#1e172889,transparent 26%,transparent 74%,#1e162867),

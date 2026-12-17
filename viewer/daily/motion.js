@@ -19,7 +19,7 @@
     point:spec('指向一旁',2.63,[51,102,98,14,13,'point',8],null,[19,0,3,6]),
     present:spec('请看',2.82,[32,116,112,13,34,'offer',8],null,[16,-5,4,5]),
     promise:spec('拉钩',2.65,[24,172,172,30,55,'promise',9],null,[5,1,3,4]),
-    salute:spec('敬礼',2.55,[69,212,231,41,18,'flat',24],null,[3,2,1,2]),
+    salute:spec('敬礼',2.82,[69,212,231,41,18,'flat',24],null,[3,2,1,2]),
     cheer:spec('加油',2.48,[40,196,196,24,27,'pep',20],[25,189,192,26,37,'pep',8],[5,2,-3,2]),
     hand_to_heart:spec('抚心',2.77,[19,-135,-139,17,19,'soft',13],null,[-5,-5,3,-3],'body'),
     open_arms:spec('展开双臂',3.18,[74,92,100,9,22,'open',16],[66,89,96,7,18,'offer',13],[4,4,2,2],'body'),
@@ -279,7 +279,8 @@
       return {a:mix(a0,a,lift),b:turn,g:turn+mix(-3.4,g-b,palm)-via*5,
         z1:mix(relaxed.z1,z1,lift)+via*4,z2:mix(relaxed.z2,z2,v)+via*42,
         shape,spread:mix(.18,.65,palm),raise:raise*lift,
-        temple:{end:[a*rad,b*rad,z1*rad,z2*rad],lift,fold:v,roll:(g-b)*rad}};
+        temple:{end:[a*rad,b*rad,z1*rad,z2*rad],lift,fold:v,roll:(g-b)*rad,
+          brush:n==='braid'?fade((t-.325)/.346):null}};
     }
     // Tuck the elbows against the ribs on the way up. Delay abduction
     // until the forearm is rotating through the high quadrant.

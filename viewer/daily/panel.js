@@ -18,9 +18,13 @@
     turn:'从一侧扫向另一侧。拖住脸颊可以接手，松开后继续。选 55° 可以停下检查。',
     pivot:'随视线转身，落脚后再回望。可用下方的「角色侧别」换一边。',
     speech:'正在播放本地语音。再点一次可停止。',
+    'spoken-turn':'她会转头、拢发，再回望。拖动角色或再点一次可停止。',
     jewels:'耳坠跟着转头摆动。首饰可在衣橱开关。'};
   const instruction='点击演示，也可以直接拖动角色。';
   const turning=id=>id==='turn'||id==='pivot';
+  const guidesHead=id=>turning(id)||id==='spoken-turn';
+  const spokenLabel=dock.querySelector('[data-cue=spoken-turn] span');
+  const spokenRest=spokenLabel.textContent;
   const prefs={...defaults};
   const own=(o,x)=>typeof x==='string'&&Object.hasOwn(o,x);
   const tunes=all('[data-tune]');
@@ -41,11 +45,7 @@
   function facing(id){
     const v=root.avatar;
     if(!v?.stage?.stance?.face(id))return;
-    if(active()?.cue?.route)stop();
-    // A held temple gesture limits the head to 27 degrees. An explicit
-    // deeper pose releases it, while a hand on the chin follows the turn.
-    if(Math.abs(root.DailyStance.directions[id])>27&&v.stage.settings.hold&&
-       ['salute','braid'].includes(v.stage.action?.name))v.stage.stopGesture();
+    if(active()?.cue?.route||choice==='spoken-turn')stop();
     for(const k of ['faceX','bodyX','gazeX'])v.manualOverride.delete(k);
     mark('facing',id);
   }
@@ -94,7 +94,7 @@
     const p=active();
     $('face-takes').hidden=!p;
     for(const b of all('[data-expr][data-local]'))b.hidden=!p;
-    if(!p){delete app.dataset.light;backdrop();return;}
+    if(!p){delete app.dataset.light;delete app.dataset.roomLight;backdrop();return;}
     if(save){
       try{localStorage.setItem(key,JSON.stringify(prefs));}catch{}
     }
@@ -102,6 +102,8 @@
     $('light-caption').textContent=morning?'人物光照 · 右窗晨光':'人物光照';
     mark('style',p.profile);mark('lamp',morning?'':p.light);
     app.dataset.light=own(lamps,p.light)?p.light:'map';
+    if(p.autoLight&&p.light!=='original')app.dataset.roomLight=p.scene;
+    else delete app.dataset.roomLight;
     backdrop();
     $('daily-ink').checked=p.ink;
     $('daily-detail').checked=p.detail;
@@ -122,11 +124,12 @@
   }
   const clearCue=()=>{
     if(!choice)return;
-    if(turning(choice)){
+    if(guidesHead(choice)){
       shownFacing=null;
       mark('facing',root.avatar?.stage?.stance?.aim);
       note('');
     }
+    if(choice==='spoken-turn')spokenLabel.textContent=spokenRest;
     choice='';mark('cue',choice);$('end-take').disabled=true;
     if(preview){
       if(active()===preview.p)preview.p.jewels=preview.saved;
@@ -153,7 +156,8 @@
   function finished(){
     const v=root.avatar,p=active();
     if(!p||!choice)return;
-    if(turning(choice)&&p.cue){
+    if(choice==='spoken-turn'&&!p.cue&&ownsSpeech&&!ownsSpeech.ended){stop();return;}
+    if(guidesHead(choice)&&p.cue){
       const id=p.delivery.facing||v.stage.stance.aim;
       if(shownFacing!==id){mark('facing',id);shownFacing=id;}
     }
@@ -202,11 +206,19 @@
       note('光照已切换到'+lamps[prefs.light]+'，在「光影」中可以调节强度。');
       return;
     }
-    if(id==='speech'){
-      if(v.conversation?.state==='speaking'){note('正在播放对话，结束后可以试听。');return;}
-      ownsSpeech=v.voice;
+    if(id==='speech'||id==='spoken-turn'){
+      if(v.conversation?.state==='speaking'||$('call').classList.contains('on')||$('ptt').classList.contains('recording')){
+        note('正在进行语音对话，结束后可以试听。');return;
+      }
+      if(!v.voice){note('未载入本地语音。');return;}
       v.triggerMotion('talk');
-      if(!ownsSpeech){note('未载入本地语音。');return;}
+      ownsSpeech=v.voice;
+      if(id==='spoken-turn'){
+        p.play(id,s);
+        if(!p.cue.voiceOnly)frameFace(true);
+        spokenLabel.textContent='停止播放';
+        root.DailyDrawer.closeIfCompact();
+      }
     }else{
       if(id==='jewels'&&!dressed()){
         if(s.baseOnly){note('请先在衣橱退出版型检查。');return;}
@@ -224,7 +236,8 @@
     if(turning(id)){
       turnHint(s);
       root.DailyDrawer.closeIfCompact();
-    }else note(tips[id],id==='speech'?6500:3900);
+    }else if(id==='spoken-turn')note(p.cue.voiceOnly?'减少动态效果已开启，仅播放本地配音。':tips[id],8200);
+    else note(tips[id],id==='speech'?6500:3900);
   }
   function turnHint(s){
     note(s.quiet||s.settings.planted?'双脚落稳后保持原位，头、肩和腰随视线转动。':tips[choice],16000);
@@ -271,7 +284,11 @@
   $('end-map').onclick=endMap;
   $('end-cue').onclick=stop;
   $('end-take').onclick=stop;
-  root.addEventListener('avatar-manual-control',()=>{if(turning(choice)||DailyActing.has(choice))stop();});
+  root.addEventListener('avatar-manual-control',()=>{if(guidesHead(choice)||DailyActing.has(choice))stop();});
+  const yieldToMic=()=>{if(choice==='spoken-turn'||choice==='speech')stop();};
+  $('ptt').addEventListener('pointerdown',yieldToMic,true);
+  $('ptt').addEventListener('keydown',e=>{if(e.key===' '||e.key==='Enter')yieldToMic();},true);
+  $('call').addEventListener('click',yieldToMic,true);
   for(const id of ['daily-reset','stop-gesture'])$(id).addEventListener('click',stop);
   $('to-daily-body').onclick=()=>{
     DailyDrawer.select('actions');$('daily-actions').querySelector('[data-group=body]').click();
@@ -301,11 +318,12 @@
   });
   root.addEventListener('daily-dressed',()=>{
     if(!active())return;
-    if(DailyActing.has(choice))stop();else clearCue();
+    if(DailyActing.has(choice)||choice==='spoken-turn')stop();else clearCue();
     sync();
   });
   root.addEventListener('avatar-loaded',()=>{
     const old=choice;choice='';preview=ownsSpeech=null;$('end-take').disabled=true;
+    spokenLabel.textContent=spokenRest;
     if(old)mark('cue','');
     const v=root.avatar,p=active();
     if(p){

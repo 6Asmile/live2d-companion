@@ -20,6 +20,14 @@ python -B scripts/serve_asuna.py
 
 浏览器会打开 [本机日常版](http://127.0.0.1:8937/)。使用时保留服务窗口，结束时按 Ctrl+C。在 macOS 上可使用 `python3` 或 `启动亚丝娜.command`。只看角色、试动作、换装和使用本机示例都不需要模型、Flow 或 Node.js。GPT 在线朗读有一项[可选依赖](docs/models.md#选择声音)。
 
+## 试试侧脸和手势
+
+进入[日常画室](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=bust&panel=body&focus=1)，点 **拢发轻语**。她会在说话的停顿间转过头，抬手把侧发拢到耳后，再回望。换一下「角色侧别」可以看另一只手。配音在本机播放，点角色或再次点按钮即可停止。
+
+打开[画室里的右侧脸](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=bust&panel=body&focus=1&facing=profile-right)。在「动作 → 日常」里选角色右侧，勾选「保持姿势」，点「拢头发」。依次点「右 55°」「正面」「左侧脸」，观察指尖怎么从耳边转到刘海后。关掉保持姿势，试试「手势 → 敬礼」。在脸颊上按住慢慢横拖，可以自己控制转头速度。
+
+再切到[观星台特写](http://127.0.0.1:8937/?scene=observatory&look=celeste&view=portrait&panel=lighting&focus=1&facing=oblique-left)，看月光在发丝和眼睛上的反射。想了解手势、口型和光照如何协同，可以看 [0.13 设计与复测](docs/daily-013.md)。
+
 ## 选一处场景
 
 启动服务后，可以先去[晨光教室](http://127.0.0.1:8937/?look=celeste&scene=classroom&view=bust&panel=faces&focus=1&gesture=welcome)。桌面端点击右上角的场景名即可换景，手机上点 **角色工具 → 光影**。

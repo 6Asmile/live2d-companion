@@ -127,7 +127,7 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
     if(session.monitor)session.monitor.srcObject=null;
     session.dc?.close();session.pc?.close();
     if(live===session){
-      live=null;voice.live=false;host.setMouth(0);
+      live=null;voice.live=false;host.setMouth(0);host.endCall();
       call.classList.remove('on');call.querySelector('span').textContent='实时通话';
       key.disabled=false;call.disabled=false;$('stop-reply').disabled=true;
       status(reason);
@@ -139,7 +139,7 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
     if(!s.closing&&canClose){
       s.closing=true;
       for(const t of s.stream?.getTracks()||[])t.enabled=false;
-      s.remote?.disconnect();voice.live=false;host.setMouth(0);
+      s.remote?.disconnect();voice.live=false;host.setMouth(0);host.endCall();
       status('正在挂断…');call.disabled=true;
       try{s.dc.send(JSON.stringify({type:'session.close'}))}catch{}
       s.endTimer=setTimeout(()=>clean(s,'已挂断，最终用量未确认'),2200);
@@ -175,6 +175,7 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
       dc.onmessage=e=>{
         if(s!==live)return;
         let msg;try{msg=JSON.parse(e.data)}catch{return}
+        if(s.closing&&msg.type!=='session.closed'&&msg.type!=='error')return;
         if(msg.type==='session.started'){s.started=true;clearTimeout(s.timer);status('通话中 · GPT 合成语音')}
         if(msg.type==='session.closed'){clean(s);return}
         if(msg.type==='error'){err('通话服务返回错误，请稍后重试。');clean(s);return}
@@ -182,10 +183,13 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
           const input=msg.type.includes('input_');
           const role=input?'user':'assistant';
           const last=s[role];
-          if(!last||msg.start_ms-last.end>1200||!last.node.isConnected){
+          const fresh=!last||msg.start_ms-last.end>1200||!last.node.isConnected||s.lastRole!==role;
+          if(fresh){
             s[role]={node:say('',input),end:msg.end_ms};
           }
           s[role].node.textContent+=msg.delta;s[role].end=msg.end_ms;
+          s.lastRole=role;
+          host.transcript(s[role].node.textContent,input,fresh);
           $('chat-messages').scrollTop=$('chat-messages').scrollHeight;
         }
       };

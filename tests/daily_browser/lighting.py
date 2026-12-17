@@ -2,6 +2,67 @@
 from preview import launch, shot
 
 
+def check_spoken_turn(p, click):
+    """Follow the bundled voice on the media clock, including a manual stop."""
+    p.evaluate("""()=>{
+      const v=avatar, clip=v.voice;
+      const log=window.spokenTurn={left:0,right:0,open:0,jaw:0,frames:0,invalid:0,done:false};
+      function record(){
+        if(clip.ended){log.done=true;return;}
+        if(!clip.paused){
+          const mouth=v.profilePose?.mouth,yaw=v.stage.stance.yaw;
+          log.frames++;
+          log.jaw=Math.max(log.jaw,v.articulation.jaw);
+          if(mouth){
+            if(![mouth.open,mouth.gap,mouth.seam].every(Number.isFinite))log.invalid++;
+            if(yaw===90)log.right=Math.max(log.right,mouth.open);
+            if(yaw===-90)log.left=Math.max(log.left,mouth.open);
+            log.open=Math.max(log.open,mouth.open);
+          }
+        }
+        requestAnimationFrame(record);
+      }
+      clip.addEventListener('playing',record,{once:true});
+    }""")
+    click('[data-cue=speech]')
+    p.wait_for_function('avatar.voice.currentTime>.1 && avatar.articulation.jaw>.07')
+    click('#daily-actions [data-facing=profile-right]')
+    p.wait_for_function('spokenTurn.right>.1')
+    click('#daily-actions [data-facing=profile-left]')
+    p.wait_for_function('spokenTurn.left>.1')
+    click('#daily-actions [data-facing=front]')
+    p.wait_for_function('spokenTurn.done && avatar.articulation.jaw===0 && avatar.stage.stance.yaw===0',
+                        timeout=16000)
+    result = p.evaluate('window.spokenTurn')
+    assert result['invalid'] == 0 and result['open'] > .25 and result['jaw'] > .1, result
+    p.evaluate('delete window.spokenTurn')
+    click('[data-cue=speech]')
+    p.wait_for_function('avatar.voice.currentTime>.1 && avatar.articulation.jaw>.07')
+    click('#end-cue')
+    assert p.evaluate('avatar.voice.paused && !avatar.voice.currentTime && !avatar.articulation.jaw')
+    # Use a real click. Opening a URL cannot start the voiced take.
+    cue = '[data-cue=spoken-turn]'
+    click('#daily-actions [data-facing=oblique-left]')
+    click(cue)
+    p.wait_for_function("""()=>{
+        const s=avatar.stage,a=s.action;
+        return a?.name==='braid' && s.arms[a.side].templeDistance<12 &&
+            Math.abs(s.stance.yaw)===90 && avatar.articulation.jaw>.1;
+    }""")
+    result['comb'] = p.evaluate("""()=>{
+      const s=avatar.stage,a=s.action;
+      return {side:a.side,yaw:s.stance.yaw,hand:s.arms[a.side].templeDistance,
+              target:s.stance.aim,skew:avatar.voice.currentTime-a.t-a.voiceStart};
+    }""")
+    assert abs(result['comb']['skew']) < .25 and result['comb']['target']=='oblique-left', result
+    assert p.locator(cue).get_attribute('aria-pressed') == 'true'
+    click(cue)
+    p.wait_for_function("avatar.voice.paused && !avatar.stage.action && !avatar.stage.performance.cue && avatar.stage.stance.yaw===-55")
+    assert p.locator(cue).get_attribute('aria-pressed') == 'false'
+    click('#daily-actions [data-facing=front]')
+    return result
+
+
 def check(browser, out):
     p = launch(browser, 1536, 945)
     try:
@@ -61,10 +122,7 @@ def check(browser, out):
         click('#mark-points')
         p.wait_for_function("document.querySelector('#daily-points.marked path')?.getAttribute('d')")
         click('#mark-points')
-        click('[data-cue=speech]')
-        p.wait_for_function("avatar.voice.currentTime>.1 && avatar.articulation.jaw>.07")
-        click('#end-cue')
-        assert p.evaluate('avatar.voice.paused')
+        spoken = check_spoken_turn(p, click)
         for cue in ['posture', 'volume', 'turn', 'jewels', 'hair', 'light']:
             click('[data-cue='+cue+']')
             if cue != 'light':
@@ -169,6 +227,6 @@ def check(browser, out):
         assert panels['gl']==0 and panels['drift']<1e-5, panels
         assert not p.audit, p.audit
         return dict(controls=7, classroom=True, cursor=True, hold=hold, frames=180,
-                    panels=panels, silk=silk, **stats)
+                    panels=panels, silk=silk, spoken=spoken, **stats)
     finally:
         p.close()

@@ -78,13 +78,13 @@
     // At rest they look slightly back towards the viewer. A gesture, drag
     // or automatic demo temporarily owns the gaze without losing the stance.
     direct(dt,weight,atTemple=false,contact=null,preview=null,pace=preview ? .73 : 1){
-      // Reacquire the front hair guides when the fingertips need to
-      // meet the temple. The pose choice itself survives the gesture.
+      // A raised hand keeps planted feet steady. The temple is attached
+      // to the moving skull, so the head is still free to look around.
       const angle=direction[preview||this.aim],before=Math.abs(this.yaw);
       this.gripped=Number.isFinite(contact?.startYaw);
       this.intent=angle;
       this.suspended=this.gripped||weight<.995||!!atTemple;
-      let goal=clamp(angle,atTemple?-27:-90,atTemple?27:90)*weight;
+      let goal=angle*weight;
       if(this.gripped){
         // Vertical dragging pitches the same profile. Travel back toward
         // the front only as far as the user's horizontal displacement.
@@ -175,6 +175,13 @@
       const rib=this.deep*fade((y-642)/171)*(1-.86*belt);
       this.dx=d*(c-1)+s*(depth*curve-15*perspective*perspective+rib*45);
       this.dy=-d*s*(.078+.043*this.deep*(1-belt));
+      // The near shoulder blade sits behind the sternum. Carry the
+      // socket, skin and cloth together. The neck pivot and belt stay put.
+      if(this.deep&&d*s<0){
+        const blade=this.deep*fade(-d*s/135)*fade((y-613)/108)*fade((1102-y)/238);
+        this.dx-=s*blade*18;
+        this.dy-=blade*5;
+      }
       // The shoulder girdle rolls over the rib cage. Bring the near
       // socket forward and wrap the far one behind the collar. This is
       // shared by the humerus, the skin join and the upper seam. The neck

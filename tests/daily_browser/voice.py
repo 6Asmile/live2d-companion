@@ -17,11 +17,11 @@ window.fetch=async(input,opt)=>{
  const peer=window.otherSide=new RTCPeerConnection();
  const audio=window.testAudio=new AudioContext(),dest=audio.createMediaStreamDestination();
  const tone=audio.createOscillator();tone.frequency.value=420;
- const gain=audio.createGain();gain.gain.value=.13;
+ const gain=window.testGain=audio.createGain();gain.gain.value=.13;
  tone.connect(gain);gain.connect(dest);tone.start();
  peer.addTrack(dest.stream.getAudioTracks()[0],dest.stream);
  peer.ondatachannel=e=>{
-   const dc=e.channel;
+   const dc=window.testChannel=e.channel;
    dc.onopen=()=>{
     dc.send(JSON.stringify({type:'session.started'}));
     dc.send(JSON.stringify({type:'session.input_transcript.delta',start_ms:1,end_ms:50,delta:'今天'}));
@@ -102,8 +102,22 @@ def test(web):
  p.locator('#agree').click()
  p.wait_for_function("document.getElementById('chat-messages').textContent.includes('今天')&&document.getElementById('chat-messages').textContent.includes('你好')")
  p.wait_for_function("avatar.conversation?.mouth>.06")
+ assert p.evaluate("avatar.conversation.emotion==='neutral'")
+ # The local peer leaves the audio level unchanged while a late caption
+ # arrives. The expression may change, the open mouth should not drop.
+ p.evaluate("""testChannel.send(JSON.stringify({type:'session.output_transcript.delta',
+    start_ms:130,end_ms:260,delta:'，我在听，慢慢说。'}))""")
+ p.wait_for_function("avatar.conversation?.emotion==='caring' && avatar.conversation.mouth>.06")
  shot(p,'voice-rtc-local')
+ # Hang up in the listening gap, with no new audio to trigger a reset.
+ p.evaluate('testGain.gain.value=0')
+ p.wait_for_function("avatar.conversation?.state==='listening' && avatar.conversation.mouth<.01")
+ p.evaluate("""testChannel.send(JSON.stringify({type:'session.input_transcript.delta',
+    start_ms:300,end_ms:530,delta:'今天有点不开心'}))""")
+ p.wait_for_function("document.getElementById('chat-messages').textContent.includes('今天有点不开心')")
+ assert p.evaluate("avatar.conversation.emotion==='caring'")
  p.locator('#call').click();p.wait_for_function("window.testClose&&testTracks.every(t=>t.readyState==='ended')")
+ assert p.evaluate("avatar.conversation?.state==='idle' && avatar.conversation.emotion==='neutral'")
  print('webrtc local',p.evaluate("testTracks.map(t=>t.readyState)"),events,errors,flush=True)
  assert not errors
  p.close()

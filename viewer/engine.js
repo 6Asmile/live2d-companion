@@ -54,6 +54,11 @@
   uniform vec2 u_camOffset;
   uniform float u_camZoom;
   uniform vec2 u_charAspect;
+  uniform int u_feature;
+  uniform float u_profileExtent;
+  uniform vec4 u_lipAxis;
+  uniform float u_lipEdge[17];
+  out float v_lipGap;
   out vec2 v_uv;
   void main() {
     vec2 centered = (a_pos + u_cast - vec2(0.5, 0.5)) * vec2(u_charAspect.x, -1.0);
@@ -62,12 +67,20 @@
     vec2 ndc = vec2(world.x / screenAspect, world.y) * 2.0;
     gl_Position = vec4(ndc, 0.0, 1.0);
     v_model = a_pos * vec2(1024.0,1536.0);
+    v_lipGap=8.;
+    if(u_feature==6&&u_profileExtent>.56){
+      vec2 d=v_model-u_lipAxis.xy;
+      float i=clamp(dot(d,vec2(-u_lipAxis.w,u_lipAxis.z))*sign(u_lipAxis.z)*.25,0.,16.);
+      int k=min(int(i),15);
+      v_lipGap=mix(u_lipEdge[k],u_lipEdge[k+1],i-float(k))-dot(d,u_lipAxis.zw);
+    }
     v_uv = a_uv;
     v_poseUV = vec4(a_turnUV, a_flexUV);
   }`;
 
   const FRAG_SRC = `#version 300 es
   precision highp float;
+  precision highp int;
   in vec2 v_uv;
   uniform sampler2D u_tex;
   uniform sampler2D u_turnTex;
@@ -90,6 +103,16 @@
   uniform vec4 u_faceFrame;
   uniform vec2 u_faceLight;
   uniform vec4 u_depthCut;
+  // Posed hands and shoes need the full program. Static UV surfaces share
+  // one set of paint rules with the atlas branches removed at link time.
+  #if defined(SKULL_MESH) || defined(BODY_MESH)
+    #define u_poseMix vec3(0.)
+    #define u_thread vec3(0.)
+    #define u_maskThreshold 0.
+  #endif
+  #ifdef SKULL_MESH
+    #define u_sheen 0.
+  #endif
   ${window.DailyProfile.shader}
   ${window.DailyLight.chunk}
   out vec4 outColor;
@@ -101,6 +124,10 @@
     // Filter and composite associated alpha. Bilinear and mip samples should
     // never pull the hidden RGB of neighbouring transparent texels on screen.
     vec2 texUV=(v_uv-u_textureRect.xy)/u_textureRect.zw;
+    #ifdef BODY_MESH
+    vec4 tex=texture(u_tex,texUV,u_shadow>0.?1.5:0.);
+    if(u_turnMask.w>0.)tex*=smoothstep(.18,.268,v_uv.y);
+    #else
     vec4 tex = sampleProfile(texUV, u_shadow > 0.0 ? 1.5 : 0.0);
     if(u_profileSweep.w!=0.)tex*=hairExposure(v_model);
     if(u_turnMask.x!=0.)tex=frontSkin(tex,texUV);
@@ -109,6 +136,7 @@
     if(u_turnMask.z!=0.)tex*=1.-u_turnMask.z*(1.-smoothstep(464.,551.,v_uv.y*1536.));
     if(u_turnMask.w>0.)tex*=smoothstep(.18,.268,v_uv.y);
     if(u_turnMask.w<0.)tex*=napeCoverage(texUV);
+    #endif
     if(u_maskThreshold>0.0){
       // Filter the small painted eye masks in source space, before
       // stencil writes. Average premultiplied colour and alpha together.
@@ -179,12 +207,16 @@
       float d=u_depthCut.z*(v_model.x-u_depthCut.x)-u_depthCut.w-h*(75.-38.*h);
       // Wisps slip behind the shoulder tip first. A vertical sleeve
       // cut would remove most of a narrow lock in a single frame.
-      bool lock=abs(u_depthCut.z)>1.;
-      if(lock)d=.5*u_depthCut.z*(v_model.x-u_depthCut.x)+.64*(u_depthCut.y-v_model.y)-u_depthCut.w;
-      float pixel=lock?17.:clamp(fwidth(d),1.,4.);
+      bool temple=abs(u_depthCut.z)>2.,lock=abs(u_depthCut.z)>1.;
+      if(temple)d=sign(u_depthCut.z)*(v_model.x-u_depthCut.x)+.23*(v_model.y-u_depthCut.y)-u_depthCut.w;
+      else if(lock)d=.5*u_depthCut.z*(v_model.x-u_depthCut.x)+.64*(u_depthCut.y-v_model.y)-u_depthCut.w;
+      float pixel=temple?11.:lock?17.:clamp(fwidth(d),1.,4.);
       tex*=smoothstep(-pixel,pixel,d);
     }
-    if(u_eyePlane.x!=0.)tex*=smoothstep(-.6,.86,dot(u_eyePlane,vec3(v_model,1.)));
+    #if !defined(SKULL_MESH) && !defined(BODY_MESH)
+      if(u_eyePlane.x!=0.)tex*=smoothstep(-.6,.86,dot(u_eyePlane,vec3(v_model,1.)));
+      if(u_feature==6&&u_profileExtent>.56)tex=lipOcclusion(tex);
+    #endif
     float a = tex.a * u_opacity;
     // Low-alpha mip fringes can round to zero in the resolved framebuffer.
     // Do not allow those samples to punch holes in the iris stencil.
@@ -195,6 +227,7 @@
       // receiver alpha even on partially covered silhouette samples.
       outColor = vec4(vec3(.47,.71,.78)*coverage,0.0);
     } else {
+      #if !defined(HAIR_MESH) && !defined(BODY_MESH)
       if (u_faceLight.x != 0.0 || u_faceLight.y > 0.0) {
         // Sample the original face UV so the terminator follows the moving
         // cheek and jaw. Never tint the eyes, mouth, hair or transparency.
@@ -214,6 +247,7 @@
         shade*=1.-smoothstep(.356,.49,abs(u_turnMask.x));
         tex.rgb *= vec3(1.0)-shade*vec3(.085,.203,.251);
       }
+      #endif
       if (abs(u_sheen) > .001) {
         // Follow the painted silk folds. Slightly adjust their local contrast
         // as they tilt in the key light. No periodic stripe or alpha change.
@@ -252,21 +286,68 @@
     const sh = gl.createShader(type);
     gl.shaderSource(sh, src);
     gl.compileShader(sh);
-    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
-      throw new Error(gl.getShaderInfoLog(sh));
-    }
     return sh;
   }
 
-  function createProgram(gl, vsSrc, fsSrc) {
-    const prog = gl.createProgram();
-    gl.attachShader(prog, compileShader(gl, gl.VERTEX_SHADER, vsSrc));
-    gl.attachShader(prog, compileShader(gl, gl.FRAGMENT_SHADER, fsSrc));
-    gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-      throw new Error(gl.getProgramInfoLog(prog));
+  // Queue all links together and share the vertex shader. Do not stall on
+  // link status or uniform reflection before the artwork starts decoding.
+  function queuePaint(gl){
+    const vs=compileShader(gl,gl.VERTEX_SHADER,VERT_SRC);
+    function link(src){
+      const program=gl.createProgram(),fs=compileShader(gl,gl.FRAGMENT_SHADER,src);
+      gl.attachShader(program,vs);gl.attachShader(program,fs);
+      gl.linkProgram(program);
+      gl.deleteShader(fs); // retained until its attached program is deleted
+      return program;
     }
-    return prog;
+    const programs={main:link(FRAG_SRC),wire:link(WIRE_FRAG_SRC)};
+    if(window.DailyWardrobe){
+      const variant=flags=>link(FRAG_SRC.replace('#version 300 es','#version 300 es\n#define '+flags));
+      programs.hair=variant('SKULL_MESH\n#define HAIR_MESH');
+      programs.face=variant('SKULL_MESH\n#define FACE_MESH');
+      programs.body=variant('BODY_MESH');
+    }
+    gl.deleteShader(vs);
+    return programs;
+  }
+  function linked(gl,program){
+    if(gl.getProgramParameter(program,gl.LINK_STATUS))return program;
+    const errors=gl.getAttachedShaders(program).map(s=>gl.getShaderInfoLog(s)).filter(Boolean);
+    throw new Error(errors.join('\n')||gl.getProgramInfoLog(program)||'着色器初始化失败');
+  }
+  function materialPass(gl,program){
+    const u={};
+    for(const name of ['resolution','camOffset','camZoom','charAspect','opacity','clipUV','profileSweep','profileViews','turnMask','eyePlane','depthCut',
+        'maskThreshold','textureRect','tex','cast','shadow','faceFrame','faceLight','pressure','skinContact','sheen','turnTex','flexTex','poseMix','thread','edgeA','edgeB','edgeC',...DailyLight.uniforms]){
+      u[name]=gl.getUniformLocation(program,'u_'+name);
+    }
+    gl.useProgram(program);
+    for(const [unit,key] of ['tex','turnTex','flexTex','edgeA','edgeB','edgeC'].entries())
+      gl.uniform1i(u[key],unit);
+    return {program,u};
+  }
+
+  function bindPaint(viewer){
+    const {gl,paintQueue:q}=viewer;
+    if(!q)return;
+    viewer.wireProg=linked(gl,q.wire);
+    viewer.standardPass=materialPass(gl,linked(gl,q.main));
+    if(q.hair){
+      try{
+        for(const program of [q.hair,q.face,q.body])linked(gl,program);
+        viewer.hairPass=materialPass(gl,q.hair);
+        viewer.facePass=materialPass(gl,q.face);
+        viewer.bodyPass=materialPass(gl,q.body);
+      }catch(error){
+        for(const program of [q.hair,q.face,q.body])gl.deleteProgram(program);
+        viewer.hairPass=viewer.facePass=viewer.bodyPass=null;
+        console.warn('已切回通用绘制程序',error);
+      }
+    }
+    gl.useProgram(q.main);
+    viewer.texProg=q.main;
+    viewer.uniforms=viewer.standardPass.u;
+    viewer.paintQueue=null;
   }
 
   // Only omit completely transparent *draw* cells. Preserve the rectangular
@@ -302,8 +383,8 @@
     return mask;
   }
 
-  function buildMesh(gl, cols, rows, bbox, croppedImage, clip) {
-    const mask=croppedImage && cols*rows>=400 ? visibleCells(croppedImage,cols,rows) : null;
+  function buildMesh(gl, cols, rows, bbox, croppedImage, clip, presetMask) {
+    const mask=presetMask||(croppedImage && cols*rows>=400 ? visibleCells(croppedImage,cols,rows) : null);
     const [u0, v0, u1, v1] = bbox || [0, 0, 1, 1];
     const vertCount = (cols + 1) * (rows + 1);
     const baseUV = new Float32Array(vertCount * 2);
@@ -537,11 +618,11 @@
         texture:createTextureFromImage(gl,img)
       });
       const {texture,alphaMap}=materials.get(img);
-      // A profile cel uses both UV directions. A mask culled from the
-      // left-facing sheet would remove triangles from its right counterpart.
+      // Retain the union of both UV directions and both profile stops.
       const mesh=buildMesh(gl,layer.cols,layer.rows,layer.bbox,
         layer.cropped&&!layer.profile&&!layer.procedural&&!window.DailyForms?.active(layer)?img:null,
-        layer.profile==='cap'||layer.part==='celeste_panels'?layer.clipUV:null);
+        layer.profile==='cap'||layer.part==='celeste_panels'?layer.clipUV:null,
+        layer.viewAtlas?DailyProfile.atlasCells(layer,alphaMap):null);
       if(layer.viewAtlas)DailyProfile.register(gl,layer,mesh);
       window.DailyForms?.register(gl,layer,mesh,alphaMap);
       for(const [key,value] of Object.entries({mesh,alphaMap,texture}))
@@ -614,13 +695,7 @@
       this.stencilBits=this.gl.getParameter(this.gl.STENCIL_BITS);
       this.hasStencil=this.stencilBits>=3;
       this.rigOptions={keys:true,parallax:true,shadows:true,gaze:true,hair:true,body:true,cloth:true,touch:true,speech:true,contactShadows:true,inspect:false};
-      this.texProg = createProgram(this.gl, VERT_SRC, FRAG_SRC);
-      this.wireProg = createProgram(this.gl, VERT_SRC, WIRE_FRAG_SRC);
-      this.uniforms={};
-      for(const name of ['resolution','camOffset','camZoom','charAspect','opacity','clipUV','profileSweep','profileViews','turnMask','eyePlane','depthCut',
-          'maskThreshold','textureRect','tex','cast','shadow','faceFrame','faceLight','pressure','skinContact','sheen','turnTex','flexTex','poseMix','thread','edgeA','edgeB','edgeC',...DailyLight.uniforms]){
-        this.uniforms[name]=this.gl.getUniformLocation(this.texProg,'u_'+name);
-      }
+      this.paintQueue=queuePaint(this.gl);
 
       this.toggles = {
         dragFollow: true,
@@ -899,7 +974,9 @@
       try {
         [images,voiceData,relief]=await Promise.all([Promise.all(sources),envelope,
           useStage&&!this.relief?loadImage('assets/asuna/daily/relief.png',live):null]);
+        if(live())bindPaint(this);
       } catch(error) {
+        abandoned=true;
         if(ticket===this.loadTicket){
           overlay.classList.add('hidden');
           this.showBadge('加载失败 · '+error.message,4);
@@ -908,7 +985,6 @@
       } finally {
         // Reject late decodes too, including after a failed voice/cloth load.
         if(!images||!live()){
-          abandoned=true;
           for(const m of prepared.values())gl.deleteTexture(m.texture);
         }
       }
@@ -2240,7 +2316,9 @@
         browLiftL:clamp((focus.details.browLiftL||0)+feedback.browL,-1,1),
         browLiftR:clamp((focus.details.browLiftR||0)+feedback.browR,-1,1),
         brow: clamp(this.params.brow + motionBrow + this.react.surprise * 0.65, -1, 1),
-        mouth,voiced:speaking,lipOpen:speaking?lips.aperture:mouth,speechShape:speaking?lips.shape:0,
+        mouth,voiced:speaking,lipOpen:speaking?lips.aperture:mouth,
+        speechShape:speaking?lips.shape:this.manualOverride.has('mouth')?
+          (this.vowel.value==='o'?-1:this.vowel.value==='e'?1:0):0,
         lips:speaking?AvatarSpeech.lips(speechRig,lips.shape,lips.aperture):null,
         jawOpen: speaking ? lips.jaw : (liveLids && this.rigOptions.speech ? .63*smoothstep(.11,.9,mouth) : 0),
         blush: clamp(this.params.blush + this.react.blushBoost + feedback.blush, 0, 1),
@@ -2995,7 +3073,24 @@
     // =========================================================
     // 7. 渲染循环
     // =========================================================
+    usePass(pass){
+      this.gl.useProgram(pass.program);
+      this.uniforms=pass.u;
+      // Mask values belong to a program. After a switch explicitly reset
+      // any inactive binding on the next surface in this pass.
+      this.viewsBound=this.eyePlaneBound=this.sweepBound=this.boundTurnMask=this.clothBound=true;
+    }
+
     bindSurface(layer){
+      let pass=this.standardPass;
+      if(this.fastPortrait&&!layer.mix&&!layer.procedural){
+        const type=layer.deformType;
+        if(type==='front_hair'||type==='back_hair')pass=this.hairPass;
+        else if(type==='head_base')pass=this.facePass;
+        else if(type==='neck'||type==='body_base'||(type==='stage'&&layer.slot!=='wisp'&&!layer.thread))
+          pass=this.bodyPass;
+      }
+      if(this.uniforms!==pass.u)this.usePass(pass);
       const gl=this.gl, u=this.uniforms;
       DailyLight.surface(this,layer);
       DailyProfile.bind(this,layer);
@@ -3017,7 +3112,7 @@
       else gl.uniform4f(u.clipUV,0,0,1,1);
       gl.bindTexture(gl.TEXTURE_2D,layer.texture);
       gl.bindVertexArray(layer.mesh.vao);
-      window.DailyForms?.bind(gl,u,layer);
+      if(pass===this.standardPass)window.DailyForms?.bind(gl,u,layer);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,layer.mesh.triEbo);
     }
 
@@ -3035,6 +3130,24 @@
       gl.uniform1f(u.shadow,0);
     }
 
+    stencil(layer,faceBit,bodyBit,hairBit,temple=false){
+      // A fingertip moving behind the temple has a second paint pass.
+      // Restrict it to actual occluders. Painting the same translucent
+      // sleeve edge twice against the room would leave a dark rim.
+      const gl=this.gl;
+      if(hairBit&&temple){
+        gl.enable(gl.STENCIL_TEST);
+        gl.stencilMask(0);
+        gl.stencilFunc(gl.NOTEQUAL,0,faceBit|hairBit);
+        gl.stencilOp(gl.KEEP,gl.KEEP,gl.KEEP);
+      }else if(hairBit&&(layer.deformType==='front_hair'||layer.slot==='wisp')){
+        gl.enable(gl.STENCIL_TEST);
+        gl.stencilMask(hairBit);
+        gl.stencilFunc(gl.ALWAYS,hairBit,0);
+        gl.stencilOp(gl.KEEP,gl.KEEP,gl.REPLACE);
+      }else HeadRig.stencil(gl,layer,faceBit,bodyBit);
+    }
+
     render(st) {
       const gl = this.gl;
       gl.clearColor(0, 0, 0, 0);
@@ -3050,36 +3163,36 @@
       const offX = this.cam.x + this.charPos.x + (this.stage?.shift[0]||0)*this.cam.zoom/1536;
       const offY = this.cam.y + this.charPos.y - (this.stage?.shift[1]||0)*this.cam.zoom/1536;
 
-      const uniform=this.uniforms;
-      gl.useProgram(this.texProg);
-      gl.uniform2fv(uniform.resolution, res);
-      gl.uniform2f(uniform.camOffset, offX, offY);
-      gl.uniform1f(uniform.camZoom, this.cam.zoom);
-      gl.uniform2fv(uniform.charAspect, charAspect);
-
       gl.activeTexture(gl.TEXTURE0);
       const masks = this.hasStencil && this.currentChar.rigVersion===2;
       const bodyBit=masks && this.stencilBits>=5 && this.currentChar.garmentRig &&
         this.rigOptions.shadows && this.rigOptions.contactShadows ? 16 : 0;
       const face=masks && this.layers.find(l=>l.visible && l.id==='head_base');
       const faceBit=face?1:0;
-      gl.uniform1i(uniform.tex, 0);
-      gl.uniform1i(uniform.turnTex,1);
-      gl.uniform1i(uniform.flexTex,2);
-      gl.uniform1i(uniform.edgeA,3);
-      gl.uniform1i(uniform.edgeB,4);
-      gl.uniform1i(uniform.edgeC,5);
-      gl.uniform2f(uniform.faceLight,0,0);
-      DailyLight.frame(this,st);
+      this.fastPortrait=!!(this.hairPass&&this.stage?.daily&&this.stage.performance?.detail!==false);
+      const passes=this.fastPortrait?[this.facePass,this.hairPass,this.bodyPass,this.standardPass]:[this.standardPass];
+      for(const pass of passes){
+        this.usePass(pass);
+        const u=pass.u;
+        gl.uniform2fv(u.resolution,res);
+        gl.uniform2f(u.camOffset,offX,offY);
+        gl.uniform1f(u.camZoom,this.cam.zoom);
+        gl.uniform2fv(u.charAspect,charAspect);
+        if(this.currentChar.headRig){
+          const {faceCenter,faceRx}=this.currentChar.landmarks;
+          gl.uniform4f(u.faceFrame,faceCenter.x,faceCenter.y,faceRx,faceRx*this.currentChar.aspect);
+        }
+        DailyLight.frame(this,st);
+      }
+      this.fastPortrait&&=this.usePortrait;
 
       if (this.currentChar.headRig) {
         st.head ||= HeadRig.pose(this.currentChar,st,this.rigOptions);
-        const {faceCenter,faceRx}=this.currentChar.landmarks;
-        gl.uniform4f(uniform.faceFrame,faceCenter.x,faceCenter.y,faceRx,faceRx*this.currentChar.aspect);
         if(!this.rigOptions.hair)st.pHair=0;
         if(!this.rigOptions.gaze)st.gazeX=st.gazeY=0;
       }
       st.sidePose=st.profile&&this.stage?.daily?DailyProfile.pose(this.stage,st):null;
+      this.profilePose=st.sidePose;
       this.profileSweep=st.sidePose?.sweep;
       this.profileAmount=st.sidePose?.t||0;
       const order=this.stage?this.stage.order(this.layers):this.layers;
@@ -3107,16 +3220,18 @@
       // ahead of their paint pass. A new frame always starts empty.
       const prepared=new Set();
       let sewn=null;
+      let hairBit=0;
       for (const layer of drawList) {
+        if(layer===this.stage?.templeBarrier&&this.stencilBits>=6)hairBit=32;
         if (!layer.visible) continue;
         if(layer.originalLayer){
           const l=layer.originalLayer;
           if(l.outside||l.opacity<.005)continue;
           this.bindSurface(l);
-          gl.uniform4fv(uniform.depthCut,layer.depthCut);
-          if(masks)HeadRig.stencil(gl,l,faceBit,bodyBit);
+          gl.uniform4fv(this.uniforms.depthCut,layer.depthCut);
+          if(masks)this.stencil(l,faceBit,bodyBit,hairBit,Math.abs(layer.depthCut[2])>2);
           gl.drawElements(gl.TRIANGLES,l.mesh.triCount,gl.UNSIGNED_INT,0);
-          gl.uniform4f(uniform.depthCut,0,0,0,0);
+          gl.uniform4f(this.uniforms.depthCut,0,0,0,0);
           continue;
         }
         if(layer.slot==='wisp'&&!prepared.has(layer.parentId)){
@@ -3149,11 +3264,11 @@
             this.castShadow(layer,gate,dx,dy,strength);
           }
         }
-        if(masks)HeadRig.stencil(gl,layer,faceBit,bodyBit);
+        if(masks)this.stencil(layer,faceBit,bodyBit,hairBit);
         const litFace=layer.id==='head_base' && st.head && this.rigOptions.shadows;
-        if(litFace)gl.uniform2f(uniform.faceLight,st.faceX,Math.max(0,st.faceY));
+        if(litFace)gl.uniform2f(this.uniforms.faceLight,st.faceX,Math.max(0,st.faceY));
         gl.drawElements(gl.TRIANGLES, layer.mesh.triCount, gl.UNSIGNED_INT, 0);
-        if(litFace)gl.uniform2f(uniform.faceLight,0,0);
+        if(litFace)gl.uniform2f(this.uniforms.faceLight,0,0);
         // Shade the neck *before* the collar is composited. A binary stencil
         // cut at the partially covered collar edge used to leave a dotted rim.
         // Reuse this projected mesh for the regular face draw, in layer order.
@@ -3172,6 +3287,7 @@
         }
       }
 
+      if(this.uniforms!==this.standardPass.u)this.usePass(this.standardPass);
       gl.disable(gl.STENCIL_TEST);
       gl.stencilMask(0xff);
       if (this.toggles.showMesh) {

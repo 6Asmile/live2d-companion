@@ -3,7 +3,7 @@
  * copies, extra meshes, image generation or per-pixel CPU work. */
 ((root)=>{
   'use strict';
-  const uniforms=['skinMate','joinKind','armL','armR','armScale','elbowSeat','sleeveFold'];
+  const uniforms=['skinMate','joinKind','armL','armR','armScale','elbowSeat','sleeveFold','shoulderLift'];
   const fade=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x);};
   // Work in each sleeve's own bone axes. sin(beta-alpha) is continuous
   // across the +/-pi seam and picks the inside of both elbow panels.
@@ -103,6 +103,7 @@
           gl.uniform4f(u.armL,a.x,a.y,a.c,a.sn);
           gl.uniform4f(u.armR,b.x,b.y,b.c,b.sn);
           gl.uniform4f(u.armScale,a.width,a.length,b.width,b.length);
+          if(!elbow)gl.uniform2f(u.shoulderLift,(s.arms.L.control?.lift||0)/44,(s.arms.R.control?.lift||0)/44);
           if(elbow){
             const joint=s.arms[l.side];
             gl.uniform3f(u.elbowSeat,joint.length[0],elbowScale(joint,s),fade((joint.bend-.29)/1.25));
@@ -127,6 +128,36 @@
   uniform vec4 u_armL,u_armR,u_armScale;
   uniform vec3 u_elbowSeat;
   uniform vec4 u_sleeveFold;
+  uniform vec2 u_shoulderLift;
+
+  // Relief in the original collar coordinates. The three shallow curves
+  // share the sewn mesh with the straps, so the clavicle ends travel with
+  // the humerus while the notch stays attached to the sternum.
+  vec3 clavicle(vec3 pigment,inout vec4 relief){
+    vec2 pt=v_uv*vec2(1024.,1536.)-vec2(514.,705.);
+    if(pt.y< -78.||pt.y>83.||abs(pt.x)>191.)return pigment;
+    float x=abs(pt.x),side=sign(pt.x),lift=pt.x<0.?u_shoulderLift.x:u_shoulderLift.y;
+    float skin=smoothstep(.69,.91,pigment.r)*smoothstep(.023,.105,pigment.g-pigment.b);
+    float t=smoothstep(0.,134.,x);
+    float crest=pt.y+35.*t-3.4+side*1.8+lift*t*3.8;
+    float span=smoothstep(4.,34.,x)*(1.-smoothstep(103.,154.,x));
+    float highlight=falloff(vec2(x,crest),vec2(76.,-3.),vec2(48.,4.1));
+    float valley=span*exp(-pow(abs((crest-4.)/8.9),2.));
+    float hollow=falloff(vec2(x,crest),vec2(73.,-17.),vec2(42.,15.));
+    float notch=falloff(pt,vec2(0.,-2.),vec2(16.,11.));
+    float tip=falloff(vec2(x,pt.y),vec2(151.,-30.),vec2(29.,18.));
+    float spot=falloff(vec2(x,pt.y),vec2(148.,-32.),vec2(14.,5.));
+    float neck=falloff(vec2(x,pt.y),vec2(14.,-62.),vec2(62.,29.));
+    float key=clamp(.56+.43*side*u_roomLight.w-.39*side*u_clothArc.x,.16,1.);
+    float anatomy=skin*(1.-smoothstep(51.,82.,abs(pt.y)));
+    // Soften the flat baked crease before modelling its rounded surface.
+    vec3 tint=mix(pigment,vec3(.994,.867,.752),.51*span*(1.-smoothstep(11.,28.,abs(crest))));
+    tint-=vec3(.085,.158,.140)*(.43*valley+.45*hollow+.49*notch+.55*neck);
+    tint+=vec3(.115,.132,.112)*key*(.61*tip+.81*spot+highlight*(.84+.28*lift));
+    relief.g+=anatomy*(valley*.115-highlight*.096+notch*.044-hollow*.058);
+    relief.r+=anatomy*side*(tip*.129-hollow*.032);
+    return mix(pigment,tint,anatomy);
+  }
 
   vec3 sleeveShade(vec3 pigment,vec2 uv,inout vec4 relief){
     float y=uv.y*u_sleeveFold.z+u_sleeveFold.w;

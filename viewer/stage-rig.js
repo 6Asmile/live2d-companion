@@ -279,7 +279,10 @@
       if(a){
         const hold=this.settings?.hold&&a.source==='manual';
         const key=a.duration*(this.daily?DailyMotion.holdPhase[a.name]||.5:.5);
-        if(!hold||a.t<key){
+        if(a.voiceStart!=null){
+          // A local voiced gesture must follow buffering and pauses too.
+          a.t=Math.max(0,(this.viewer.voice?.currentTime||0)-a.voiceStart);
+        }else if(!hold||a.t<key){
           a.t+=dt*(this.settings?.tempo||1);
           if(hold)a.t=Math.min(a.t,key);
         }
@@ -401,7 +404,8 @@
       st.arms=this.arms;st.daily=this.settings;
       if(this.daily&&this.action?.name==='braid'){
         const t=DailyMotion.phase(this.action);
-        st.brush={side:this.action.side,w:DailyMotion.envelope(t,.245,.363,.6,.758),u:fade((t-.33)/.39)};
+        const a=this.arms[this.action.side],contact=1-fade((a.templeDistance-12)/48);
+        if(contact>0)st.brush={side:a.side,w:contact*DailyMotion.envelope(t,.245,.363,.6,.758),u:fade((t-.33)/.39)};
       }
       st.travelX=this.shift[0]/1536*.41;
       st.travelY=this.shift[1]/1536*.35;
