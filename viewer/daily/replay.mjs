@@ -5,8 +5,8 @@ const example=[
   {text:'是什么好消息呀？',emotion:'curious',intensity:.6,gesture:'tilt',file:'question'}
 ];
 
-async function* samplePackets(signal){
-  const samples=await Promise.all(example.map(async item=>{
+export async function* samplePackets(signal,items=example){
+  const samples=await Promise.all(items.map(async item=>{
     const res=await fetch('assets/asuna/daily/speech/'+item.file+'.pcm',{signal});
     if(!res.ok)throw Error('未找到本地语音示例。');
     return new Uint8Array(await res.arrayBuffer());

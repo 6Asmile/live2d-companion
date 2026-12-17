@@ -418,7 +418,7 @@
       <output id="daily-voice-note" role="status"></output>
       <form id="chat-form" class="chat-form"><textarea id="chat-input" aria-label="输入消息" maxlength="2000" placeholder="说说你的想法…" rows="2"></textarea><div class="chat-toolbar"><button type="button" id="voice-toggle" aria-pressed="true">声音：开</button><div><button type="button" id="stop-reply" disabled>停止</button><button class="chat-submit" type="submit">发送</button></div></div></form>
       <div class="chat-tools">
-        <span id="voice-detail">回复时朗读</span>
+        <button type="button" id="voice-detail" title="调整转写、音色和播放缓冲">回复时朗读</button>
         <button id="read-now" hidden>立即朗读</button>
         <button type="button" id="speech-replay" aria-pressed="false" disabled title="播放两句本地 AI 配音">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.8a.7.7 0 0 1 1.08-.59l8 5.2a.7.7 0 0 1 0 1.18l-8 5.2A.7.7 0 0 1 4 13.2Z"/></svg>
@@ -444,14 +444,35 @@
         <div id="check-result" role="status"></div>
         <button class="pill-btn" type="button" id="suggest-model" hidden></button>
       </div>
+      <div id="asr-prefs" class="voice-prefs" hidden>
+        <label class="settings-field">转写模型 · ASR<input id="asr-model" list="asr-ids" maxlength="96" autocomplete="off" spellcheck="false"></label>
+        <datalist id="asr-ids"><option value="gpt-transcribe"></option></datalist>
+        <label class="settings-field">录音语言<select id="asr-language"><option value="">自动识别</option><option value="zh">中文</option><option value="en">英语</option><option value="ja">日语</option><option value="ko">韩语</option><option value="fr">法语</option><option value="de">德语</option><option value="es">西班牙语</option></select></label>
+      </div>
       <div class="voice-prefs">
         <label class="settings-field">回复朗读<select id="speech-provider"><option value="system">本机合成</option><option value="browser">浏览器语音</option><option id="online-option" value="realtime">GPT 自然配音</option></select></label>
         <label id="voice-id-row" class="settings-field">音色<select id="voice-id"></select></label>
+      </div>
+      <div id="tts-prefs" class="speech-grid" hidden>
+        <div class="wide voice-pairs">
+          <span>本地对比 · 轻柔</span>
+          <button type="button" class="pill-btn" data-take="coral" aria-pressed="false">听 Coral</button>
+          <button type="button" class="pill-btn" data-take="shimmer" aria-pressed="false">听 Shimmer</button>
+        </div>
+        <label class="settings-field wide">配音模型 · Realtime TTS<input id="tts-model" list="tts-ids" maxlength="96" autocomplete="off" spellcheck="false"></label>
+        <datalist id="tts-ids"><option value="gpt-realtime-2.1-mini"></option><option value="gpt-realtime-2.1"></option></datalist>
+        <label class="settings-field">说话风格<select id="narration"><option value="natural">自然</option><option value="soft">轻柔</option><option value="calm">沉稳</option><option value="bright">轻快</option></select></label>
+        <label class="settings-field">语速倾向<select id="pace"><option value="normal">正常</option><option value="slow">稍慢</option><option value="quick">稍快</option></select></label>
+        <label class="settings-field wide">试听台词<input id="preview-line" maxlength="120" autocomplete="off" value="嗨，你回来啦。今天过得怎么样？"></label>
       </div>
       <div class="voice-preview"><div id="voice-hint"></div>
         <button class="pill-btn" type="button" id="gpt-test" hidden>试听 GPT 配音</button>
         <button class="pill-btn" type="button" id="listen-local" aria-pressed="false" hidden>试听音色</button></div>
       <label id="paid-row" class="key-clear" hidden><input type="checkbox" id="paid-speech">开启单独计费的在线朗读</label>
+      <div class="speech-grid playback-settings">
+        <label class="settings-field">语音缓冲<select id="buffering"><option value="balanced">均衡 · 170 ms</option><option value="smooth">平稳 · 340 ms</option><option value="fast">快速 · 75 ms</option></select></label>
+        <label class="settings-field">角色画质<select id="render-scale"><option value="auto">原画质</option><option value="light">流畅优先</option></select></label>
+      </div>
       <p id="settings-error" class="settings-error" role="alert"></p><button type="submit" class="chat-submit settings-save" id="save-settings">保存设置</button>
     </form></dialog>
     <!-- 互动反馈提示条 -->

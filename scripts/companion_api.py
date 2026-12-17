@@ -18,7 +18,7 @@ import urllib.request
 import wave
 
 from model_health import OPENAI, ServiceError, check_visible, http_failure, open_service, transport_failure
-from companion_voice import capability, synthesize, voice_options, validate_voice
+from companion_voice import capability, synthesize, voice_options, validate_voice, speech_preferences
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_PATH = Path(os.environ.get('COMPANION_CONFIG', ROOT/'.local/config.json'))
@@ -134,6 +134,7 @@ def public_config(config):
     return {k: config.get(k, '') for k in ('provider', 'baseUrl', 'model')} | {
         'hasKey': bool(config.get('apiKey')), 'configured': config.get('provider') != 'demo',
         'systemSpeech': capability(), 'voices': voice_options(),
+        **speech_preferences(config),
         'speechProvider': config.get('speechProvider', 'system'),
         'spokenReply': config.get('speechProvider') == 'realtime' and config.get('provider') == 'openai'
                        and config.get('baseUrl') == OPENAI and bool(config.get('apiKey')),

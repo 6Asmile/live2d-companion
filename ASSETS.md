@@ -1,5 +1,9 @@
 # 素材来源
 
+## 0.16.0 试听
+
+`viewer/assets/asuna/daily/speech/coral.pcm` 和 `shimmer.pcm` 是测试用 OpenAI AI 合成语音。用 `gpt-realtime-2.1-mini` 朗读「嗨，你回来啦。今天过得怎么样？」。单声道 24 kHz、16 位小端 PCM，分别长 3.45 秒和 3.75 秒。没有使用麦克风录音。
+
 ## 0.15.0 日常语音
 
 `viewer/assets/asuna/daily/speech/` 包含两段为本项目合成的普通话试音。使用 OpenAI 的 `gpt-realtime-2.1-mini` 和 `marin` 音色，单声道 24 kHz、16 位小端 PCM。文字、情绪与动作见 `viewer/daily/replay.mjs`。两段均为 AI 合成的说话声，不含用户录音或配乐。按钮仅从本机读取。

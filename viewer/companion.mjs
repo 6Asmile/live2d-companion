@@ -368,7 +368,12 @@ function init(){
     root.classList.remove('has-conversation');$('chat-messages').replaceChildren();$('chat-error').textContent='';});
   window.addEventListener('resize',()=>requestAnimationFrame(()=>{$('chat-messages').scrollTop=$('chat-messages').scrollHeight;}));
   document.querySelectorAll('[data-prompt]').forEach(button=>button.addEventListener('click',()=>send(button.dataset.prompt)));
-  connectionState=mountSettings(request,(data,first)=>{if(!first)stop();config=data;dailyVoice.update();});
+  connectionState=mountSettings(request,(data,first)=>{
+    if(!first)stop();
+    config=data;dailyVoice.update();
+    const v=window.avatar,light=data.renderScale==='light';
+    if(!!v.lightSurface!==light){v.lightSurface=light;v.sizeSurface();}
+  });
 
   state('idle');
 }

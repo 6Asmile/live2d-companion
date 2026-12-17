@@ -135,7 +135,11 @@ export class Speaker{
       node.disconnect();
       if(this.nodes.delete(node)&&!this.nodes.size)this.endWait?.();
     };
-    this.next=Math.max(this.next,ctx.currentTime+(this.next ? .012 : .092));
+    // Preserve sample-contiguous scheduling while there is runway.
+    // A real underrun needs a new cushion, not a series of tiny restarts.
+    if(!this.next||this.next<ctx.currentTime+.003){
+      this.next=ctx.currentTime+this.lead;
+    }
     this.playback.add(index,pcm.getChannelData(0),this.next);
     node.start(this.next);this.next+=pcm.duration;
   }
@@ -167,9 +171,9 @@ export class Speaker{
     this.next=spans.at(-1).end;
     await this.drain(serial);
   }
-  async cloud(segments,serial,signal,voiceId,stream){
+  async cloud(segments,serial,signal,voiceId,stream,options){
     const lines=segments.map(({text,emotion})=>({text,emotion}));
-    const packets=stream||voicePackets('/api/studio/speech',{segments:lines,confirm:true,voiceId},signal);
+    const packets=stream||voicePackets('/api/studio/speech',{...options,segments:lines,confirm:true,voiceId},signal);
     let index=0,recording=[],samples=0;
     const invalid=()=>Error('GPT 配音分段不完整。');
     for await(const chunk of packets){
@@ -204,8 +208,9 @@ export class Speaker{
     }
     throw invalid();
   }
-  async speak(segments,voiceId,frame,stream=null){
+  async speak(segments,voiceId,frame,stream=null,options={}){
     this.stop();
+    this.lead=options.buffering==='smooth'?.340:options.buffering==='fast'?.075:.170;
     const serial=this.serial,controller=this.controller=new AbortController();
     this.busy=true;
     try{
@@ -214,7 +219,7 @@ export class Speaker{
       this.playback=new Playback(segments);this.frame=frame;
       let recording;
       try{
-        recording=await this.cloud(segments,serial,controller.signal,voiceId||'marin',stream);
+        recording=await this.cloud(segments,serial,controller.signal,voiceId||'marin',stream,options);
       }catch(error){
         if(serial!==this.serial||error.name==='AbortError')throw aborted();
         await this.finishCompleteLines(serial);

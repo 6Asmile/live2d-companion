@@ -1983,7 +1983,7 @@
       const shift=(this.frameCenter-rect.width/2)/Math.max(1,rect.height);
       this.cam.x+=shift-(this.frameShift||0);
       this.frameShift=shift;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = this.lightSurface ? Math.min(window.devicePixelRatio||1,1)*.82 : Math.min(window.devicePixelRatio || 1, 2);
       const w = Math.floor(this.canvas.clientWidth * dpr);
       const h = Math.floor(this.canvas.clientHeight * dpr);
       if (this.canvas.width !== w || this.canvas.height !== h) {

@@ -53,6 +53,15 @@
 
 浏览器使用 http://127.0.0.1:8937/ 访问本机页面。麦克风不可用时先确认浏览器已授权，设备没有被独占。接口权限、可用模型和余额按账号情况判断，模型名可见无法证明余额和语音质量。
 
-实现见 `viewer/daily/` 和 `scripts/studio_voice.py`。当前转写使用 `gpt-transcribe`，自然配音使用 `gpt-realtime-2.1-mini`，实时通话使用 `gpt-live-1.1`。接入方式可查看 [OpenAI 转写](https://developers.openai.com/api/docs/guides/speech-to-text)、[语音合成](https://developers.openai.com/api/docs/guides/text-to-speech) 和 [WebRTC](https://developers.openai.com/api/docs/guides/voice-webrtc?voice-api=live)。
+## 调整转写和配音
+
+打开「连接模型」或点对话栏底部的朗读状态。保存前可试听。关闭弹窗会停止播放，放弃未保存的改动。转写和配音沿用已保存的 OpenAI 官方接口密钥，模型单独设置。按住说话使用 [音频转写](https://developers.openai.com/api/docs/guides/speech-to-text)，默认 `gpt-transcribe`。多语言可用自动识别，中文为主时可选中文。转写不直接发送聊天消息。
+
+GPT 自然配音使用 [Realtime 音频](https://developers.openai.com/api/docs/guides/realtime-conversations)，默认 `gpt-realtime-2.1-mini`。可填账号有权使用且支持同一协议的模型 ID。这里不能填服务网址。说话风格和语速是对模型的提示，语速没有固定倍率。音色是否可用取决于模型。实时通话仍用独立的 [WebRTC](https://developers.openai.com/api/docs/guides/voice-webrtc?voice-api=live) 会话和 `gpt-live-1.1`。
+
+- 「听 Coral」与「听 Shimmer」播放预先生成的本地 AI 试音，选中对应音色、轻柔和正常语速，不会开启在线计费。点同一按钮停止。保存才会写入配置。
+- 「试听 GPT 配音」按当前选择和试音台词发起一次在线请求，消耗 API 额度。试音文本不写入配置。要核对某个模型是否支持所选音色，请使用此项。
+- 快速、均衡、平稳分别预留约 75、170、340 毫秒起播缓冲。平稳档可以让下一句话提前约 4.5 秒开始准备，因此停止前可能已有下一句的请求发出。缓冲不能解决服务端首包等待。该设置只影响流式配音，内置回放使用快速档。
+- 「流畅优先」降低角色画布的像素密度，保留文字和控件的原分辨率，边缘会略软。希望看清细节时恢复原画质。
 
 服务只监听本机。`POST /api/model-check`、`/api/model-test`、`/api/voice-preview` 分别处理只读检查、确认试发和离线试听。网页上不回显密钥。

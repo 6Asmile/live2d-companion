@@ -97,6 +97,34 @@ class PrivateConfig(unittest.TestCase):
 
 
 class Speech(unittest.TestCase):
+    def test_asr_options_and_model_id_boundaries(self):
+        with patch.object(voice, 'upstream', return_value={'text':'好'}) as post:
+            voice.transcribe(dict(self.cfg, asrModel='test-zh', asrLanguage='zh'), b'OggS'+bytes(40),'audio/ogg')
+            raw = post.call_args.args[2]
+            self.assertIn(b'name="language"\r\n\r\nzh\r\n', raw)
+            self.assertIn(b'name="model"\r\n\r\ntest-zh\r\n', raw)
+        for k,v in [('asrLanguage','zh\r\nfoo'),('asrModel','https://invalid.test'),('ttsModel','x?key=x'),
+                    ('pace','custom prompt'),('buffering','none'),('renderScale',23)]:
+            with self.assertRaises(ValueError):
+                voice.speech_preferences({k:v})
+
+    def test_voice_preferences_saved_and_applied(self):
+        cfg = dict(self.cfg,model='test',speechProvider='realtime',voiceId='shimmer',allowPaidSpeech=True,
+                   ttsModel='gpt-realtime-2.1',narration='soft',pace='quick',asrLanguage='zh',
+                   buffering='smooth',renderScale='light')
+        saved = app.validate_config(cfg,{})
+        public = app.public_config(saved)
+        self.assertNotIn('apiKey',public)
+        for k in ('voiceId','ttsModel','narration','pace','asrLanguage','buffering','renderScale'):
+            self.assertEqual(public[k],cfg[k])
+        ws,sock=self.stream_fixture()
+        list(voice.pcm_chunks(saved,self.batch,saved['voiceId']))
+        self.assertTrue(ws.create_connection.call_args.args[0].endswith('model=gpt-realtime-2.1'))
+        self.assertEqual(json.loads(sock.send.call_args_list[0].args[0])['session']['audio']['output']['voice'],'shimmer')
+        delivery=json.loads(sock.send.call_args_list[1].args[0])['response']['instructions']
+        self.assertIn('轻声',delivery)
+        self.assertIn('语速稍快',delivery)
+
     cfg={'provider':'openai','baseUrl':voice.OPENAI,'apiKey':'example_not_a_real_key'}
     sdp='v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'
     def test_reject_custom_endpoint(self):

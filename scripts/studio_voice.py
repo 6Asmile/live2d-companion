@@ -19,10 +19,10 @@ import urllib.error
 import urllib.request
 
 from companion_api import load_config, model_reply, system_speech
-from companion_voice import CLOUD_VOICES, REMOTE, synthesize
+from companion_voice import CLOUD_VOICES, REMOTE, synthesize, speech_preferences
 from model_health import OPENAI, ServiceError, classify, http_failure, open_service, transport_failure
 
-ASR = 'gpt-transcribe'
+ASR = speech_preferences({})['asrModel']
 LIVE = 'gpt-live-1.1'
 MAX_AUDIO = 8 * 1024 * 1024
 LIMIT = threading.BoundedSemaphore(3)
@@ -78,8 +78,13 @@ def transcribe(config, data, mime):
     if data[offset:offset+len(magic)] != magic or (ext == 'wav' and data[8:12] != b'WAVE'):
         raise ValueError('录音格式与文件内容不一致。')
     boundary = 'studio-'+secrets.token_hex(18)
+    prefs = speech_preferences(config)
+    fields = {'model': prefs['asrModel']}
+    if prefs['asrLanguage']:
+        fields['language'] = prefs['asrLanguage']
     parts = [
-        f'--{boundary}\r\nContent-Disposition: form-data; name="model"\r\n\r\n{ASR}\r\n'.encode(),
+        *(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+          for k,v in fields.items()),
         f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="voice.{ext}"\r\nContent-Type: {mime}\r\n\r\n'.encode(),
         data, f'\r\n--{boundary}--\r\n'.encode()
     ]
@@ -170,7 +175,7 @@ def prepare_voice(config, voice_id):
     voice_id = voice_id if voice_id in CLOUD_VOICES else CLOUD_VOICES[0]
     try:
         with voice_errors():
-            sock = create_connection('wss://api.openai.com/v1/realtime?model='+REMOTE, timeout=12,
+            sock = create_connection('wss://api.openai.com/v1/realtime?model='+speech_preferences(config)['ttsModel'], timeout=12,
                 header=['Authorization: Bearer '+token], redirect_limit=0)
             if sock.getstatus() != 101:
                 raise ServiceError('配音连接未建立。', 'speech_network')
@@ -190,15 +195,21 @@ def prepare_voice(config, voice_id):
         raise
 
 
-def speak_lines(sock, lines, indexed, connected):
+def speak_lines(sock, lines, indexed, connected, config=None):
     """Only the current line is in each response's input."""
+    prefs = speech_preferences(config or {})
+    style = {'natural':'', 'soft':'用温和亲近的日常语气，轻声但吐字清晰。',
+             'bright':'语调轻快灵动，有交流感，不要播音腔。',
+             'calm':'音区稍低，平稳松弛，避免刻意甜美。'}[prefs['narration']]
+    pace = {'normal':'', 'slow':'语速稍慢，给词组留出间隙。', 'quick':'语速稍快，句中停顿短一些。'}[prefs['pace']]
+    ahead = 4.5 if prefs['buffering']=='smooth' else 2.6
     with voice_errors():
         first_sample = None
         queued = 0
         for i, (line, delivery) in enumerate(lines):
             # Stay within one short phrase of the listener. Check for a
             # stopped request before paying for another out-of-band response.
-            while first_sample is not None and first_sample + queued/48000 - time.monotonic() > 2.6:
+            while first_sample is not None and first_sample + queued/48000 - time.monotonic() > ahead:
                 if not connected():
                     return
                 time.sleep(.08)
@@ -206,7 +217,7 @@ def speak_lines(sock, lines, indexed, connected):
                 return
             sock.send(json.dumps({'type': 'response.create', 'response': {
                 'conversation': 'none', 'output_modalities': ['audio'],
-                'instructions': PREFACE + delivery,
+                'instructions': PREFACE + style + pace + delivery,
                 'input': [{'type': 'message', 'role': 'user',
                            'content': [{'type': 'input_text', 'text': line}]}]}}))
             received = 0
@@ -247,7 +258,7 @@ def pcm_chunks(config, text, voice_id, connected=lambda: True):
     lines = speech_lines(text)
     sock = prepare_voice(config, voice_id)
     try:
-        yield from speak_lines(sock, lines, isinstance(text, list), connected)
+        yield from speak_lines(sock, lines, isinstance(text, list), connected, config)
     finally:
         close_voice(sock)
 
@@ -273,7 +284,7 @@ def spoken_reply(config, data, connected):
         lines = speech_lines(answer['segments'])
         yield {'answer': answer}
         if connected():
-            yield from speak_lines(job.result(), lines, True, connected)
+            yield from speak_lines(job.result(), lines, True, connected, config)
     finally:
         job.add_done_callback(release_prepared)
         pool.shutdown(wait=False, cancel_futures=True)
@@ -348,7 +359,9 @@ def handle_studio_voice(handler):
             return
         if handler.path == '/api/studio/speech':
             lines = data.get('segments', data.get('text'))
-            stream_reply(handler, pcm_chunks(load_config(), lines, data.get('voiceId'),
+            cfg = load_config()
+            cfg.update(speech_preferences(data, cfg))
+            stream_reply(handler, pcm_chunks(cfg, lines, data.get('voiceId'),
                                              lambda: still_listening(handler.connection)))
             return
         text=data.get('text','')

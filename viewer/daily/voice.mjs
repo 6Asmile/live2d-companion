@@ -1,6 +1,7 @@
 import {Speaker} from './speaker.mjs';
 import {mountVoiceInput} from './capture.mjs';
 import {SpokenTurn,SpeechPulse} from './speech-performance.mjs';
+import {samplePackets} from './replay.mjs';
 
 const $=id=>document.getElementById(id);
 const official=v=>v?.hasKey&&v.provider==='openai'&&v.baseUrl==='https://api.openai.com/v1';
@@ -104,9 +105,13 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
     config,say:(t,me)=>say(me?'user':'assistant',t)});
   $('decline').onclick=()=>$('consent').close();
   const settings=$('settings-dialog'),listen=$('gpt-test');
+  const pairs=[...settings.querySelectorAll('[data-take]')];
+  let sampleAbort=null;
   const showPreview=()=>{listen.hidden=$('speech-provider').value!=='realtime'||$('online-option').disabled;};
   function endPreview(){
     if(!preview)return;
+    sampleAbort?.abort();sampleAbort=null;
+    pairs.forEach(b=>b.setAttribute('aria-pressed','false'));
     ++previewId;preview=false;voice.stop();playback(false);state('idle');listen.textContent='试听 GPT 配音';
   }
   function suspend(){
@@ -146,7 +151,7 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
           audible=on;
           $('voice-detail').textContent=on?'GPT · AI 合成语音':'正在缓冲配音…';
         }
-      },stream);
+      },stream,{buffering:replay?'fast':config()?.buffering});
       if(!signal.aborted&&!replay)$('voice-detail').textContent='GPT · AI 合成语音';
       return recording;
     }finally{
@@ -155,7 +160,7 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
     }
   }
   $('open-settings').addEventListener('click',()=>{suspend();stop();showPreview();});
-  for(const key of ['speech-provider','model-provider','model-base','paid-speech','voice-id']){
+  for(const key of ['speech-provider','model-provider','model-base','paid-speech','voice-id','narration','pace','tts-model','buffering','preview-line']){
     $(key).addEventListener('change',()=>{endPreview();showPreview();});
   }
   $('model-base').addEventListener('input',showPreview);
@@ -163,23 +168,39 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
   $('stage-focus').addEventListener('click',()=>{
     if(document.body.classList.contains('stage-focus')&&(mic.calling||mic.recording))suspend();
   });
-  listen.onclick=async()=>{
-    if(preview){endPreview();return;}
+  listen.onclick=()=>audition(null);
+  for(const button of pairs)button.onclick=()=>audition(button);
+  async function audition(button){
+    if(preview){
+      const same=!button||button.getAttribute('aria-pressed')==='true';
+      endPreview();if(same)return;
+    }
     const message=value=>$('settings-error').textContent=value;
     message('');
-    if(!official(config())){message('请先保存 OpenAI 官方接口和 API Key。');return;}
-    if(!$('paid-speech').checked){message('试听会使用 API 额度，请先勾选在线朗读。');return;}
-    if($('model-key').value||$('clear-key').checked){message('请先保存密钥变更，再试听。');return;}
+    if(!button){
+      if(!official(config())){message('请先保存 OpenAI 官方接口和 API Key。');return;}
+      if(!$('paid-speech').checked){message('试听会使用 API 额度，请先勾选在线朗读。');return;}
+      if($('model-key').value||$('clear-key').checked){message('请先保存密钥变更，再试听。');return;}
+    }
     stop();preview=true;const id=++previewId;
+    let packets=null;
+    if(button){
+      button.setAttribute('aria-pressed','true');
+      $('voice-id').value=button.dataset.take;
+      $('narration').value='soft';$('pace').value='normal';
+      sampleAbort=new AbortController();
+      packets=samplePackets(sampleAbort.signal,[{file:button.dataset.take}]);
+    }
     listen.textContent='停止试听';state('thinking');
-    const segments=[{text:'嗨，你回来啦。今天过得怎么样？我正好有空，想听你说说。',
+    const segments=[{text:(!button&&$('preview-line').value.trim())||'嗨，你回来啦。今天过得怎么样？',
       emotion:'happy',intensity:.55,gesture:'none'}];
     const turn=new SpokenTurn(director,segments,()=>showState('speaking','happy'));
     try{
       await voice.speak(segments,$('voice-id').value,tick=>{
         if(previewId!==id)return;
         turn.frame(tick);playback(tick.active&&turn.started,tick.t);
-      });
+      },packets,{ttsModel:$('tts-model').value.trim()||'gpt-realtime-2.1-mini',narration:$('narration').value,
+        pace:$('pace').value,buffering:$('buffering').value});
     }catch(e){
       if(previewId===id&&e.name!=='AbortError')message(e.message);
     }finally{
