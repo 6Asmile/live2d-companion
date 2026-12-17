@@ -12,6 +12,8 @@
 | [正面，角色右手](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=bust&panel=body&focus=1&gesture=braid&hand=right) | 约 0.71 秒时，画面左边的肩先抬起，手腕没有甩到肘尖外侧。 |
 | [朝右侧望，角色右手](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=bust&panel=body&focus=1&facing=profile-right&gesture=braid&hand=right) | 约 2.86 秒时，靠镜头的手离开发束，沿身前落下。 |
 | [短袖，角色右手](http://127.0.0.1:8937/?scene=atelier&look=sailor&view=bust&panel=body&focus=1&gesture=braid&hand=right) | 去掉宽袖的遮挡，看肘窝、前臂和手腕的衔接。 |
+| [侧身挥手](http://127.0.0.1:8937/?scene=atelier&look=sailor&view=bust&panel=hand&focus=1&facing=profile-right&gesture=wave&hand=right) | 靠镜头的一只手朝视线前方挥动。再试「点赞」和「拉钩」，留意两种手指动作的区别。 |
+| [迈步与换重心](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=full&panel=feet&focus=1&gesture=forward&hand=left) | 全身镜头下前脚落地，再从同一抽屉切到日常动作。 |
 
 链接中的 `hand=left` 和 `hand=right` 只为本次手势选择角色的手。内部图层名以画面为准，正面时角色右手对应 `L`。链接不改写已保存的侧别。开启减少动态效果时，可以在「动作 → 日常」主动点一次「拢头发」。如要逐次对比，在同一抽屉下方切换「角色侧别」，把速度设为 1×。
 
@@ -30,6 +32,7 @@
 ### 动作与输入
 
 - `viewer/daily/motion.js` 分开控制抬肩、屈肘、转掌、贴发和离开。拢发、敬礼共享头部目标坐标，拨发时的目标还会随发束改变。加油、比心、V 手势和 OK 手势沿用各自的结束姿势。
+- 挥手、点赞、拉钩在抬起和放下时都从身前经过。肩线转动落后于头部，手势朝向同时参考两者。挥手时角色在正面展开手肘，转到斜侧身时稍微降低手腕，经过下巴前方再向外打开。点赞和拉钩保留更小的弧线。
 - `viewer/daily/arm-control.js` 先在上臂的局部坐标中求屈肘量和弯曲方向。将垂手时的轻微弯曲带入，屈肘朝身前，再沿耳侧目标收拢。先算空间朝向，再投影到画面。前臂掠过水平时，手腕比肘更靠近镜头。近手和远手会根据胸廓实际转角分别修正。指腹接触用阻尼最小二乘求解，越过角度分界时在连续的角度区间插值。
 - `viewer/arm-rig.js` 记录按下时的上臂、前臂、腕部、肩部抬升和手势。按住时按最新镜头反算光标位置。手掌命中点保留在局部坐标中，手肘命中点按上臂末端计算。沿身前抬手和向外伸手分别选肘部走向。用移动方向的滞回消除斜拖时反复换向，横穿肘点后沿原路线返回。松手保持当前的屈肘方向并平滑过渡。
 - 模型中上臂的画面方向限制在 −23° 到 139°，空间屈肘上限为 142°，腕部相对前臂最多偏转 34°。这些是当前素材的动画限位。判断肘部是否合理还要结合肘尖位置、前后深度、手指朝向和上下文。

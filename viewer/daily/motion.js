@@ -219,9 +219,11 @@
     const t=act.stayUp&&primary?tick+.285*(1-fade(tick/.48)):tick;
     const touch=primary&&(n==='smile'||n==='thinking')?approach(t):null;
     const temple=primary&&(n==='salute'||n==='braid');
-    const foldIn=temple||n==='cheer'||(primary&&['peace','heart','ok'].includes(n));
+    const greeting=primary&&(n==='wave'||n==='thumb'||n==='promise');
+    const foldIn=temple||greeting||n==='cheer'||(primary&&['peace','heart','ok'].includes(n));
     const u=envelope(t,.015,.278,.712,1),h=envelope(t,.115,.33,.674,.92);
-    const v=touch?touch.fold:foldIn?sweep(t/.345)*sweep((.997-t)/.33):envelope(t,.063,.298,.683,.963);
+    const v=touch?touch.fold:greeting?sweep(t/.362)*sweep((.997-t)/.355):
+      foldIn?sweep(t/.345)*sweep((.997-t)/.33):envelope(t,.063,.298,.683,.963);
     if(!src){
       relaxed.a+=u*4.6;relaxed.b+=v*6.4;relaxed.g+=h*5.2;
       relaxed.z1+=u*3;relaxed.z2+=v*8;
@@ -284,9 +286,31 @@
     if(foldIn){
       const lift=sweep(t/.34)*sweep((1-t)/.344);
       const palm=travel((v-.53)/.47);
-      const turn=-s*(stage.stance?.sine||0)/.783;
+      // Follow the greeting's addressee while the collar catches up.
+      // The two references have different easing during a large reversal.
+      const torso=-s*(stage.stance?.sine||0)/.783;
+      const turn=greeting?mix(torso,-s*(stage.stance?.yaw||0)/90,.68):torso;
       const near=clamp(turn);
-      if(n==='braid'){
+      if(n==='wave'){
+        // Take the near palm below the chin while it crosses the
+        // neckline. At full profile show the fingers ahead of the nose.
+        const cross=4*near*(1-near);
+        a=mix(a,-22,near);
+        z1=mix(z1,36,near)-16*cross;
+        z2=mix(z2,20,near)+20*cross;
+        const swing=mix(b,229+(b-179)*.32,near);
+        g=swing+(g-b)*(1-.32*near)-13*near;
+        b=swing;
+      }else if(n==='thumb'||n==='promise'){
+        // Keep a small sign near the chest. On the far side the forearm
+        // must still clear the sleeve before the thumb or pinky unfolds.
+        const hook=n==='promise',far=clamp(-turn);
+        const forward=(hook?11:18)+(hook?41:37)*near-18*far;
+        a=mix(a-(hook?4:8),-14,near)+6*far;
+        b+=forward;g+=forward-6*near;
+        z1=mix(z1,35,near);
+        z2-=near*(hook?25:11);
+      }else if(n==='braid'){
         a-=near*29;b-=near*6;g-=near*6;z1+=near*6;
       }else if(!temple){
         // In a turn, bring the near fist towards the forward shoulder.
@@ -297,21 +321,14 @@
       }
       const fold={end:[a*rad,b*rad,z1*rad,z2*rad],lift,progress:v,palm,turn,name:n,release:t>.6,
         roll:(g-b)*rad,brush:n==='braid'?fade((t-.325)/.346):null};
-      return {...relaxed,shape,spread:mix(.18,.65,palm),raise:raise*lift,
+      return {...relaxed,shape,spread:mix(.18,n==='wave'?1:.65,palm),raise:raise*lift,
         fold,temple:temple?fold:null};
     }
-    // Tuck the elbows against the ribs on the way up. Delay abduction
-    // until the forearm is rotating through the high quadrant.
-    // Bring a greeting up in front of the rib cage. Swinging a straight
-    // arm out to the side made even a small finger heart read like a salute.
-    const greeting=d.group==='hand'&&src[1]>150;
-    const tucked=greeting&&stage.viewer.cameraMode==='bust';
-    const shoulder=tucked?u*mix(.25,1,fade((v-.47)/.48)):greeting?u*mix(.38,1,fade((v-.34)/.54)):u;
-    const lift=mix(a0,a,shoulder)+2*live*sin(PI*t*3)-anticipation*3-(tucked?6*via:0);
+    const lift=mix(a0,a,u)+2*live*sin(PI*t*3)-anticipation*3;
     const fore=mix(b0,b,v)+peak*ripple*1.35;
-    const depth=Math.min(greeting?53:42,Math.abs(b-b0)*(greeting?.33:.22),67-z2*.63);
+    const depth=Math.min(42,Math.abs(b-b0)*.22,67-z2*.63);
     return {a:lift,b:fore,g:fore+mix(-3.4,g-b,h)+via*(t<.5?-7:6),z1:mix(relaxed.z1,z1,u),
-      z2:mix(relaxed.z2,z2,v)+via*(depth+(tucked?3:0)),
+      z2:mix(relaxed.z2,z2,v)+via*depth,
       shape,spread:mix(.17,shape==='open'?1:.65,h),raise:raise*u+2*peak*ripple};
   }
   const api={catalog,holdPhase,phase,bodyLook,posture,faceState,interrupt,advanceBlend,envelope,sign,fade,clamp,mix,rad};

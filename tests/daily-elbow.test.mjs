@@ -96,8 +96,59 @@ test('a side view keeps the far brush on its own side and delays opening the nea
   }
 });
 
+test('high greetings pass through the front on the way up and down, even in profile',()=>{
+  for(const name of ['wave','thumb','promise'])for(const side of ids)for(const face of views){
+    const {stage,arm,advance}=actor(face,side,60,'sailor');
+    stage.gesture(name,side);
+    const frames=stage.action.duration*60,passes=[0,0];
+    const scale=arm.length[1],profile=-arm.sign*stage.stance.yaw;
+    for(let i=1;i<frames;i++){
+      advance();
+      const tag=[name,face,side,i].join('/');
+      const {S,E,W,palm,sign}=arm,t=i/frames;
+      checkBones(arm,tag);
+      const out=sign*(palm[0]-S[0]);
+      if(Math.abs(W[1]-E[1])<.18*scale){
+        passes[t<.5?0:1]++;
+        assert.ok(sign*(W[0]-E[0])<-.2*scale,tag+' elbow reversed');
+        assert.ok(W[2]-E[2]>.45*scale,tag+' flat forearm');
+      }
+      if(t<.38||t>.66)continue;
+      if(profile===90)assert.ok(out<-.70*scale,tag+' behind the shoulders');
+      if(profile===-90)assert.ok(out>.3*scale,tag+' far hand crossed the torso');
+      if(name==='wave'&&profile===55)assert.ok(palm[1]>S[1]-.13*scale,tag+' hand over face');
+      if(name==='wave'&&!profile)assert.ok(out>.35*scale,tag+' cramped wave');
+    }
+    assert.ok(passes.every(n=>n>0),[name,face,side]);
+  }
+});
+
+test('a held greeting follows a reversal of the torso without snapping at the centre',()=>{
+  for(const name of ['thumb','promise','wave'])for(const side of ids)for(const hz of [30,60,144]){
+    const near=side==='L'?'profile-right':'profile-left';
+    const far=side==='L'?'profile-left':'profile-right';
+    const {stage,arm,advance}=actor(far,side,hz);
+    stage.settings.hold=true;
+    stage.gesture(name,side);
+    advance(hz*2);
+    for(const face of [near,far]){
+      stage.stance.face(face);
+      for(let i=0;i<hz*2;i++){
+        const prev=arm.palm.slice(),g=arm.gamma;
+        advance();
+        const tag=[name,side,hz,face,i].join('/');
+        checkBones(arm,tag);
+        assert.ok(Math.hypot(arm.palm[0]-prev[0],arm.palm[1]-prev[1])*hz<1800,tag+' palm speed');
+        assert.ok(Math.abs(arc(arm.gamma-g))*hz<2.1,tag+' wrist speed');
+      }
+      const heading=face===near?-arm.sign:arm.sign;
+      assert.ok(heading*(arm.palm[0]-arm.S[0])>135,[name,face,side,hz]);
+    }
+  }
+});
+
 test('a grip on an already raised palm stays on its original elbow branch',()=>{
-  for(const face of views)for(const side of ids)for(const name of ['braid','salute','cheer','peace','ok']){
+  for(const face of views)for(const side of ids)for(const name of ['braid','salute','cheer','peace','ok','wave','thumb','promise']){
     const {stage,arm,advance}=actor(face,side,60);
     stage.settings.hold=true;
     stage.gesture(name,side);
@@ -115,6 +166,7 @@ test('a grip on an already raised palm stays on its original elbow branch',()=>{
       assert.ok(miss<21,tag+' drift '+miss);
     }
     assert.equal(stage.action,null);
+    const lifted=arm.sign*(arm.palm[0]-arm.S[0]);
     stage.release(c,false);
     let g=arm.gamma;
     for(let k=0;k<92;k++){
@@ -123,7 +175,10 @@ test('a grip on an already raised palm stays on its original elbow branch',()=>{
       assert.ok(Math.abs(arc(g-arm.gamma))<.26,tag+' angular seam');
       g=arm.gamma;
       const x=arm.sign*(arm.palm[0]-arm.S[0]);
-      assert.ok(x<arm.length[1],tag+' wide release '+x);
+      // A wave can start slightly wider than the forearm. It should
+      // still fold back from its starting position on release.
+      const limit=name==='wave'?Math.max(lifted+24,arm.length[1]):arm.length[1];
+      assert.ok(x<limit,tag+' wide release '+x);
     }
     assert.equal(arm.shape,'hang');
     assert.equal(arm.control.blend,null);

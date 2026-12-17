@@ -342,13 +342,16 @@
   function foldArm(target,end,key,roll){
     const {progress:t,lift,turn,release,palm,name}=key;
     if(!t&&!lift)return roll;
-    const near=clamp(turn),far=name==='braid'?clamp(-turn):0;
+    const greeting=name==='wave'||name==='thumb'||name==='promise';
+    const near=clamp(turn),far=name==='braid'||greeting?clamp(-turn):0;
     const [startFlex,startPole]=hinge(target),[flex,pole]=hinge(end);
     // The palm passes in front of the rib cage. The lower elbow can pass
     // the same screen heading twice without the bones trading sides.
     const arch=sin(PI*t);
     const inner=-.68-near*(name==='cheer'?.055:.19)-(release?.046:0)+.23*far;
-    const swivel=mix(inner*fade(t/.38),pole,fade((t-.44)/.56));
+    // The far wrist stays tucked until it passes the lower sleeve.
+    const onset=.44+(greeting?.12*far:0);
+    const swivel=mix(inner*fade(t/.38),pole,fade((t-onset)/(1-onset)));
     // Carry the small residual bend of a relaxed arm in the tangent
     // plane. Start towards the viewer before tucking the wrist inward.
     const relax=(1-fade(t/.28))*startFlex;

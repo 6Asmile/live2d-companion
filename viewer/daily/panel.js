@@ -290,10 +290,12 @@
   $('ptt').addEventListener('keydown',e=>{if(e.key===' '||e.key==='Enter')yieldToMic();},true);
   $('call').addEventListener('click',yieldToMic,true);
   for(const id of ['daily-reset','stop-gesture'])$(id).addEventListener('click',stop);
-  $('to-daily-body').onclick=()=>{
-    DailyDrawer.select('actions');$('daily-actions').querySelector('[data-group=body]').click();
+  function openActions(group){
+    DailyDrawer.select('actions');
+    $('daily-actions').querySelector('[data-group='+group+']').click();
     $('drawer-scroll').scrollTop=0;
-  };
+  }
+  $('to-daily-body').onclick=()=>openActions('body');
   dock.addEventListener('click',e=>{
     const b=e.target.closest('button');if(!b)return;
     const data=b.dataset,p=active();if(!p)return;
@@ -341,9 +343,10 @@
       facing(own(root.DailyStance.directions,initial)?initial:'front');
       // Compatibility for links from the early preview: open only the
       // ordinary daily drawer, with all its input and chat state intact.
-      if(query.get('panel')==='lighting'||query.get('studio')==='1')DailyDrawer.select('lighting');
-      if(query.get('panel')==='body')$('to-daily-body').click();
-      if(query.get('panel')==='faces')DailyDrawer.select('faces');
+      const panel=query.get('panel');
+      if(panel==='lighting'||query.get('studio')==='1')DailyDrawer.select('lighting');
+      if(panel==='body'||panel==='hand'||panel==='feet')openActions(panel);
+      if(panel==='faces')DailyDrawer.select('faces');
       if(Math.abs(root.DailyStance.directions[v.stage.stance?.aim])>27)DailyDrawer.closeIfCompact();
       // A shared preview can demonstrate a single silent, built-in gesture.
       // Honour reduced motion and never replace an active conversation.

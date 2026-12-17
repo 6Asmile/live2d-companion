@@ -20,6 +20,7 @@ SETUP = """() => {
     const arm=stage.arms[side],c=viewer.contact;
     return {name:stage.action?.name,part:c?.part,yaw:stage.stance.yaw,
       outward:arm.sign*(arm.W[0]-arm.E[0]),height:arm.E[1]-arm.S[1],
+      palm:arm.sign*(arm.palm[0]-arm.S[0]),
       target:c?pixel([c.liveU*1024,c.liveV*1536]):null,shape:arm.shape,
       contact:arm.templeDistance,drawn:arm.view.to};
   };
@@ -47,13 +48,14 @@ SETUP = """() => {
 
 
 def check(browser, out):
-    query = 'scene=atelier&look=celeste&view=bust&focus=1&panel=body&gesture=braid'
+    query = 'scene=atelier&look=celeste&view=bust&focus=1&gesture=braid'
     rows = []
     for touch in (False, True):
         page = launch(browser, 990 if touch else 1440, 900, touch=touch, lock=True,
-                      query=query + ('&hand=left' if touch else '&hand=right'))
+                      query=query + ('&hand=left&panel=body' if touch else '&hand=right&panel=hand'))
         try:
             assert page.evaluate(SETUP) == ('R' if touch else 'L')
+            assert page.locator('#daily-list').get_attribute('data-group') == ('body' if touch else 'hand')
             channel = page.context.new_cdp_session(page) if touch else None
             for side in ('L', 'R'):
                 near = 'profile-right' if side == 'L' else 'profile-left'
@@ -125,6 +127,17 @@ def check(browser, out):
                 assert pose['outward'] < -70 and pose['height'] > 120, pose
                 if not touch:
                     page.screenshot(path=out / ('braid-release-' + near + '.png'))
+                for name, hand in [('wave', 'open'), ('thumb', 'thumb'), ('promise', 'promise')]:
+                    page.evaluate("""([name,side])=>{
+                      const s=avatar.stage;
+                      s.stopGesture();advanceArm(184,side);
+                      s.settings.hold=true;s.gesture(name,side);
+                    }""", [name, side])
+                    sign = step(244)
+                    assert sign['shape'] == hand and sign['palm'] < -195, (side, sign)
+                    assert sign['yaw'] == (90 if side == 'L' else -90), sign
+                    if not touch and name == 'wave':
+                        page.screenshot(path=out / ('wave-' + near + '.png'))
             assert not page.audit, page.audit
         finally:
             page.close()
