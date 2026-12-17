@@ -287,6 +287,10 @@
         if(a.voiceStart!=null){
           // A local voiced gesture must follow buffering and pauses too.
           a.t=Math.max(0,(this.viewer.voice?.currentTime||0)-a.voiceStart);
+        }else if(a.speechClock&&!a.speechClock.ended&&!waitForSole){
+          // Follow decoded time. Bound the catch-up after a hidden tab or
+          // missed frame so the elbow cannot jump through its return arc.
+          a.t+=clamp(a.speechClock.time-a.speechDelay-a.t,0,1.55*dt);
         }else if(!waitForSole&&(!hold||a.t<key)){
           a.t+=dt*(this.settings?.tempo||1);
           if(hold)a.t=Math.min(a.t,key);

@@ -1,6 +1,7 @@
+import {SpeechTrack,spectrum} from './speech-track.mjs';
+
 const clamp=x=>Math.max(0,Math.min(1,x));
 const aborted=()=>new DOMException('已取消','AbortError');
-const quiet=()=>{};
 export async function api(path,data,signal){
   const res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal});
   let json;
@@ -8,143 +9,222 @@ export async function api(path,data,signal){
   if(!res.ok||json.error)throw Error(json.error||'请求失败');
   return json;
 }
-function binary(b64){
-  const raw=atob(b64);
-  const a=new Uint8Array(raw.length);
-  for(let i=0;i<raw.length;i++)a[i]=raw.charCodeAt(i);
-  return a;
+
+// Text and audio may share a single HTTP response. Neither a UTF-8
+// character nor a JSON record is guaranteed to fit one network chunk.
+export async function* voicePackets(path,body,signal){
+  let res;
+  try{
+    res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},
+                          body:JSON.stringify(body),signal});
+  }catch(e){
+    if(signal.aborted)throw aborted();
+    throw Object.assign(Error('连不上本机的日常版服务，请检查服务窗口。'),{kind:'local'});
+  }
+  if(!res.ok){
+    const error=await res.json().catch(()=>({}));
+    throw Object.assign(Error(error.error||'语音请求失败。'),{kind:error.kind||'service'});
+  }
+  if(!res.body)throw Error('没有收到语音数据。');
+  const reader=res.body.getReader(),decoder=new TextDecoder();
+  let pending='';
+  try{
+    for(;;){
+      const {value,done}=await reader.read();
+      if(signal.aborted)throw aborted();
+      pending+=decoder.decode(value,{stream:!done});
+      const rows=pending.split('\n');
+      pending=done?'':rows.pop();
+      for(const row of rows){
+        if(!row.trim())continue;
+        let packet;
+        try{packet=JSON.parse(row);}catch{throw Error('语音响应不完整。');}
+        if(packet?.error)throw Object.assign(Error(packet.error),{kind:packet.kind||'service'});
+        yield packet;
+      }
+      if(done)return;
+    }
+  }finally{
+    reader.cancel().catch(()=>{});
+    reader.releaseLock();
+  }
 }
+
+// currentTime is where the audio graph is writing, often several frames
+// ahead of the speakers. Use the DAC timestamp when supported. Some silent
+// sinks expose a permanently zero or outdated timestamp.
+export function audibleTime(ctx,now=performance.now()){
+  const t=ctx.currentTime,stamp=ctx.getOutputTimestamp?.();
+  if(stamp?.contextTime>0&&Math.abs(now-stamp.performanceTime)<200){
+    const estimate=stamp.contextTime+(now-stamp.performanceTime)/1000;
+    if(estimate>=t-.4&&estimate<=t+.03)return Math.max(0,Math.min(t,estimate));
+  }
+  return Math.max(0,t-Math.min(.25,ctx.outputLatency||ctx.baseLatency||0));
+}
+
+// A real gap between scheduled buffers has no samples. Freeze the gesture
+// at its last audio time and return closed lips until the queue resumes.
+export class Playback{
+  constructor(segments){
+    this.tracks=segments.map(s=>new SpeechTrack(s.text));
+    this.spans=[];this.cursor=0;this.time=0;
+  }
+  add(index,data,when){
+    const track=this.tracks[index];
+    const offset=track.count/24000;
+    track.append(data);
+    this.spans.push({index,when,offset,end:when+data.length/24000});
+  }
+  at(time){
+    const spans=this.spans;
+    if(!spans.length||time<spans[0].when)return null;
+    time=this.time=Math.max(time,this.time);
+    while(this.cursor+1<spans.length&&spans[this.cursor+1].when<=time)this.cursor++;
+    const {index,when,end,offset}=spans[this.cursor];
+    return {index,t:offset+Math.min(end,time)-when,active:time<end,track:this.tracks[index]};
+  }
+}
+
 export class Speaker{
   constructor(host){
-    this.host=host;this.nodes=new Set();this.serial=0;
+    this.host=host;this.nodes=new Map();this.serial=0;
   }
   async ready(){
-    if(!this.ctx){
+    if(!this.ctx||this.ctx.state==='closed'){
       const c=this.ctx=new AudioContext();
-      const amp=this.amp=c.createGain();amp.gain.value=1;
+      const amp=this.amp=c.createGain();
       const a=this.meter=c.createAnalyser();
-      a.fftSize=512;a.smoothingTimeConstant=.56;
-      this.wave=new Float32Array(512);this.bins=new Uint8Array(a.frequencyBinCount);
+      a.fftSize=1024;a.smoothingTimeConstant=.32;
+      this.wave=new Float32Array(a.fftSize);this.bins=new Uint8Array(a.frequencyBinCount);
       amp.connect(a);a.connect(c.destination);
     }
-    if(this.ctx.state==='suspended')await this.ctx.resume();
+    if(this.ctx.state!=='running')await this.ctx.resume();
   }
   tick(){
-    if(!this.busy&&!this.live)return;
-    let shape='aa',level=0;
-    if(this.browser)level=speechSynthesis.speaking?.23+.26*Math.abs(Math.sin(performance.now()/92)):0;
-    else if(this.meter){
-      this.meter.getFloatTimeDomainData(this.wave);this.meter.getByteFrequencyData(this.bins);
-      let total=0,lo=0,mid=0,hi=0;
-      for(const v of this.wave)total+=v*v;
-      for(let i=1;i<44;i++){
-        const hz=i*this.ctx.sampleRate/this.wave.length;
-        if(hz<640)lo+=this.bins[i];else if(hz<1450)mid+=this.bins[i];else if(hz<3800)hi+=this.bins[i];
+    if(this.live&&this.meter){
+      const {meter,wave,bins,ctx}=this;
+      if(ctx.state!=='running'){this.host.setMouth(0,0);return;}
+      meter.getFloatTimeDomainData(wave);
+      meter.getByteFrequencyData(bins);
+      let total=0;
+      for(const v of wave)total+=v*v;
+      const level=clamp((Math.sqrt(total/wave.length)-.006)*7.55);
+      const {shape,air}=spectrum(bins,ctx.sampleRate/wave.length);
+      this.host.setMouth(level**.8*(1-.38*air),level?shape:0);
+    }else if(this.busy&&this.playback){
+      const tick=this.playback.at(audibleTime(this.ctx));
+      if(tick){
+        if(this.ctx.state!=='running')tick.active=false;
+        this.frame?.(tick);
       }
-      level=clamp((Math.sqrt(total/this.wave.length)-.006)*7.4);
-      if(hi>1.84*mid&&level<.63)shape='ih';
-      else if(mid<lo*.54)shape='ou';
-      else if(mid>lo*1.7)shape='ee';
-      else if(lo>mid*1.11)shape='oh';
     }
-    this.host.setMouth(level,shape);
   }
   stop(){
     this.serial++;this.controller?.abort();this.controller=null;
-    if(this.browser&&'speechSynthesis' in window)speechSynthesis.cancel();
-    for(const n of this.nodes){try{n.stop();n.disconnect()}catch{}}
+    for(const n of this.nodes.keys()){try{n.stop();n.disconnect()}catch{}}
     this.nodes.clear();
-    this.endWait?.();this.endWait=null;this.browser=false;this.busy=false;
-    this.host.setMouth(0);this.host.lip=0;
+    this.endWait?.();this.endWait=null;this.busy=false;
+    this.playback=null;this.frame=null;this.next=0;
+    this.host.setMouth(0,0);
   }
-  queue(buffer,serial){
-    if(serial!==this.serial)throw aborted();
-    const n=this.ctx.createBufferSource();
-    n.buffer=buffer;n.connect(this.amp);
-    this.nodes.add(n);
-    n.onended=()=>{
-      n.disconnect();this.nodes.delete(n);
-      if(!this.nodes.size)this.endWait?.();
+  queue(pcm,index){
+    const ctx=this.ctx,node=ctx.createBufferSource();
+    node.buffer=pcm;node.connect(this.amp);
+    this.nodes.set(node,index);
+    node.onended=()=>{
+      node.disconnect();
+      if(this.nodes.delete(node)&&!this.nodes.size)this.endWait?.();
     };
-    this.next=Math.max(this.next||0,this.ctx.currentTime+.012);
-    n.start(this.next);this.next+=buffer.duration;
+    this.next=Math.max(this.next,ctx.currentTime+(this.next ? .012 : .092));
+    this.playback.add(index,pcm.getChannelData(0),this.next);
+    node.start(this.next);this.next+=pcm.duration;
   }
-  async drain(){
-    if(this.nodes.size)await new Promise(ok=>{this.endWait=ok});
+  async drain(serial){
+    if(this.nodes.size)await new Promise(ok=>{this.endWait=ok;});
+    if(serial!==this.serial)throw aborted();
+    // A source's ended event marks submission to the output buffer.
+    // Let the last audible samples play before releasing the pose.
+    const delay=Math.min(.25,this.next-audibleTime(this.ctx));
+    if(delay>0)await new Promise(ok=>{
+      const timer=setTimeout(ok,delay*1000);
+      this.endWait=()=>{clearTimeout(timer);ok();};
+    });
+    if(serial!==this.serial)throw aborted();
     this.endWait=null;
   }
-  async cloud(text,serial,signal,voiceId){
-    const res=await fetch('/api/studio/speech',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({text,confirm:true,voiceId}),signal});
-    if(!res.ok){
-      const err=await res.json().catch(()=>({}));
-      throw Error(err.error||'GPT 配音请求失败');
+  async finishCompleteLines(serial){
+    // A later line can fail before the already complete sentence has
+    // reached the speakers. Keep its timing, discard the broken tail.
+    const {tracks,spans}=this.playback;
+    if(!tracks[0]?.sealed)return;
+    for(const [node,index] of this.nodes){
+      if(tracks[index].sealed)continue;
+      this.nodes.delete(node);
+      node.stop();node.disconnect();
     }
-    const reader=res.body.getReader(),decoder=new TextDecoder();
-    let pending='',ended=false,received=false;
-    for(;;){
-      const {value,done}=await reader.read();
-      if(done)break;
-      pending+=decoder.decode(value,{stream:true});
-      const rows=pending.split('\n');pending=rows.pop();
-      for(const row of rows){
-        if(serial!==this.serial)throw aborted();
-        if(!row.trim())continue;
-        const chunk=JSON.parse(row);
-        if(chunk.error)throw Error(chunk.error);
-        if(chunk.done){ended=true;break}
-        if(!chunk.pcm)continue;
-        const a=binary(chunk.pcm),view=new DataView(a.buffer);
-        if(a.length<2||a.length%2!==0)throw Error('音频帧不完整');
-        const pcm=this.ctx.createBuffer(1,a.length/2,24000),data=pcm.getChannelData(0);
-        for(let i=0;i<data.length;i++)data[i]=view.getInt16(2*i,true)/32768;
-        if(!received)this.next=this.ctx.currentTime+.092;
-        this.queue(pcm,serial);received=true;
-      }
-      if(ended)break;
-    }
-    reader.releaseLock();
-    if(!received||!ended)throw Error('GPT 配音中断');
+    while(spans.length&&!tracks[spans.at(-1).index].sealed)spans.pop();
+    this.playback.cursor=Math.min(this.playback.cursor,spans.length-1);
+    this.next=spans.at(-1).end;
+    await this.drain(serial);
   }
-  async browserVoice(text,serial){
-    if(!('speechSynthesis' in window))throw Error('浏览器没有可用语音');
-    this.browser=true;
-    await new Promise((resolve,reject)=>{
-      this.endWait=resolve;
-      const u=new SpeechSynthesisUtterance(text);
-      u.lang='zh-CN';u.rate=1.02;u.pitch=1.05;
-      const voices=speechSynthesis.getVoices().filter(v=>v.lang.toLowerCase().startsWith('zh'));
-      u.voice=voices.find(v=>/xiaoxiao|晓晓|tingting|yaoyao|natural/i.test(v.name))||voices[0]||null;
-      u.onend=resolve;u.onerror=()=>serial!==this.serial?resolve():reject(Error('浏览器朗读失败'));
-      speechSynthesis.speak(u);
-    });
-  }
-  async speak(text,config,voiceId=null){
-    this.stop();
-    text=String(text||'').trim();
-    if(!text)return;
-    const serial=this.serial;
-    const controller=this.controller=new AbortController();this.busy=true;
-    try{
-      if(config.speechProvider==='browser')await this.browserVoice(text,serial);
-      else{
-        await this.ready();
-        if(serial!==this.serial)throw aborted();
-        this.next=0;
-        if(config.speechProvider==='realtime'){
-          await this.cloud(text,serial,controller.signal,voiceId||config.voiceId||'marin');
-        }else{
-          const data=await api('/api/studio/local-speech',{text,voiceId:config.voiceId},controller.signal);
-          if(serial!==this.serial)throw aborted();
-          if(data.browser)await this.browserVoice(text,serial);
-          else this.queue(await this.ctx.decodeAudioData(binary(data.audio).buffer),serial);
-        }
-        await this.drain();
-      }
+  async cloud(segments,serial,signal,voiceId,stream){
+    const lines=segments.map(({text,emotion})=>({text,emotion}));
+    const packets=stream||voicePackets('/api/studio/speech',{segments:lines,confirm:true,voiceId},signal);
+    let index=0,recording=[],samples=0;
+    const invalid=()=>Error('GPT 配音分段不完整。');
+    for await(const chunk of packets){
       if(serial!==this.serial)throw aborted();
+      if(!chunk)throw invalid();
+      if(recording)recording.push(chunk);
+      const track=this.playback.tracks[index];
+      if(chunk.done===true){
+        // A single legacy stream has no numbered end-of-line event.
+        if(index===0&&lines.length===1&&track.count){track.seal();index++;}
+        if(index!==lines.length)throw invalid();
+        return recording;
+      }
+      if(!track)throw invalid();
+      if(chunk.endSegment!=null){
+        if(chunk.endSegment!==index||!track.count)throw invalid();
+        track.seal();index++;continue;
+      }
+      if((chunk.segment??0)!==index||typeof chunk.pcm!=='string')throw invalid();
+      const raw=atob(chunk.pcm);
+      if(!raw.length||raw.length%2||track.count+raw.length/2>24000*105)throw invalid();
+      samples+=raw.length/2;
+      // Keep only one complete short reply, bounded to 60 seconds.
+      if(samples>24000*60)recording=null;
+      const pcm=this.ctx.createBuffer(1,raw.length/2,24000);
+      const data=pcm.getChannelData(0);
+      for(let i=0;i<data.length;i++){
+        const j=i*2;
+        data[i]=((raw.charCodeAt(j)|raw.charCodeAt(j+1)<<8)<<16>>16)/32768;
+      }
+      this.queue(pcm,index);
+    }
+    throw invalid();
+  }
+  async speak(segments,voiceId,frame,stream=null){
+    this.stop();
+    const serial=this.serial,controller=this.controller=new AbortController();
+    this.busy=true;
+    try{
+      await this.ready();
+      if(serial!==this.serial)throw aborted();
+      this.playback=new Playback(segments);this.frame=frame;
+      let recording;
+      try{
+        recording=await this.cloud(segments,serial,controller.signal,voiceId||'marin',stream);
+      }catch(error){
+        if(serial!==this.serial||error.name==='AbortError')throw aborted();
+        await this.finishCompleteLines(serial);
+        throw error;
+      }
+      await this.drain(serial);
+      return recording;
     }finally{
       if(serial===this.serial)this.stop();
     }
   }
-  destroy(){this.stop();this.ctx?.close().catch(quiet)}
+  destroy(){this.stop();this.ctx?.close().catch(()=>{});}
 }

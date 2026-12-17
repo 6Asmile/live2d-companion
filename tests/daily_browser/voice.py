@@ -77,11 +77,14 @@ def test(web):
  def hold():
   p.mouse.move(x,y);p.mouse.down();p.wait_for_function("document.getElementById('daily-voice-note').textContent.includes('录音中')")
   p.wait_for_timeout(1350)
+  assert p.evaluate("avatar.conversation?.state==='listening' && avatar.conversation.mouth===0")
  hold();p.mouse.move(x,y-72);p.mouse.up();p.wait_for_timeout(220)
  assert not audio and not posts
+ assert p.evaluate("avatar.conversation?.state==='idle' && avatar.conversation.mouth===0")
  assert p.evaluate('testTracks.every(t=>t.readyState==="ended")')
  hold();p.mouse.up()
  p.wait_for_function("document.getElementById('chat-input').value.includes('你好')")
+ assert p.evaluate("avatar.conversation?.state==='listening' && avatar.conversation.mouth===0")
  print('ASR fake device',audio, 'posts',len(posts), flush=True)
  assert len(audio)==1 and audio[0][0]>600 and audio[0][1]=='confirmed'
  assert not posts

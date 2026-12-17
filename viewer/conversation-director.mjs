@@ -56,16 +56,25 @@ export class ConversationDirector {
   }
   beginSegment(segment) {
     this.settleAt=Infinity;this.transition('speaking',segment.emotion,segment.intensity);
-    const now=this.clock(), same=segment.gesture===this.lastGestureName;
-    if(segment.gesture!=='none'&&(segment.requested||(now-this.lastGesture>=4500&&(!same||now-this.lastSame>=8000)))) {
-      const seconds=segment.duration??Math.max(.9,(segment.text?.length||18)*.06);
-      this.rig.playConversationGesture(segment.gesture,segment.intensity,clamp(seconds*.88,.66,1.4),segment.emphasisDelay||0);
-      this.lastGesture=now;this.lastSame=now;this.lastGestureName=segment.gesture;
-    }
+    this.gesture(segment);
   }
-  mouth(value,shape=0){
+  gesture(segment){
+    const now=this.clock(), same=segment.gesture===this.lastGestureName;
+    const answerBeat=segment.clock&&!same&&['nod','tilt'].includes(segment.gesture)
+      &&!['nod','tilt'].includes(this.lastGestureName);
+    const ready=now-this.lastGesture>=(answerBeat?1450:4500)&&(!same||now-this.lastSame>=8000);
+    if(GESTURES.includes(segment.gesture)&&(segment.requested||ready)) {
+      const seconds=segment.duration??Math.max(.9,(segment.text?.length||18)*.06);
+      if(this.rig.playConversationGesture(segment.gesture,segment.intensity,clamp(seconds*.88,.66,1.4),
+        segment.emphasisDelay||0,segment.clock)===false)return false;
+      this.lastGesture=now;this.lastSame=now;this.lastGestureName=segment.gesture;
+      return true;
+    }
+    return false;
+  }
+  mouth(value,shape=0,pulse=null){
     if(this.state==='speaking')this.rig.setConversationMouth(clamp(Number(value),0,1),
-      Number.isFinite(shape)?clamp(shape,-1,1):0);
+      Number.isFinite(shape)?clamp(shape,-1,1):0,pulse);
   }
   finish(){this.transition('idle',this.emotion,this.intensity*.65);this.settleAt=this.clock()+3500;}
   tick(){if(this.clock()>=this.settleAt){this.settleAt=Infinity;this.transition('idle','neutral',.5);}}

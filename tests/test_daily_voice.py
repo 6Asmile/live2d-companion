@@ -141,8 +141,136 @@ class Speech(unittest.TestCase):
         for code in ['invalid_api_key','insufficient_quota','rate_limit_exceeded','model_not_found','other']:
             e=voice.voice_error({'error':{'code':code,'message':self.cfg['apiKey']}})
             self.assertNotIn(self.cfg['apiKey'],json.dumps(e.response()))
+
+    def test_validate_entire_batch_before_connecting(self):
+        bad = [[], None, {'text': 'a'}, [{'text':'a'}] * 7, [{'text':'a'}, {'text':42}],
+               [{'text':'a'*351}], [{'text':'句'*301}]*6, ['台词'], [{'text':' '}]]
+        with patch.object(voice, 'credential') as credential:
+            for value in bad:
+                with self.subTest(value=type(value).__name__), self.assertRaises(ValueError):
+                    list(voice.pcm_chunks(self.cfg, value, 'marin'))
+            credential.assert_not_called()
+        self.assertEqual(voice.speech_lines([{'text':'  你好 ', 'emotion': ['bad']}]), [('你好','')])
+
+    def stream_fixture(self):
+        self.packet = base64.b64encode(bytes(960)).decode('ascii')
+        sock = MagicMock()
+        sock.getstatus.return_value = 101
+        response = [{'type':'response.output_audio.delta', 'delta':self.packet},
+                    {'type':'response.done', 'response':{'status':'completed'}}]
+        sock.recv.side_effect = map(json.dumps, [{'type':'session.updated'}]+response*2)
+        ws = types.SimpleNamespace(create_connection=MagicMock(return_value=sock))
+        hook = patch.dict(sys.modules, websocket=ws)
+        hook.start()
+        self.addCleanup(hook.stop)
+        self.batch = [{'text':'好消息！', 'emotion':'happy'}, {'text':'想听吗？', 'emotion':'curious'}]
+        return ws, sock
+
+    def test_one_reply_reuses_a_socket_without_sharing_the_previous_line(self):
+        ws, sock = self.stream_fixture()
+        result = list(voice.pcm_chunks(self.cfg, self.batch, 'marin'))
+        self.assertEqual(result, [{'pcm':self.packet,'segment':0}, {'endSegment':0},
+                                  {'pcm':self.packet,'segment':1}, {'endSegment':1}, {'done':True}])
+        ws.create_connection.assert_called_once()
+        sock.close.assert_called_once()
+        a, b = [json.loads(x.args[0])['response'] for x in sock.send.call_args_list[1:]]
+        self.assertEqual(a['conversation'], 'none')
+        self.assertEqual(b['conversation'], 'none')
+        self.assertNotEqual(a['instructions'], b['instructions'])
+        self.assertNotIn('好消息', json.dumps(b, ensure_ascii=False))
+        self.assertEqual(b['input'][0]['content'][0]['text'], self.batch[1]['text'])
+
+    def test_untrusted_style_cannot_append_instructions(self):
+        _, sock = self.stream_fixture()
+        self.batch[0]['emotion'] = 'injected direction'
+        list(voice.pcm_chunks(self.cfg, self.batch, 'coral'))
+        self.assertNotIn('injected direction', str(sock.send.call_args_list))
+
+    def test_abandoned_reply_does_not_start_the_next_line(self):
+        _, sock = self.stream_fixture()
+        check = MagicMock(side_effect=[True,False])
+        partial = list(voice.pcm_chunks(self.cfg, self.batch, 'marin', check))
+        self.assertEqual(partial, [{'pcm':self.packet,'segment':0}, {'endSegment':0}])
+        self.assertEqual(sock.send.call_count, 2)
+        sock.close.assert_called_once()
+
+    def test_dialogue_overlaps_handshake_but_never_sends_the_prompt_to_the_voice(self):
+        import threading
+        ws, sock = self.stream_fixture()
+        opening = threading.Event()
+        replying = threading.Event()
+        def connect(*args, **kwargs):
+            opening.set()
+            if not replying.wait(2):
+                raise AssertionError('no overlap')
+            return sock
+        ws.create_connection.side_effect = connect
+        def model(config, history, text):
+            self.assertTrue(opening.wait(2))
+            self.assertEqual(history, [{'role':'user', 'content':'earlier'}])
+            self.assertEqual(text, 'my question')
+            replying.set()
+            return {'mode':'model','segments':self.batch}
+        with patch.object(voice,'model_reply',side_effect=model):
+            packets=voice.spoken_reply({**self.cfg,'speechProvider':'realtime'},
+                {'text':'my question','history':[{'role':'user','content':'earlier'}],'confirm':True},
+                lambda: True)
+            self.assertEqual(next(packets)['answer']['segments'],self.batch)
+            self.assertEqual(list(packets)[-1],{'done':True})
+        sock.close.assert_called_once()
+        self.assertNotIn('earlier',str(sock.send.call_args_list))
+        self.assertNotIn('my question',str(sock.send.call_args_list))
+
+    def test_voice_setup_failure_keeps_the_text_result_and_never_retries(self):
+        answer = {'mode':'model','segments':self.batch_for_test()}
+        with patch.object(voice, 'prepare_voice', side_effect=voice.ServiceError('offline','network')) as prep, \
+                patch.object(voice, 'model_reply', return_value=answer) as chat:
+            packets = voice.spoken_reply({**self.cfg,'speechProvider':'realtime'},
+                {'text':'你好','confirm':True}, lambda: True)
+            self.assertEqual(next(packets),{'answer':answer})
+            with self.assertRaises(voice.ServiceError):
+                next(packets)
+            self.assertEqual((prep.call_count,chat.call_count),(1,1))
+
+    @staticmethod
+    def batch_for_test():
+        return [{'text':'你好', 'gesture':'wave', 'emotion':'happy'}]
+
+    def test_dialogue_requires_both_opt_ins_and_official_profile(self):
+        cfg = {**self.cfg,'speechProvider':'realtime'}
+        data = {'text':'你好','confirm':True}
+        with patch.object(voice,'model_reply') as chat, patch.object(voice,'prepare_voice') as prep:
+            for config,body in [(self.cfg,data),(cfg,{'text':'hi'}),(cfg,dict(data,text='')),
+                                (dict(cfg,baseUrl='https://example.invalid/v1'),data)]:
+                with self.assertRaises(ValueError):
+                    next(voice.spoken_reply(config,body,lambda: True))
+            chat.assert_not_called()
+            prep.assert_not_called()
+
+    def test_empty_second_line_is_a_failure_and_does_not_repeat_the_first(self):
+        _, sock = self.stream_fixture()
+        done = {'type':'response.done', 'response':{'status':'completed'}}
+        sock.recv.side_effect = map(json.dumps, [{'type':'session.updated'},
+            {'type':'response.output_audio.delta', 'delta':self.packet}, done, done])
+        with self.assertRaises(voice.ServiceError):
+            list(voice.pcm_chunks(self.cfg, self.batch, 'marin'))
+        self.assertEqual(sock.send.call_count, 3)
+        sock.close.assert_called_once()
+
+    def test_socket_peek_is_non_consuming_and_detects_stop(self):
+        import socket
+        a, b = socket.socketpair()
+        with a, b:
+            self.assertTrue(voice.still_listening(a))
+            b.sendall(b'x')
+            self.assertTrue(voice.still_listening(a))
+            self.assertEqual(a.recv(1), b'x')
+            b.shutdown(socket.SHUT_WR)
+            a.settimeout(1)
+            self.assertEqual(a.recv(1), b'')
+            self.assertFalse(voice.still_listening(a))
     def test_no_consent_no_request(self):
-        for path in ['speech','transcribe','live']:
+        for path in ['speech','transcribe','live','dialogue']:
             h=MagicMock(path='/api/studio/'+path)
             h.headers=Message();h.headers['Content-Length']='2';h.headers['Content-Type']='application/json'
             h.rfile=io.BytesIO(b'{}')

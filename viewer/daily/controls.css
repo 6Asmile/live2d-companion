@@ -168,6 +168,19 @@ body.stage-enabled #app .presence-light{background:#ffc0b4}
 
 
 .daily-voice{display:flex;gap:8px;margin:6px 0 11px;flex:none}
+#voice-detail{min-width:0;line-height:1.5}
+.chat-tools button{flex:none;white-space:nowrap}
+.chat-tools #speech-replay{color:var(--daily-trim);display:inline-flex;gap:4px;align-items:center;
+ border-radius:8px;padding:6px 7px;margin-left:auto}
+#speech-replay:hover:enabled{background:var(--daily-hover)}
+#speech-replay svg{width:14px;height:14px;fill:currentColor}
+#speech-replay[aria-pressed=true] svg{display:none}
+#speech-replay[aria-pressed=true]::before{content:"";width:9px;height:9px;margin-inline:2.5px;background:currentColor;border-radius:2px}
+#read-now:not([hidden])~#speech-replay{display:none}
+@media(max-width:360px){
+ .chat-tools{gap:3px}
+ .chat-tools #speech-replay,.chat-tools #clear-chat{padding-inline:4px;font-size:11px}
+}
 .daily-voice button,.consent-actions button{
  font-family:inherit;display:flex;gap:7px;justify-content:center;align-items:center;
  appearance:none;color:#e4d9e7;background:#fff1fb07;border:1px solid var(--daily-line);

@@ -135,6 +135,8 @@ def public_config(config):
         'hasKey': bool(config.get('apiKey')), 'configured': config.get('provider') != 'demo',
         'systemSpeech': capability(), 'voices': voice_options(),
         'speechProvider': config.get('speechProvider', 'system'),
+        'spokenReply': config.get('speechProvider') == 'realtime' and config.get('provider') == 'openai'
+                       and config.get('baseUrl') == OPENAI and bool(config.get('apiKey')),
         'voiceId': config.get('voiceId', ''),
         'linkedKey': bool(config.get('linkedKey') and config.get('apiKey')),
     }

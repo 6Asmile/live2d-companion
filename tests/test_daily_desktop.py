@@ -48,6 +48,16 @@ class DailyStartTests(unittest.TestCase):
             self.assertEqual(parse_qs(loc.query), {'scene': ['atelier'], 'look': ['celeste'],
                              'view': ['bust'], 'panel': ['body'], 'focus': ['1']})
 
+    def test_chat_uses_existing_daily_root_without_obscuring_chat(self):
+        for existing in (None, self.healthy):
+            status, opened = self.run_entry('--chat', existing=existing)
+            self.assertEqual(status, 0)
+            opened.assert_called_once_with(
+                'http://127.0.0.1:8938/?scene=atelier&look=celeste&view=bust&focus=0')
+            status, opened = self.run_entry('--chat', '--no-open', existing=existing)
+            self.assertEqual(status, 0)
+            opened.assert_not_called()
+
     def test_no_open_is_respected(self):
         for existing in (None, self.healthy):
             status, opened = self.run_entry('--atelier', '--no-open', existing=existing)
@@ -55,7 +65,7 @@ class DailyStartTests(unittest.TestCase):
             opened.assert_not_called()
 
     def test_other_service_and_old_version_do_not_open(self):
-        for existing in ({}, dict(self.healthy, version='0.13.0'), dict(self.healthy, daily=False)):
+        for existing in ({}, dict(self.healthy, version='0.14.0'), dict(self.healthy, daily=False)):
             status, opened = self.run_entry('--atelier', existing=existing)
             self.assertEqual(status, 1)
             opened.assert_not_called()

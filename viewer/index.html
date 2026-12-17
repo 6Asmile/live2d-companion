@@ -417,7 +417,15 @@
       </div>
       <output id="daily-voice-note" role="status"></output>
       <form id="chat-form" class="chat-form"><textarea id="chat-input" aria-label="输入消息" maxlength="2000" placeholder="说说你的想法…" rows="2"></textarea><div class="chat-toolbar"><button type="button" id="voice-toggle" aria-pressed="true">声音：开</button><div><button type="button" id="stop-reply" disabled>停止</button><button class="chat-submit" type="submit">发送</button></div></div></form>
-      <div class="chat-tools"><span id="voice-detail">回复时朗读</span><button id="read-now" hidden>立即朗读</button><button id="clear-chat">清空对话</button></div>
+      <div class="chat-tools">
+        <span id="voice-detail">回复时朗读</span>
+        <button id="read-now" hidden>立即朗读</button>
+        <button type="button" id="speech-replay" aria-pressed="false" disabled title="播放两句本地 AI 配音">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.8a.7.7 0 0 1 1.08-.59l8 5.2a.7.7 0 0 1 0 1.18l-8 5.2A.7.7 0 0 1 4 13.2Z"/></svg>
+          <span>试听口型</span>
+        </button>
+        <button id="clear-chat">清空对话</button>
+      </div>
     </section>
     <dialog id="consent" aria-labelledby="consent-title" aria-describedby="consent-text">
       <h2 id="consent-title"></h2><p id="consent-text"></p>

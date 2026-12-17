@@ -1391,7 +1391,9 @@
       this.motion.name=null;
       if(this.voice){this.voice.pause();this.voice.currentTime=0;}
       if (value) this.manualOverride.clear();
-      this.conversation=value?{state:value.state,emotion:value.emotion,mouth:0,shape:0}:null;
+      const keep=this.conversation?.state==='speaking'&&value?.state==='speaking';
+      this.conversation=value?{...(keep?this.conversation:{mouth:0,shape:0}),
+        state:value.state,emotion:value.emotion}:null;
       if(value?.state!=='speaking')this.articulation.reset();
       this.activeExpr=value?'conversation':'normal';
       this.exprTarget={...EXPRESSIONS.normal};
@@ -1406,16 +1408,24 @@
       this.presence.refocused = true;
     }
 
-    setConversationMouth(value,shape=0) {
+    setConversationMouth(value,shape=0,prosody=null) {
       if(!this.conversation)return;
       this.conversation.mouth=clamp(value,0,1);
       this.conversation.shape=clamp(shape,-1,1);
+      this.conversation.prosody=prosody;
     }
 
-    playConversationGesture(name,intensity=.5,duration=1.4,delay=0) {
-      if (this.pointer.headDrag) return;
-      if(this.stage?.gesture(name,this.stage.settings?.side||'R','conversation',delay))return;
-      if(['nod','tilt'].includes(name))this.conversationGesture={name,t:0,duration:clamp(duration,.66,1.4),intensity:clamp(intensity,.15,.85)};
+    playConversationGesture(name,intensity=.5,duration=1.4,delay=0,clock=null) {
+      if(this.pointer.headDrag||this.contact)return false;
+      const speechDelay=clamp(delay,0,.7);
+      if(this.stage?.gesture(name,this.stage.settings?.side||'R','conversation',speechDelay)){
+        Object.assign(this.stage.action,{speechClock:clock,speechDelay});
+        return true;
+      }
+      if(!['nod','tilt'].includes(name))return false;
+      this.conversationGesture={name,t:-speechDelay,
+        clock,speechDelay,duration:clamp(duration,.66,1.4),intensity:clamp(intensity,.15,.85)};
+      return true;
     }
 
     // 屏幕坐标 -> 角色归一化坐标 (u, v) ∈ [0,1]x[0,1]
@@ -2162,10 +2172,24 @@
         // replies keep the emotional expression and a closed mouth.
         targetFaceY -= focus.energy * 1.25;
         targetBodyZ += focus.energy * .42;
+        const pulse=this.conversation?.prosody;
+        if(pulse&&!this.contact&&!this.pointer.leftDown&&!this.conversationGesture){
+          // Narrow the accents when a pose or the user leads. The envelope
+          // gives the torso a slower follow-through than the eyes.
+          const gain=this.stage?.quiet?.16:this.stage?.action?.32:1;
+          const beat=pulse.beat*gain,phrase=pulse.envelope*gain;
+          const curious=this.conversation.emotion==='curious';
+          const gentle=['caring','sad'].includes(this.conversation.emotion);
+          targetFaceY+=beat*(curious?1.4:gentle?-1.25:-2.45);
+          targetFaceZ+=beat*(curious?-1.38:gentle?.75:-.51);
+          targetBodyX+=phrase*(gentle?-.56:.68);
+          targetGazeY+=.042*beat*(curious?1:-1);
+        }
       }
       if(this.conversationGesture) {
         const g=this.conversationGesture;
-        g.t+=dt;
+        if(g.clock&&!g.clock.ended)g.t+=clamp(g.clock.time-g.speechDelay-g.t,0,1.55*dt);
+        else g.t+=dt;
         if(g.fade!=null)g.fade=Math.max(0,g.fade-dt);
         const env=AvatarMotion.accent(Math.min(1,g.t/g.duration))*(g.fade==null?1:g.fade/.16);
         if(g.name==='nod')targetFaceY-=(5+g.intensity*4)*env;
@@ -3437,6 +3461,7 @@
       // across a missed frame. Present just once. A tab resume still uses
       // the bounded dt above and cannot fast-forward an entire gesture.
       const steps=this.stage?.daily?Math.max(1,Math.ceil(dt/.020)):1;
+      this.tickSpeech?.();
       let st;
       for(let i=0;i<steps;i++)st=this.updateSimulation(dt/steps);
       this.render(st);
