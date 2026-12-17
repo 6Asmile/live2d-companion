@@ -219,3 +219,27 @@ test('repeated lateral drags retrace the same elbow arc and keep the open palm a
     move(128,668,1.09);
   }
 });
+
+test('a mid-forearm grab follows a shorter arc than the palm without snapping across the elbow',()=>{
+  for(const side of ids)for(const fraction of [.46,.59,.73,.90]){
+    const {stage,arm,advance}=actor('front',side,60,'sailor');
+    const start=arm.S.slice(),point=arm.E.map((x,i)=>x+fraction*(arm.W[i]-x));
+    const c={side,part:'forearm',phase:'drag',kind:'drag',elapsed:.2,weight:1,
+      dx:0,dy:0,grabU:point[0]/1024,grabV:point[1]/1536};
+    stage.press(c);
+    const label=side+'/'+fraction;
+    let x=point[0],y=point[1];
+    for(const [dx,dy,n] of [[10,233,43],[244,233,54],[60,233,40],[266,212,33],[40,210,39]]){
+      const tx=start[0]+arm.sign*dx,ty=start[1]+dy;
+      for(let k=1;k<=n+21;k++){
+        const w=.5-.5*Math.cos(Math.PI*Math.min(1,k/n));
+        c.dx=(x+(tx-x)*w-point[0])/1024;c.dy=(y+(ty-y)*w-point[1])/1536;
+        advance(1,c);
+        checkBones(arm,label);
+        const err=Math.hypot((c.liveU-c.grabU-c.dx)*1024,(c.liveV-c.grabV-c.dy)*1536);
+        assert.ok(err<(k===n+21?12:86),label+' grip error '+err);
+      }
+      x=tx;y=ty;
+    }
+  }
+});

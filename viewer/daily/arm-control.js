@@ -111,7 +111,7 @@
   // When a bent arm crosses its own elbow horizontally, the projected
   // forearm can take either arc. Keep the elbow on the same side of
   // the hand's height for the whole crossing, including the way back.
-  function traverse(task,x,y,x0,y0,vx,vy,dt,near){
+  function traverse(task,x,y,x0,y0,vx,vy,dt,near,leverage){
     const {u,f,q}=task;
     const moving=abs(vx)+abs(vy);
     // A slightly diagonal path may hover around 45 degrees. Require a
@@ -119,19 +119,24 @@
     if(moving>.14)task.across=abs(vx)>(task.across?.78:1.08)*abs(vy);
     // The palm can remain turned up after the elbow has left the
     // crossing corridor. Returning it early flips the thumb at full reach.
-    const lateral=task.across?task.take*fade((.8-y0)/.17)*fade((y0+.11)/.19)*(1-near):0;
+    const lateral=task.across?task.take*leverage*fade((.8-y0)/.17)*fade((y0+.11)/.19)*(1-near):0;
     task.reveal=mix(task.reveal||0,lateral,1-Math.exp(-dt*16));
     const active=lateral*fade((x0+.18)/.17)*fade((.52-x0)/.18);
     task.slide=mix(task.slide||0,active,1-Math.exp(-dt*22));
     if(task.slide<.005){task.over=null;return;}
     // For a high pass the elbow can stay below the palm. On a low one,
     // lead with the elbow in depth to keep the hand at pointer height.
-    task.over??=y0<.295;
+    task.over??=y0*(u+f)<Math.max(.295*(u+f),Math.min(.70*u,.984*u-.36*f));
     const swing=fade((x0+.012)/.39);
-    const across=mix(.64,-.038,swing)*u;
+    // A grab midway down a sleeve cannot sweep as far around the elbow
+    // as a palm can. Keep the proposed elbow inside the circle described
+    // by that shorter lever, reserving room for the vertical component.
+    const across=clamp(mix(.64,-.038,swing)*u,x-.84*f,x+.84*f);
     const radius=Math.sqrt(Math.max(1,u*u-across*across));
     const center=1-fade(abs(x-across)/(.61*f));
-    const level=task.over?radius*.986:mix(radius*.96,y-.39*f,center);
+    const depth=Math.sqrt(Math.max(1,f*f-(x-across)*(x-across)));
+    const guide=task.over?radius*.986:mix(radius*.96,y-.39*f,center);
+    const level=clamp(guide,y-depth,y+depth);
     const a=clamp(atan2(across,level),-.36,1.14);
     const z=acos(clamp(hypot(across,level)/u,.53,1));
     const dx=x-u*sin(a)*cos(z),dy=y-u*cos(a)*cos(z);
@@ -164,7 +169,11 @@
     // A lift up the front of the torso and a reach out to the side
     // use opposite elbow poles. Guide the elbow before the wrist can
     // pass it, including when a drag starts from a relaxed hand.
-    const palm=task.joint==='wrist',rise=palm?start*fade((1-y/reach)/.18):0;
+    // A grab just above the cuff has almost the same leverage as the
+    // wrist. Blend into elbow control as the grab approaches the crease.
+    // Otherwise two adjacent pixels on the sleeve can pick opposite poles.
+    const palm=task.joint==='wrist',leverage=palm?1:fade((f-.12*u)/(.55*u));
+    const rise=leverage*start*fade((1-y/reach)/.18);
     const x0=(task.guideX??x)/reach,y0=(task.guideY??y)/reach;
     // Project a diagonal lift to rib height. Delay until the direction
     // is unambiguous, then allow a small overlap between the two poles
@@ -275,7 +284,7 @@
     // chord. The other inverse solution puts the elbow above the wrist
     // and makes a raised hand hang from it. Use the anatomical pole in
     // this sector, blending it out near the sternum for cross-body poses.
-    const fan=start*fade((x-(palm?reach*.38:74))/(palm?.28*reach:202))*fade((reach*.91-y)/(.465*reach));
+    const fan=start*fade((x-mix(74,reach*.38,leverage))/mix(202,.28*reach,leverage))*fade((reach*.91-y)/(.465*reach));
     if(fan>0){
       const az=.075+.27*folded,bz=.155+.32*folded;
       const U=u*cos(az),F=f*cos(bz);
@@ -287,7 +296,7 @@
       for(let i=0;i<4;i++)q[i]=mix(q[i],open[i],fan);
       reachLimits(task,q);
     }
-    if(palm)traverse(task,x,y,x0,y0,vx,vy,dt,near);
+    if(leverage)traverse(task,x,y,x0,y0,vx,vy,dt,near,leverage);
     return q;
   }
   const toward=(a,b,dt,speed,decay)=>a+clamp((b-a)*-Math.expm1(-decay*dt),-speed*dt,speed*dt);

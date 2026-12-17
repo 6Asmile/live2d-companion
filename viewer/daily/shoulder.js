@@ -248,14 +248,19 @@
       return mix(local,target,blend*skin);
     }
     bool elbow=u_joinKind>=4;
+    // Sample the same forearm row over the whole draw before clipping
+    // to the moving seam. Do not nest a second texture read inside the
+    // divergent coverage branches at the edge of a folded elbow.
+    vec4 fore=elbow?textureLod(u_tex,vec2(uv.x,.288),0.):vec4(0.);
     float side=elbow?(u_joinKind==4?-1.:1.):board.x-514.;
     if(elbow?uv.y>.266:(abs(side)<85.||board.y>801.))return color;
     vec4 frame=side<0.?u_armL:u_armR;
     vec2 scale=side<0.?u_armScale.xy:u_armScale.zw;
     if(abs(scale.x)<.01)return color;
     vec2 d=v_model-frame.xy;
-    float along=dot(d,vec2(-frame.w,frame.z))/scale.y;
-    if(along<0.)along/=1.-.17*pow(max(0.,frame.z),2.);
+    float along=dot(d,vec2(-frame.w,frame.z))/max(.01,scale.y);
+    float capCos=max(0.,frame.z);
+    if(along<0.)along/=1.-.17*capCos*capCos;
     if(elbow&&along>u_elbowSeat.x)
       along=u_elbowSeat.x+(along-u_elbowSeat.x)/u_elbowSeat.y;
     float across=dot(d,frame.zw)/(scale.x*(1.-.14*smoothstep(118.,278.,along)));
@@ -274,7 +279,6 @@
       float x=(uv.x-.5)*3.1;
       float row=uv.y-.044*bent*x*x;
       float blend=mask*(1.-smoothstep(.075,.187+.063*bent,row));
-      vec4 fore=textureLod(u_tex,vec2(uv.x,.288),0.);
       float centre=bent*smoothstep(.56,.82,color.r)*smoothstep(.64,.94,fore.a);
       float smoothBand=mask*centre*smoothstep(.04,.115,uv.y)*(1.-smoothstep(.173,.263,uv.y));
       vec3 roundTone=fore.rgb/max(.01,fore.a);
