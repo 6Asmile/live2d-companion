@@ -496,6 +496,21 @@ test('skin at the bent elbow uses the same extension on both sides of the seam',
   }
 });
 
+test('the exposed forearm retains its rounded overlap without moving its wrist or a dressed cuff',()=>{
+  const s=rigAt('bust');
+  for(const gear of ['silk','sailor','celeste','sport']){
+    s.equip(gear,false);tick(s);
+    const arm=s.arms.L;
+    for(const length of [.342,.47,.68,.86,1]){
+      arm.fScale=length;arm.bend=1.9;
+      const ratio=DailyShoulder.forearmSeat(arm,s);
+      const visible=gear==='sailor'||gear==='silk';
+      near(length*ratio,visible?Math.max(.73,length):length);
+      arm.bend=.12;near(DailyShoulder.forearmSeat(arm,s),1);
+    }
+  }
+});
+
 test('the far lock and its wisps pass behind the cheek then the collar, keeping the near earring under the lock',()=>{
   const s=rigAt('portrait');
   s.equip('celeste',false);tick(s);

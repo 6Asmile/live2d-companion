@@ -284,7 +284,8 @@
     if(foldIn){
       const lift=sweep(t/.34)*sweep((1-t)/.344);
       const palm=travel((v-.53)/.47);
-      const near=clamp(-s*(stage.stance?.sine||0)/.783,0,1);
+      const turn=-s*(stage.stance?.sine||0)/.783;
+      const near=clamp(turn);
       if(n==='braid'){
         a-=near*29;b-=near*6;g-=near*6;z1+=near*6;
       }else if(!temple){
@@ -294,7 +295,7 @@
         z1+=near*10;
         b+=near*5;g+=near*5;
       }
-      const fold={end:[a*rad,b*rad,z1*rad,z2*rad],lift,progress:v,palm,near,together:n==='cheer',release:t>.6,
+      const fold={end:[a*rad,b*rad,z1*rad,z2*rad],lift,progress:v,palm,turn,name:n,release:t>.6,
         roll:(g-b)*rad,brush:n==='braid'?fade((t-.325)/.346):null};
       return {...relaxed,shape,spread:mix(.18,.65,palm),raise:raise*lift,
         fold,temple:temple?fold:null};

@@ -90,4 +90,3 @@ def check(browser):
         assert first == second, [key for key in first if first[key] != second.get(key)]
     return dict(images=len(samples[0]['bytes']), masks=len(samples[0]['maps']),
                 fallback=samples[1]['audit'], race=raced)
-

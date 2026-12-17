@@ -54,7 +54,8 @@
       lower+clamp(projected(arm.W,arm.gamma,1)||0,0,150);
     // Keep an off-centre click on a knitted sleeve where it started.
     const point=i=>arm.S[i]+(arm.E[i]-arm.S[i])*u/upper+(arm.W[i]-arm.E[i])*f/lower;
-    return {u,f,x:point(0),y:point(1),joint:high?'upper':elbow||fore?'elbow':'wrist'};
+    return {u,f,x:point(0),y:point(1),baseX:arm.S[0],baseY:arm.S[1],
+      joint:high?'upper':elbow||fore?'elbow':'wrist'};
   }
   function foldsIn(arm){
     const q=arm.control?.q;
@@ -66,17 +67,15 @@
     if(inside)q[1]=arc(q[1]);
     const anchor=arm.grip?.anchor||gripPoint(arm,c);
     return {...anchor,q,home:q.slice(),
-      min:-297*rad,max:221*rad,take:0,
+      min:q[1]-326*rad,max:q[1]+326*rad,take:0,
       fore:q[1],roll:arm.control?.roll||0,lift:arm.control?.lift||0,inside,
       shape:arm.shape,depth:arm.handDepth||1};
   }
-  // Pick the closest attainable lift of an angle. Do not stick to an end
-  // stop when the cursor has returned to the other side of the body.
+  // Always take the short arc. The travel window is relative to the
+  // captured joint, including a wrist already raised past vertical.
   function gripHeading(task,b){
     const current=task.q[1],next=current+arc(b-current);
-    if(next<task.min-.24&&next+2*PI<=task.max)return next+2*PI;
-    if(next>task.max+.24&&next-2*PI>=task.min)return next-2*PI;
-    return next;
+    return clamp(next,task.min,task.max);
   }
   // Reproject the pointer after the pose or the camera has moved. In
   // particular a held action can be interrupted while its torso and feet
@@ -91,6 +90,11 @@
     }
     let x=s*(dx-S[0])-(state.socketX||0);
     let y=dy-S[1]-pose.raise+(state.lift||0);
+    // Determine which side of the elbow the pointer is reaching for
+    // before adding the moving wrist lever. Otherwise rotating the palm
+    // can itself switch the elbow solution under a stationary cursor.
+    task.guideX=s*(c.grabU*1024+dx-task.baseX);
+    task.guideY=c.grabV*1536+dy-task.baseY;
     if(c.local){
       // Register the exact point on the palm, allowing the palm and wrist
       // to have different orientations and different projected lengths.
@@ -103,6 +107,39 @@
       y+=task.y;
     }
     return [x*cos(theta)+s*y*sin(theta),y*cos(theta)-s*x*sin(theta)];
+  }
+  // When a bent arm crosses its own elbow horizontally, the projected
+  // forearm can take either arc. Keep the elbow on the same side of
+  // the hand's height for the whole crossing, including the way back.
+  function traverse(task,x,y,x0,y0,vx,vy,dt,near){
+    const {u,f,q}=task;
+    const moving=abs(vx)+abs(vy);
+    // A slightly diagonal path may hover around 45 degrees. Require a
+    // clear change of direction before selecting another elbow path.
+    if(moving>.14)task.across=abs(vx)>(task.across?.78:1.08)*abs(vy);
+    // The palm can remain turned up after the elbow has left the
+    // crossing corridor. Returning it early flips the thumb at full reach.
+    const lateral=task.across?task.take*fade((.8-y0)/.17)*fade((y0+.11)/.19)*(1-near):0;
+    task.reveal=mix(task.reveal||0,lateral,1-Math.exp(-dt*16));
+    const active=lateral*fade((x0+.18)/.17)*fade((.52-x0)/.18);
+    task.slide=mix(task.slide||0,active,1-Math.exp(-dt*22));
+    if(task.slide<.005){task.over=null;return;}
+    // For a high pass the elbow can stay below the palm. On a low one,
+    // lead with the elbow in depth to keep the hand at pointer height.
+    task.over??=y0<.295;
+    const swing=fade((x0+.012)/.39);
+    const across=mix(.64,-.038,swing)*u;
+    const radius=Math.sqrt(Math.max(1,u*u-across*across));
+    const center=1-fade(abs(x-across)/(.61*f));
+    const level=task.over?radius*.986:mix(radius*.96,y-.39*f,center);
+    const a=clamp(atan2(across,level),-.36,1.14);
+    const z=acos(clamp(hypot(across,level)/u,.53,1));
+    const dx=x-u*sin(a)*cos(z),dy=y-u*cos(a)*cos(z);
+    const b=gripHeading(task,atan2(dx,task.over?Math.min(-35,dy):dy));
+    const goal=[a,b,z,acos(clamp(hypot(dx,dy)/f,cos(70*rad),1))];
+    const w=task.slide;
+    for(let i=0;i<4;i++)q[i]=mix(q[i],goal[i],w);
+    q[1]=clamp(q[1],task.min,task.max);
   }
   // Damped least squares with a small anatomical posture prior. Both
   // endpoint and Jacobian use the actual grip lever, including mid-sleeve.
@@ -124,16 +161,50 @@
     const close=fade((f-100)/165)*fade((.86-y/reach)/.5)*fade((.43-x/reach)/.32);
     const acrossBody=fade((y/reach+.15)/.32)*fade((.69-y/reach)/.36);
     const tucked=acrossBody*fade((.265-abs(x/reach))/.17);
-    const pocket=(72+6*fade(-y/(.45*reach))-41*near-30*tucked*(1-near))*rad;
-    task.low=limits.upper[0];
+    // A lift up the front of the torso and a reach out to the side
+    // use opposite elbow poles. Guide the elbow before the wrist can
+    // pass it, including when a drag starts from a relaxed hand.
+    const palm=task.joint==='wrist',rise=palm?start*fade((1-y/reach)/.18):0;
+    const x0=(task.guideX??x)/reach,y0=(task.guideY??y)/reach;
+    // Project a diagonal lift to rib height. Delay until the direction
+    // is unambiguous, then allow a small overlap between the two poles
+    // so imprecise motion at the boundary cannot flick the elbow.
+    const sample=(1-Math.exp(-dt*16))/Math.max(.001,dt);
+    const vx=(x0-(task.smoothX??x0))*sample;
+    const vy=(y0-(task.smoothY??y0))*sample;
+    task.smoothX=(task.smoothX??x0)+vx*dt;
+    task.smoothY=(task.smoothY??y0)+vy*dt;
+    const slope=vy?clamp(vx/vy,-.72,.72)*fade((abs(vy)-.11)/.32)*fade((.4-y0)*Math.sign(vy)/.2):0;
+    const lane=x0+clamp(.40-y0,-.45,.4)*slope;
+    const turn=near>.65||lane<.186||lane<.232&&(task.tucked??task.inside);
+    task.tucked=turn;
+    const inward=turn?rise*fade((.32+x0)/.162)*fade((.43+y0)/.32):0;
+    const pocket=(72+6*fade(-y/(.45*reach))-41*near-26*tucked*(1-near))*rad;
+    const room=turn?rise*fade((.34+x0)/.18)*fade((y0+.12)/.22):0;
+    task.low=mix(limits.upper[0],.017+.29*x/reach+.11*inward,room);
+    task.low=Math.max(task.low,mix(limits.upper[0],-.24,rise*fade((x0-.18)/.10)));
     task.high=mix(limits.upper[1],mix(Math.max(home[0],pocket),pocket,start),close);
+    const below=rise*fade((y/reach+.22)/.42)*fade((.78-x/reach)/.32);
+    task.high=mix(task.high,Math.min(task.high,1.03),below);
+    const fanOut=turn?0:rise*fade((y0+.286)/.31);
+    const insideGrip=asin(clamp((x-.07*reach)/u,0,1));
+    task.high=mix(task.high,Math.max(task.low,Math.min(task.high,insideGrip)),fanOut);
     task.upperZ=mix(Math.max(home[2],projection[0]),projection[0],start);
     task.foreZ=mix(Math.max(home[3],projection[1]),projection[1]+.46*close*mix(tucked,acrossBody,near),start);
+    const raised=rise*fade((.72-y0)/.24)*fade((.23+y0)/.31)*fade((.292-abs(x0))/.039);
+    task.foreZ=Math.max(task.foreZ,projection[1]+.50*raised);
     const out=clamp(x/reach,-1,1);
     const preferred=[mix(home[0],(.15+.75*Math.max(0,out)+high*(1-.78*across)*.73),start),
       mix(home[1],out*.7+high*(1-2*across)*1.6,start),
       mix(home[2],.055+folded*.29+across*.16,start),
       mix(home[3],.12+folded*.37+.09*high,start)];
+    preferred[1]=gripHeading(task,preferred[1]);
+    if(inward){
+      const elevation=clamp(.35+high*.49+x/reach,.27,pocket);
+      const heading=atan2(Math.min(-40,x-u*sin(elevation)),y-u*cos(elevation));
+      preferred[0]=mix(preferred[0],elevation,inward);
+      preferred[1]=mix(preferred[1],gripHeading(task,heading),inward);
+    }
     if(!f){
       const up=fade((-y+15)/(.64*u));
       // Dragging behind the socket does not turn the back of the arm
@@ -165,7 +236,8 @@
       const dx=X-f*sin(v[1])*cos(v[3]),dy=Y-f*cos(v[1])*cos(v[3]);
       const posture=2860*(a-preferredA)**2+3220*(z-zPref)**2+4210*(v[3]-preferred[3])**2;
       const smooth=4950*((a-q[0])**2+.5*(v[1]-q[1])**2+.29*(z-q[2])**2+.34*(v[3]-q[3])**2);
-      const cost=dx*dx+dy*dy+posture+smooth;
+      const cross=inward*Math.max(0,X+.122*f);
+      const cost=dx*dx+dy*dy+posture+smooth+cross*cross;
       if(cost<best){candidate=v;best=cost;}
     };
     tryElbow(clamp(q[0],task.low,task.high),q[2]);
@@ -203,7 +275,7 @@
     // chord. The other inverse solution puts the elbow above the wrist
     // and makes a raised hand hang from it. Use the anatomical pole in
     // this sector, blending it out near the sternum for cross-body poses.
-    const fan=start*fade((x-74)/202)*fade((reach*.91-y)/(.465*reach));
+    const fan=start*fade((x-(palm?reach*.38:74))/(palm?.28*reach:202))*fade((reach*.91-y)/(.465*reach));
     if(fan>0){
       const az=.075+.27*folded,bz=.155+.32*folded;
       const U=u*cos(az),F=f*cos(bz);
@@ -215,6 +287,7 @@
       for(let i=0;i<4;i++)q[i]=mix(q[i],open[i],fan);
       reachLimits(task,q);
     }
+    if(palm)traverse(task,x,y,x0,y0,vx,vy,dt,near);
     return q;
   }
   const toward=(a,b,dt,speed,decay)=>a+clamp((b-a)*-Math.expm1(-decay*dt),-speed*dt,speed*dt);
@@ -258,13 +331,14 @@
     return [atan2(hypot(lateral,forward),axial),atan2(lateral,forward)];
   }
   function foldArm(target,end,key,roll){
-    const {progress:t,lift,near,release,palm}=key;
+    const {progress:t,lift,turn,release,palm,name}=key;
     if(!t&&!lift)return roll;
+    const near=clamp(turn),far=name==='braid'?clamp(-turn):0;
     const [startFlex,startPole]=hinge(target),[flex,pole]=hinge(end);
     // The palm passes in front of the rib cage. The lower elbow can pass
     // the same screen heading twice without the bones trading sides.
     const arch=sin(PI*t);
-    const inner=-.68-near*(key.together?.055:.19)-(release?.046:0);
+    const inner=-.68-near*(name==='cheer'?.055:.19)-(release?.046:0)+.23*far;
     const swivel=mix(inner*fade(t/.38),pole,fade((t-.44)/.56));
     // Carry the small residual bend of a relaxed arm in the tangent
     // plane. Start towards the viewer before tucking the wrist inward.
@@ -273,7 +347,12 @@
     const x=amount*sin(swivel)+relax*sin(startPole);
     const y=amount*cos(swivel)+relax*cos(startPole);
     const bend=hypot(x,y),unit=bend>1e-6?sin(bend)/bend:1;
-    const a=mix(target[0],end[0],lift*(.43+.57*fade(t/.63)))+.018*arch;
+    // From the side, the far hand travels up its own side of the
+    // collar. Keep it away from the near strap as the palm turns.
+    // A salute needs the full reach at the brow, but the elbow only
+    // opens out after the hand has passed the chest.
+    const liftWeight=.43+.57*fade(t/.63)-(name==='salute'?.36*near*arch:0);
+    const a=mix(target[0],end[0],lift*liftWeight)+(.018+far*(release?.277:.18))*arch;
     const z=mix(target[2],end[2],lift)+.048*arch;
     const side=x*unit,forward=y*unit;
     const along=cos(bend)*cos(z)-forward*sin(z);
@@ -466,20 +545,22 @@
         // A relaxed wrist trails angular acceleration briefly, then
         // settles close to the forearm. Keep a stable three-quarter drawing
         // through direction changes. Fractional lag is time-, not frame-based.
-        const raised=fade((abs(q[1])-.32)/1.41);
+        const raised=fade((abs(arc(q[1]))-.32)/1.41);
         state.aim=toward(state.aim,raised,dt,5.1,13);
         const cross=fade((-x-20)/282),reach=clamp(hypot(x,y)/(task.u+task.f));
         const palmLead=task.joint==='wrist',speed=state.angular||0;
         const faceOn=state.aim>(state.faceOn?.32:.72);
         state.faceOn=faceOn;
         const rest=stage.settings?.palm==='easy'?'easy':stage.settings?.palm==='drape'?'drape':'hang';
-        shape=faceOn?'drape':rest;
+        const showPalm=(task.reveal||0)*fade((sin(q[1])-.21)/.58);
+        task.palmUp=showPalm>(task.palmUp?.23:.51);
+        shape=faceOn?(task.palmUp?'easy':'drape'):rest;
         const motion=clamp(abs(speed)*.23),ease=stage.settings?.softness??1;
         spread=.24+.30*state.aim+.13*reach-.093*motion;
         const gravity=-.1*sin(q[1])*(palmLead?.54:1);
         const lead=clamp(-.022*ease*speed,-.135,.135);
-        const extension=clamp(target[1]-target[0],-1,1)*(.036+.05*reach);
-        const attitude=mix(-.039,-.094,raised)+.032*cross+extension+gravity;
+        const extension=clamp(arc(target[1]-target[0]),-1,1)*(.036+.05*reach);
+        const attitude=mix(-.039,-.094,raised)+.032*cross+extension+gravity+.115*showPalm;
         roll=mix(task.roll,clamp(attitude+lead,-.26,.228),task.take);
         if(task.inside&&task.take<.44)shape=task.shape;
         state.held=shape;state.carry=.44;
@@ -511,7 +592,7 @@
         // by a mouse-up mid-lift. Never sweep the hand behind the ear.
         const remaining=1-w;
         roll=foldArm(target,h.q,{progress:remaining,lift:remaining,palm:remaining,
-          near:clamp(-s*(stage.stance?.sine||0)/.783),release:true,roll:h.roll},roll);
+          turn:-s*(stage.stance?.sine||0)/.783,name:h.foldName,release:true,roll:h.roll},roll);
       }else{
         for(let i=0;i<4;i++){
           if(i===1&&(h.inside||pose.fold)){
@@ -545,6 +626,7 @@
     }
     q[1]=storedFore(q[1]);
     state.inside=!!(holding?grab.task.inside:pose.fold);
+    if(!holding)state.foldName=pose.fold?.name;
     restrict(q);
     const velocity=arc(q[1]-before)/Math.max(.001,dt);
     state.angular=mix(state.angular||0,holding?velocity:0,1-Math.exp(-dt*24));

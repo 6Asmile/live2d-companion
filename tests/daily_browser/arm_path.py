@@ -1,5 +1,5 @@
 """Check both arm branches in the real daily viewer and take over a held hand."""
-from math import dist
+from math import cos, dist, pi
 from preview import launch
 
 
@@ -21,7 +21,7 @@ SETUP = """() => {
     return {name:stage.action?.name,part:c?.part,yaw:stage.stance.yaw,
       outward:arm.sign*(arm.W[0]-arm.E[0]),height:arm.E[1]-arm.S[1],
       target:c?pixel([c.liveU*1024,c.liveV*1536]):null,shape:arm.shape,
-      contact:arm.templeDistance};
+      contact:arm.templeDistance,drawn:arm.view.to};
   };
   window.raiseArm=([side,facing,part])=>{
     viewer.cancelInteraction();stage.stopGesture();
@@ -35,7 +35,10 @@ SETUP = """() => {
       const [x,y]=pixel([center[0]+i*Math.sin(t),center[1]+i*Math.cos(t)]).map(Math.round);
       if(document.elementFromPoint(x,y)!==viewer.canvas)continue;
       const uv=viewer.screenToCharUV(x,y),hit=viewer.pickContact(uv.u,uv.v);
-      if(hit?.side===side&&hit.part===part)return {x,y,peak};
+      if(hit?.side===side&&hit.part===part){
+        const path=[0,365,0,300,-90].map(d=>pixel([arm.S[0]+arm.sign*d,arm.S[1]+246]));
+        return {x,y,peak,path};
+      }
     }
     throw Error('Could not pick '+side+' '+part+' '+facing);
   };
@@ -72,27 +75,46 @@ def check(browser, out):
                         page.mouse.move(x, y)
                         page.mouse.down()
                     assert step(4)['part'] == part
-                    for j in range(1, 5):
-                        tx, ty = x + dx*j/4, y + dy*j/4
+
+                    def move(tx, ty):
                         if touch:
                             channel.send('Input.dispatchTouchEvent', dict(type='touchMove',
                                          touchPoints=[dict(x=tx, y=ty, id=2)]))
                         else:
                             page.mouse.move(tx, ty)
-                        step(4)
+                        return step(4)
+
+                    for j in range(1, 5):
+                        move(x + dx*j/4, y + dy*j/4)
                     pose = step(47)
                     error = dist(pose['target'], (x+dx, y+dy))
                     assert not pose.get('name') and pose['part'] == part, pose
                     assert error < 9, (side, facing, part, error, pose)
                     if part == 'hand':
                         assert pose['shape'] == 'comb' and pose['outward'] < 0, pose
+                    stops = []
+                    if facing == 'front':
+                        # Maintain capture while crossing the same elbow twice.
+                        # Sample the cel that was actually drawn after settling.
+                        px, py = x + dx, y + dy
+                        for n, (tx, ty) in enumerate(seed['path']):
+                            for k in range(1, 37):
+                                w = (1 - cos(pi*k/36)) * .5
+                                assert move(px + (tx-px)*w, py + (ty-py)*w)['part'] == part
+                            settled = step(46)
+                            miss = dist(settled['target'], (tx, ty))
+                            assert miss < 13, (side, n, miss, settled)
+                            if n == 1:
+                                assert settled['drawn'] == 'easy', settled
+                            stops.append(round(miss, 2))
+                            px, py = tx, ty
                     if touch:
                         channel.send('Input.dispatchTouchEvent', dict(type='touchEnd', touchPoints=[]))
                     else:
                         page.mouse.up()
                     assert step(150)['shape'] == 'hang'
                     rows.append(dict(touch=touch, side=side, facing=facing,
-                                     part=part, errorCssPx=round(error, 2)))
+                                     part=part, errorCssPx=round(error, 2), lateralStopsCssPx=stops))
                 duration = page.evaluate("""side=>{
                   const s=avatar.stage;
                   s.settings.hold=false;s.gesture('braid',side);

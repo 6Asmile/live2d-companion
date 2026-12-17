@@ -577,6 +577,7 @@
       const deltoid=l.part==='base_upper'&&root.DailyShoulder?.exposed(this)?
         root.DailyShoulder.capScale(a.cap[2]):1;
       const seat=l.part==='base_upper'&&this.daily?root.DailyShoulder.elbowScale(a,this):1;
+      const foreSeat=l.part==='base_lower'&&this.daily?root.DailyShoulder.forearmSeat(a,this):1;
       const elbowPanel=this.daily&&root.DailyShoulder?.sleeveFrame(l,a,cloth);
       for(let k=0;k<uv.length;k+=2){
         const u=uv[k],v=uv[k+1];
@@ -658,7 +659,7 @@
             if(y<0)y*=deltoid;
             x*=1-.14*fade((y-118)/160);
             if(y>a.length[0])y=a.length[0]+(y-a.length[0])*seat;
-          }
+          }else if(y<0)y*=foreSeat;
         }else if(slot==='shoe'&&l.role){
           if(footSkin&&(!leg.shoeHidden||leg.sockVisible)){
             // Compress the hidden toe box before weighting yaw. Otherwise

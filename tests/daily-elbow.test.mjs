@@ -71,6 +71,31 @@ test('the palm passes in front on the way to the hair and on the way down at all
   }
 });
 
+test('a side view keeps the far brush on its own side and delays opening the near salute',()=>{
+  for(const side of ids)for(const name of ['braid','salute']){
+    const right=(name==='braid')===(side==='R');
+    const {stage,arm,advance}=actor(right?'profile-right':'profile-left',side,60,'sailor');
+    stage.gesture(name,side);
+    const n=stage.action.duration*60,passes=[0,0];
+    for(let i=1;i<n;i++){
+      advance();
+      const t=i/n,label=[name,side,i].join('/');
+      const {palm,S,E,W,sign,length}=arm;
+      checkBones(arm,label);
+      if(t>.405&&t<.60)assert.ok(arm.templeDistance<12,label+' missed temple');
+      if(Math.abs(W[1]-E[1])>.19*length[1])continue;
+      ++passes[t<.5?0:1];
+      const dx=sign*(palm[0]-S[0]);
+      if(name==='braid')assert.ok(dx>-.28*length[1],label+' crossed near strap');
+      else{
+        assert.ok(sign*(E[0]-S[0])<.51*length[0],label+' elbow behind shoulder');
+        assert.ok(dx<-.11*length[1],label+' palm pointing back');
+      }
+    }
+    assert.ok(passes.every(n=>n>0));
+  }
+});
+
 test('a grip on an already raised palm stays on its original elbow branch',()=>{
   for(const face of views)for(const side of ids)for(const name of ['braid','salute','cheer','peace','ok']){
     const {stage,arm,advance}=actor(face,side,60);
@@ -135,5 +160,62 @@ test('a high drag towards the back meets a soft stop when facing sideways',()=>{
     assert.ok(arm.sign*(arm.W[0]-arm.E[0])<0,side+' wrist behind elbow');
     assert.ok(arm.E[1]>arm.S[1]+80,side+' elbow above shoulder');
     stage.release(c,false);
+  }
+});
+
+// Sample each stretch of a continuous drag. Keep using the original
+// shoulder frame after the torso and scapula start following the hand.
+function dragFrom(side,raised,hz){
+  const {stage,arm,advance}=actor('front',side,hz,'sailor');
+  if(raised){
+    stage.settings.hold=true;
+    stage.gesture('braid',side);
+    advance(2*hz);
+  }
+  const c=press(stage,'hand',side),p=[c.grabU*1024,c.grabV*1536],s=arm.S.slice();
+  let x=p[0],y=p[1],rotation=0,lo=0,hi=0;
+  const label=[side,raised?'raised':'rest',hz].join('/');
+  function move(dx,dy,seconds){
+    const tx=s[0]+arm.sign*dx,ty=s[1]+dy,n=Math.round(hz*seconds);
+    for(let i=1;i<=n+Math.round(hz*.34);i++){
+      const k=(1-Math.cos(Math.min(1,i/n)*Math.PI))*.5;
+      c.dx=(x+(tx-x)*k-p[0])/1024;c.dy=(y+(ty-y)*k-p[1])/1536;
+      const prev=arm.beta;
+      advance(1,c);
+      checkBones(arm,label);
+      rotation+=arc(arm.beta-prev);
+      lo=Math.min(lo,rotation);hi=Math.max(hi,rotation);
+      assert.ok(hi-lo<Math.PI*1.92,label+' full revolution');
+      assert.ok(Math.abs(arc(arm.beta-prev))*hz<9.2,label+' elbow snapped');
+      assert.ok(!['easy/drape','drape/easy'].includes(arm.view.from+'/'+arm.view.to),label+' thumb reversal');
+    }
+    x=tx;y=ty;
+    const miss=Math.hypot(arm.palm[0]-x,arm.palm[1]-y);
+    assert.ok(miss<42,label+' missed '+[dx,dy]+' by '+miss);
+  }
+  return {arm,move,label};
+}
+
+test('a lift up the torso keeps the elbow outside the wrist in both directions',()=>{
+  for(const side of ids)for(const raised of [false,true])for(const hz of [30,60,144]){
+    const {arm,move,label}=dragFrom(side,raised,hz);
+    for(const y of [300,112,-130,120,310]){
+      move(35,y,.58);
+      assert.ok(arm.sign*(arm.W[0]-arm.E[0])<-.2*arm.length[1],label+' wrist pointing out');
+    }
+    move(125,660,.84);
+  }
+});
+
+test('repeated lateral drags retrace the same elbow arc and keep the open palm at full reach',()=>{
+  for(const side of ids)for(const raised of [false,true])for(const h of [175,246,300]){
+    const {arm,move,label}=dragFrom(side,raised,60);
+    move(0,h,.69);
+    move(365,h,1.23);
+    assert.equal(arm.view.to,'easy',label+' palm closed too early');
+    move(0,h,1.24);
+    move(300,h,1.21);
+    move(-90,h,1.35);
+    move(128,668,1.09);
   }
 });

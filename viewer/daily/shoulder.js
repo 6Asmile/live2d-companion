@@ -77,6 +77,14 @@
     if(!exposed(s)&&s.gear.sleeves!=='short')return 1;
     return 1+fade((a.bend-.18)/1.45)*(.91/Math.max(.43,a.uScale)-1);
   }
+  // The overlap above the forearm origin is 38 art units. Do not squash
+  // it to a sliver when looking along the arm, or move the wrist to
+  // compensate. The cap still fits inside the rounded end of the humerus.
+  function forearmSeat(a,s){
+    if(!s.baseOnly&&!['bare','short'].includes(s.gear.sleeves))return 1;
+    const seat=.73/Math.max(.31,a.fScale);
+    return 1+Math.max(0,seat-1)*fade((a.bend-.22)/1.06);
+  }
   // Inverse of the exact two axes used for base_upper in Stage.deform.
   // The first is mirrored for the character's right arm, the second
   // foreshortens in the camera plane as the elbow approaches the viewer.
@@ -100,7 +108,7 @@
     }else gl.uniform4f(u.sleeveFold,0,0,0,0);
     if(s?.daily&&v.lightMode<4){
       const core=l.part==='base_core';
-      const elbow=l.part==='base_lower'&&['bare','short'].includes(s.gear.sleeves)&&!s.baseOnly;
+      const elbow=l.part==='base_lower'&&(s.baseOnly||['bare','short'].includes(s.gear.sleeves));
       if(elbow||((core||l.part==='collar_bridge')&&exposed(s))){
         const a=socket(s.arms.L,s,active(s,'L')),b=socket(s.arms.R,s,active(s,'R'));
         if(a.width||b.width){
@@ -241,7 +249,7 @@
     }
     bool elbow=u_joinKind>=4;
     float side=elbow?(u_joinKind==4?-1.:1.):board.x-514.;
-    if(elbow?uv.y>.204:(abs(side)<85.||board.y>801.))return color;
+    if(elbow?uv.y>.266:(abs(side)<85.||board.y>801.))return color;
     vec4 frame=side<0.?u_armL:u_armR;
     vec2 scale=side<0.?u_armScale.xy:u_armScale.zw;
     if(abs(scale.x)<.01)return color;
@@ -258,17 +266,35 @@
     if(elbow){
       // The two bone drawings overlap across the elbow crease. Attenuate
       // the flat cut only where underlying upper-arm skin is present.
-      float mask=smoothstep(.6,.97,raw.a)*smoothstep(.59,.84,skin.r);
+      float mask=smoothstep(.37,.96,raw.a)*smoothstep(.55,.81,skin.r);
       float bent=u_elbowSeat.z;
-      float blend=mask*(1.-smoothstep(.075+.058*bent,.187+.016*bent,uv.y));
-      // The two source pieces carry separate highlights. Keep just one
-      // crease on a flexed arm. Leave the outer stroke and width alone.
-      vec4 fore=textureLod(u_tex,vec2(uv.x,.247),0.);
-      float centre=mask*bent*smoothstep(.61,.85,color.r)*smoothstep(.69,.97,fore.a);
-      float fold=smoothstep(.06,.14,uv.y)*(1.-smoothstep(.168,.204,uv.y));
-      color=mix(color,fore.rgb/max(.01,fore.a),centre*fold*.54);
-      relief.rg=mix(relief.rg,vec2(.5),blend*.72);
-      return mix(color,skin,blend*(.93-.31*centre));
+      // Carry the bend over a curved join. The painted highlight in
+      // each cut is useful at rest but would split the flexed elbow in
+      // two. Sample the smooth part just below it in the same local UV.
+      float x=(uv.x-.5)*3.1;
+      float row=uv.y-.044*bent*x*x;
+      float blend=mask*(1.-smoothstep(.075,.187+.063*bent,row));
+      vec4 fore=textureLod(u_tex,vec2(uv.x,.288),0.);
+      float centre=bent*smoothstep(.56,.82,color.r)*smoothstep(.64,.94,fore.a);
+      float smoothBand=mask*centre*smoothstep(.04,.115,uv.y)*(1.-smoothstep(.173,.263,uv.y));
+      vec3 roundTone=fore.rgb/max(.01,fore.a);
+      float form=1.-smoothstep(.34,.98,abs(x));
+      vec3 joined=mix(color,skin,blend*.95);
+      joined=mix(joined,roundTone,smoothBand*(.72+.15*form));
+      // The narrow painted crease belongs to the moving forearm. Retain
+      // it once, with a broader, warm half-tone around the elbow itself.
+      // Use model distance for the joint so the highlight stays round
+      // even when its sleeve or the arm drawing is foreshortened.
+      float crease=falloff(uv,vec2(.495,.174),vec2(.156,.026));
+      joined=mix(joined,color,crease*smoothBand*.53);
+      vec2 radial=(d-vec2(-frame.w,frame.z)*scale.y*u_elbowSeat.x)/44.;
+      float cap=bent*mask*smoothstep(.63,.91,joined.r)*(1.-smoothstep(.13,.26,uv.y));
+      float warm=cap*(1.-smoothstep(.06,1.18,dot(radial,radial)));
+      joined-=warm*vec3(.016,.071,.059);
+      float spot=falloff(radial,vec2(.38*u_roomLight.w,-.32),vec2(.33,.22));
+      joined+=warm*spot*vec3(.056,.071,.058);
+      relief.rg=mix(relief.rg,vec2(.5),.76*max(blend,smoothBand));
+      return joined;
     }
     // Keep ink on the external outline. Inside the union remove the
     // circular cut edge and crossfade over the deltoid instead.
@@ -281,6 +307,6 @@
     return mix(color,skin,join);
   }
   `;
-  const api={uniforms,chunk,exposed,scale,capScale,elbowScale,socket,sleeveFrame,sleevePoint,bind};
+  const api={uniforms,chunk,exposed,scale,capScale,elbowScale,forearmSeat,socket,sleeveFrame,sleevePoint,bind};
   if(typeof module==='object')module.exports=api;else root.DailyShoulder=api;
 })(globalThis);

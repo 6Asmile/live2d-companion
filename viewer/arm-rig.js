@@ -312,14 +312,14 @@
     interrupt(){
       if(!this.u)return;
       if(this.control){
-        const {q,roll,lift}=this.control;
+        const {q,roll,lift,foldName}=this.control;
         // Capture anatomical angles before selecting a new gesture. A
         // partially completed transition can itself be interrupted.
         const sweep=Math.max(Math.abs(q[0]-this.rest[0]),Math.abs(arc(q[1],this.rest[1])));
         // A raised wrist is released through the front even if the lift
         // was entirely manual. Keep deliberately extended arms open.
         const inside=root.ArmControl.foldsIn(this);
-        this.control.blend={q:q.slice(),roll,lift,inside,shape:this.shape,age:0,
+        this.control.blend={q:q.slice(),roll,lift,inside,foldName,shape:this.shape,age:0,
           duration:.24+(inside?.57:.31)*clamp(sweep/3.25,0,1)};
         return;
       }
