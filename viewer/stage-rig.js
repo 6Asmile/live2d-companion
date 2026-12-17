@@ -208,7 +208,7 @@
         this.action?.side===side&&Math.cos(this.arms[side].beta)<Math.cos(1.84)&&delay<=0;
       if(this.action){
         if(this.daily)DailyMotion.interrupt(this);
-        this.locomotion?.interrupt();
+        this.locomotion?.interrupt(this.action);
         for(const arm of Object.values(this.arms))arm.interrupt();
       }
       this.action={name,t:-clamp(delay,0,.7),side,source,stayUp,weight:0,duration:custom?.duration||duration[i]};
@@ -217,7 +217,7 @@
     stopGesture(){
       if(this.action){
         if(this.daily)DailyMotion.interrupt(this);
-        this.locomotion?.interrupt();
+        this.locomotion?.interrupt(this.action);
         for(const arm of Object.values(this.arms))arm.interrupt();
       }
       this.action=null;
@@ -281,10 +281,13 @@
       if(a){
         const hold=this.settings?.hold&&a.source==='manual';
         const key=a.duration*(this.daily?DailyMotion.holdPhase[a.name]||.5:.5);
+        // Let a new arm gesture start immediately. A second foot cue must
+        // not move its support while the previous shoe is still landing.
+        const waitForSole=this.locomotion?.handoff?.returnStep&&DailyMotion.catalog[a.name]?.group==='feet';
         if(a.voiceStart!=null){
           // A local voiced gesture must follow buffering and pauses too.
           a.t=Math.max(0,(this.viewer.voice?.currentTime||0)-a.voiceStart);
-        }else if(!hold||a.t<key){
+        }else if(!waitForSole&&(!hold||a.t<key)){
           a.t+=dt*(this.settings?.tempo||1);
           if(hold)a.t=Math.min(a.t,key);
         }

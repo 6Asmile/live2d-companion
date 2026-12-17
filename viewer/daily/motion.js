@@ -42,7 +42,7 @@
     ankle:foot('脚踝绕环',4.28,[31,36,26,14,17,'soft',7],[25,38,28,13,18,'edge',7],[9,-13,-4,3]),
     shoe:foot('看鞋尖',3.38,[20,25,13,19,12,'soft',2],[23,34,22,5,10,'edge',3],[11,-15,5,3])
   };
-  const holdPhase={heel:.366,walk:.385,step:.365,forward:.505,backstep:.517,ankle:.447,braid:.515,cheer:.488};
+  const holdPhase={heel:.366,walk:.385,step:.51,forward:.505,backstep:.517,ankle:.447,braid:.515,cheer:.488};
   const envelope=(t,in0,in1,out0,out1)=>fade((t-in0)/(in1-in0))*fade((out1-t)/(out1-out0));
   // Zero velocity and acceleration at both ends. Move the upper arm
   // before the elbow bends, and let the wrist settle last on contact.

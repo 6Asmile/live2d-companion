@@ -260,6 +260,58 @@ test('the unweighted knee softens after landing, followed by the shoulders witho
   }
 });
 
+test('a gesture can take over a long step without dragging a loaded shoe home',()=>{
+  for(const [hz,tempo] of [[30,1.45],[60,1],[144,.5]])for(const side of ids)
+  for(const name of ['forward','backstep','step']){
+    const {s,a,tick}=controller(hz,tempo,side);
+    const [lead,fixed]=side==='L'?s.legs.sides:[...s.legs.sides].reverse();
+    const home=lead.world.slice(),other=fixed.world.slice();
+    s.settings.hold=true;
+    s.gesture(name,side);
+    for(let i=0;i<Math.ceil((s.action.duration*.54/tempo+.36)*hz);i++)tick();
+    assert.ok(lead.plant&&Math.hypot(lead.world[0]-home[0],lead.world[2]-home[2])>200);
+    const planted=lead.world.slice();
+    a.face(side==='L'?'profile-right':'profile-left');
+    s.gesture('braid',side);
+    let lifted=false,landed=false;
+    for(let i=0;i<Math.ceil(1.4*hz);i++){
+      tick();
+      assert.ok(fixed.plant&&s.action.t>0);
+      near(fixed.world[0],other[0],.1);near(fixed.world[2],other[2],.1);
+      if(!lead.plant){
+        if(!lifted)assert.ok(lead.sign*s.shift[0]<-15,'weight on the wrong foot');
+        lifted=true;
+        assert.equal(landed,false);
+      }else{
+        landed=lifted;
+        const target=landed?home:planted;
+        near(lead.world[0],target[0],.3);near(lead.world[2],target[2],.3);
+      }
+    }
+    assert.ok(landed&&s.action.name==='braid');
+  }
+});
+
+test('changing the next step mid-return keeps one landing and starts the latest cue',()=>{
+  const {s,tick}=controller(60,1,'L');
+  s.settings.hold=true;
+  s.gesture('forward','L');
+  for(let i=0;i<128;i++)tick();
+  s.gesture('step','R');
+  const returning=s.locomotion.handoff.returnStep;
+  assert.ok(returning);
+  for(let i=0;i<23;i++){tick();near(s.action.t,0);}
+  s.gesture('backstep','R');
+  assert.equal(s.locomotion.handoff.returnStep,returning);
+  for(let i=0;i<160;i++){
+    tick();
+    assert.ok(s.legs.sides.some(l=>l.plant));
+    if(s.action.t>0)assert.ok(s.legs.sides[0].plant);
+  }
+  assert.equal(s.action.name,'backstep');
+  assert.ok(s.legs.sides[1].plant&&s.legs.sides[1].depth<-230);
+});
+
 test('a side glance and a fixed or reduced-motion pivot remain grounded',()=>{
   for(const opt of ['quiet','planted','glance','short','pivot']){
     const {s,a,p,tick}=controller(60,1,'R');
