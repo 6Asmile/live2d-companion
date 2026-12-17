@@ -142,8 +142,22 @@ def public_config(config):
     }
 
 
+# Shared examples for Chinese draft, live captions and plain-text providers
+# live in tests/voice-phrases.json. Never rewrite text shown or spoken.
+AMBIGUOUS = re.compile(
+    r'(?:没(?:有)?|并不是|不是)(?:不开心|不高兴|很难过|很伤心)'
+    r'|(?:没(?:有)?|不算)(?:很|太|真)(?:高兴|开心|棒|好)'
+    r'|(?:没(?:有)?|不是|不算)(?:什么|特别的)?好消息')
+CONCERN = re.compile(
+    r'不(?:是?(?:太|怎么|很))?(?:开心|高兴)|(?:没(?:有)?|未)(?:能)?(?:成功|通过|完成)'
+    r'|难过|伤心|失落|委屈|累了|好累|很累|有点累|失败|压力')
+
+
 def infer_emotion(text):
-    for pattern, emotion in [(r'难过|伤心|失落|累了|陪着|抱抱|慢慢来', 'caring'), (r'谢谢|夸|可爱|脸红', 'shy'), (r'太好了|开心|成功|恭喜|好消息|太棒', 'happy'), (r'竟然|真的吗|没想到|惊喜', 'surprised'), (r'为什么|怎么|好奇|[?？]', 'curious')]:
+    text = AMBIGUOUS.sub('', text)
+    if CONCERN.search(text):
+        return 'caring'
+    for pattern, emotion in [(r'陪着|抱抱|慢慢来|慢慢说|我在听|别担心', 'caring'), (r'谢谢|夸|可爱|脸红', 'shy'), (r'太好了|开心|很高兴|成功|恭喜|好消息|太棒', 'happy'), (r'竟然|真的吗|没想到|惊喜', 'surprised'), (r'为什么|怎么|好奇|[?？]', 'curious')]:
         if re.search(pattern, text):
             return emotion
     return 'neutral'
@@ -225,16 +239,21 @@ EXAMPLES = (
 
 def demo_reply(message):
     """Explicitly labeled choreography samples; these are not model responses."""
+    original = message
+    message = AMBIGUOUS.sub('', message)
+    concerned = CONCERN.search(message)
     cue = next(((motion, text) for regex, motion, text in EXAMPLES if re.search(regex, message)), None)
-    if cue and len(message) <= 36 and not re.search(r'不要|不用|不想|别|不能|不会|请勿|怎么|难过|不开心|不需要|不准|不许|禁止|不可以|停止', message):
+    if cue and not concerned and len(original) <= 36 and not re.search(r'不要|不用|不想|别|不能|不会|请勿|怎么|不需要|不准|不许|禁止|不可以|停止', original):
         reply = normalize_reply({'segments': [{'text': cue[1], 'emotion': 'happy', 'gesture': cue[0], 'intensity': .65}]})
         return reply | {'mode': 'demo', 'requested': True}
-    if re.search(r'累|难过|伤心|不开心|失败|压力', message):
-        rows = [('听起来今天真的很累。', 'caring', 'none'), ('先缓一缓吧，我陪你慢慢说。', 'caring', 'nod')]
+    if concerned or '累' in message:
+        rows = [('我在听。', 'caring', 'none'), ('愿意说说发生了什么吗？', 'caring', 'nod')]
     elif re.search(r'可爱|漂亮|喜欢你|夸', message):
         rows = [('谢谢你这么说，我有一点不好意思。', 'shy', 'hand_to_heart'), ('能让你开心，我也很高兴。', 'happy', 'nod')]
-    elif re.search(r'成功|开心|完成|好消息|通过', message):
+    elif re.search(r'成功|开心|很高兴|完成|好消息|通过', message):
         rows = [('太好了，替你开心！', 'happy', 'open_arms'), ('最让你有成就感的是哪一部分呢？', 'curious', 'tilt')]
+    elif message != original:
+        rows = [('嗯，想听你多说一点。', 'neutral', 'nod')]
     elif re.search(r'介绍|解释|讲讲|举个例|怎么做', message):
         rows = [('可以和我聊聊今天的事，也可以让我挥挥手、比个心。', 'happy', 'present'), ('想从哪里开始呢？', 'curious', 'tilt')]
     elif re.search(r'惊|竟然|没想到', message):

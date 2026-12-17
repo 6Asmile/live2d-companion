@@ -17,6 +17,15 @@ import studio_voice as voice
 
 
 class DailyActions(unittest.TestCase):
+    def test_offline_and_plain_text_moods(self):
+        cases = json.loads((ROOT/'tests/voice-phrases.json').read_text('utf8'))
+        for phrase, feeling in cases:
+            with self.subTest(phrase=phrase):
+                self.assertEqual(app.demo_reply(phrase)['segments'][0]['emotion'], feeling)
+                reply = app.normalize_reply(phrase)['segments'][0]
+                self.assertEqual(reply['emotion'], feeling)
+                self.assertEqual(reply['text'], phrase)
+
     def test_all_30_captions_request_a_registered_motion(self):
         names = ('挥手 比耶 比心 点赞 没问题 指向一旁 请看 拉钩 敬礼 加油 '
                  '抚心 展开双臂 思考 拢头发 掩笑 伸懒腰 欠身致意 整理袖口 深呼吸 单手叉腰 '

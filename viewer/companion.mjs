@@ -1,4 +1,4 @@
-import {mountDailyVoice} from './daily/voice.mjs';
+import {liveExpression,mountDailyVoice} from './daily/voice.mjs';
 import {SpeechTrack} from './daily/speech-track.mjs';
 import {voicePackets} from './daily/speaker.mjs';
 import {SpokenTurn} from './daily/speech-performance.mjs';
@@ -347,10 +347,16 @@ function init(){
     $('open-settings').click();
     if($('settings-dialog').open&&!$('check-model').hidden)$('check-model').click();
   };
-  $('chat-input').addEventListener('input',()=>{
+  function onDraft(event){
     updateRecovery();
-    if(!busy&&!dailyVoice.calling)state($('chat-input').value.trim()?'listening':'idle');
-  });
+    if(busy||dailyVoice.calling||event.isComposing)return;
+    const draft=$('chat-input').value.trim(),phase=draft?'listening':'idle';
+    const mood=draft?liveExpression(draft,true):'neutral';
+    // Typing another character must not restart the listening gesture.
+    if(director.state!==phase||director.emotion!==mood)state(phase,mood,.34);
+  }
+  $('chat-input').addEventListener('input',onDraft);
+  $('chat-input').addEventListener('compositionend',onDraft);
   $('stop-reply').addEventListener('click',()=>stop());
   $('speech-replay').addEventListener('click',replaySpeech);
   window.addEventListener('avatar-manual-control',()=>stop({manual:true}));

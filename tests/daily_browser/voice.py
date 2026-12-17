@@ -57,7 +57,7 @@ def test(web):
   elif path=='studio/transcribe':
    assert rq.post_data_buffer.startswith(b'\x1aE\xdf\xa3')
    audio.append([len(rq.post_data_buffer),rq.headers.get('x-studio-voice'),rq.headers.get('content-type')])
-   route.fulfill(json={'text':'你好，今天过得怎么样？'})
+   route.fulfill(json={'text':'你好，我今天不太开心。'})
   elif path=='studio/speech':
    assert rq.post_data_json.get('confirm') is True
    pcm=b''.join(struct.pack('<h',int(math.sin(i*.057)*math.sin(i*.00068)*5600)) for i in range(48000))
@@ -84,11 +84,15 @@ def test(web):
  assert p.evaluate('testTracks.every(t=>t.readyState==="ended")')
  hold();p.mouse.up()
  p.wait_for_function("document.getElementById('chat-input').value.includes('你好')")
- assert p.evaluate("avatar.conversation?.state==='listening' && avatar.conversation.mouth===0")
+ assert p.evaluate("""avatar.conversation?.state==='listening' && avatar.conversation.emotion==='caring'
+     && avatar.conversation.mouth===0""")
  print('ASR fake device',audio, 'posts',len(posts), flush=True)
  assert len(audio)==1 and audio[0][0]>600 and audio[0][1]=='confirmed'
  assert not posts
+ p.locator('#chat-input').fill('我今天很开心。')
+ assert p.evaluate("avatar.conversation.emotion==='happy'&&avatar.conversation.mouth===0")
  p.locator('#chat-input').fill('修改后的文字')
+ assert p.evaluate("avatar.conversation.emotion==='neutral'&&avatar.conversation.mouth===0")
  p.locator('#chat-input').press('Enter')
  p.wait_for_function("avatar.conversation?.state==='speaking' && avatar.conversation.mouth>.08")
  print('PCM',posts,p.evaluate("avatar.conversation.mouth"),flush=True)

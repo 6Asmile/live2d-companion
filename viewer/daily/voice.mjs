@@ -10,13 +10,14 @@ const official=v=>v?.hasKey&&v.provider==='openai'&&v.baseUrl==='https://api.ope
 export function liveExpression(text,listener=false){
   const phrase=text.slice(-96).trim()
     .replace(/(?:没(?:有)?|并不是|不是)(?:不开心|不高兴|很难过|很伤心)|\bnot (?:upset|heartbroken)\b/gi,'')
-    .replace(/(?:没(?:有)?|不算)(?:很|太|真)(?:高兴|开心|棒|好)|不是(?:很|太|真)(?:棒|好)/g,'');
+    .replace(/(?:没(?:有)?|不算)(?:很|太|真)(?:高兴|开心|棒|好)|不是(?:很|太|真)(?:棒|好)/g,'')
+    .replace(/(?:没(?:有)?|不是|不算)(?:什么|特别的)?好消息/g,'');
   if(/别着急|陪着你|慢慢说|辛苦了|我在听|我理解|抱抱你|别担心|\bhere for you\b/i.test(phrase))return 'caring';
-  if(/不(?:是?(?:太|怎么|很))?(?:开心|高兴)|好难过|很难过|有点难过|很伤心|好伤心|好难受|很失落|很委屈|\b(?:upset|heartbroken)\b/i.test(phrase))
+  if(/不(?:是?(?:太|怎么|很))?(?:开心|高兴)|(?:没(?:有)?|未)(?:能)?(?:成功|通过|完成)|好难过|很难过|有点难过|很伤心|好伤心|好难受|很失落|很委屈|好累|很累|有点累|累了|\b(?:upset|heartbroken)\b/i.test(phrase))
     return listener?'caring':'sad';
   if(!listener&&/害羞|有点不好意思/.test(phrase))return 'shy';
   if(!listener&&/真没想到|太意外了|好惊喜/.test(phrase))return 'surprised';
-  if(/太好了|真开心|好开心|很开心|很高兴|真高兴|太棒了|恭喜你|哈哈哈|\bcongratulations\b/i.test(phrase))return 'happy';
+  if(/太好了|真开心|好开心|很开心|很高兴|真高兴|太棒了|恭喜你|哈哈哈|有(?:个|一个)?好消息|\bcongratulations\b/i.test(phrase))return 'happy';
   if(!listener&&/[？?]$/.test(phrase))return 'curious';
   return 'neutral';
 }

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {SpeechTrack,syllables} from '../viewer/daily/speech-track.mjs';
 import {Playback,audibleTime} from '../viewer/daily/speaker.mjs';
@@ -108,6 +109,10 @@ test('an old network response cannot revive speech after a user interrupt',()=>{
   turn.close();d.interrupt({release:true});
   turn.frame({index:0,t:.5,active:true,pose:{shape:.8,open:1}});
   assert.equal(d.state,'idle');assert.equal(d.rig.gestures.length,0);
+});
+test('draft and incoming caption cues agree with plain-text and demo fallback',()=>{
+  const cases=JSON.parse(readFileSync(new URL('voice-phrases.json',import.meta.url),'utf8'));
+  for(const [text,mood] of cases)assert.equal(liveExpression(text,true),mood,text);
 });
 test('duplex Live packets stay in separate speaker bubbles even when interleaved',()=>{
   const s={},bubbles=[];
