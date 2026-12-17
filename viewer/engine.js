@@ -638,9 +638,9 @@
   // The wardrobe shares images across left and right meshes. Keep original
   // decoded sources available, but avoid allocating a texture, pick mask,
   // signed contour and vertex buffers for every outfit at the loading screen.
-  function layerResource(gl,descriptor,img,aspect,materials,defer) {
-    const layer={...descriptor,visible:descriptor.visible!==false,opacity:1,
-      texels:img.width*img.height};
+  function layerResource(gl,descriptor,img,aspect,materials,defer,existing) {
+    const layer=existing||{...descriptor,visible:descriptor.visible!==false,opacity:1};
+    layer.texels=img.width*img.height;
     function prepare(){
       if(!materials.has(img))materials.set(img,{
         alphaMap:layer.procedural?null:buildAlphaMap(img,layer.cropped?img.width/img.height:aspect,layer.viewAtlas?320:160),
@@ -716,10 +716,7 @@
         stencil: true,
         premultipliedAlpha: true,
       });
-      if (!this.gl) {
-        alert('当前浏览器不支持 WebGL2');
-        return;
-      }
+      if (!this.gl) return;
 
       this.stencilBits=this.gl.getParameter(this.gl.STENCIL_BITS);
       this.hasStencil=this.stencilBits>=3;
@@ -862,6 +859,26 @@
       });
       this.initUI();
       this.bindEvents();
+      this.canvas.addEventListener('webglcontextlost',event=>{
+        // Keep the UI, dialogue, pose and layer identities. The browser
+        // can restore this canvas only if the loss event is cancelled.
+        event.preventDefault();
+        this.graphicsPaused=true;
+        this.loadTicket=(this.loadTicket||0)+1;
+        if(this.contact||this.pointer.pointerId!=null)this.cancelInteraction();
+        this.showBadge('画面恢复中…');
+      });
+      this.canvas.addEventListener('webglcontextrestored',()=>{
+        this.paintQueue=queuePaint(this.gl);
+        this.relief=null;
+        this.sizeSurface();
+        const requested=this.pendingCharacter;
+        const id=requested||this.currentChar?.id;
+        if(id)this.loadCharacter(id,!requested).catch(error=>{
+          this.showBadge('画面恢复失败，请重新选择角色');
+          console.error(error);
+        });
+      });
       this.resize();
       window.addEventListener('resize', () => this.resize());
 
@@ -954,29 +971,33 @@
         originals.set(layer,{texture,alphaMap,mesh,texels});
         Object.assign(layer,props);
       }
-      this.fitted={originals,textures};
+      // Locally imported PNGs can outlive their temporary blob URLs.
+      this.fitted={originals,textures,images:new Map(images)};
     }
 
-    async loadCharacter(charId) {
-      window.dispatchEvent(new Event('avatar-manual-control'));
-      const overlay = document.getElementById('loading-overlay');
-      const loadText = document.getElementById('loading-text');
-      overlay.classList.remove('hidden');
-
+    async loadCharacter(charId,restore=false) {
       const cfg = window.CHARACTERS.find((c) => c.id === charId);
       if (!cfg) return;
-      this.performancePlayer?.stop(true);
+      if(!restore)this.pendingCharacter=charId;
+      if(this.gl.isContextLost())return;
       const ticket=this.loadTicket=(this.loadTicket||0)+1;
-      this.cancelInteraction();
-      this.vowel.value='a';
-      document.getElementById('vowel-row').hidden=cfg.rigVersion!==2;
-      this.manualOverride.clear();
-      Object.assign(this.params, EXPRESSIONS.normal, {bodyX:0,bodyZ:0,gazeX:0,gazeY:0});
-      for(const k of Object.keys(this.prevState)) this.prevState[k]=0;
-      this.voice?.pause();
-      this.voice=null;
-      this.voiceEnvelope=null;
-      loadText.textContent = '正在加载 '+cfg.name+' 分层贴图与网格...';
+      const overlay = document.getElementById('loading-overlay');
+      const loadText = document.getElementById('loading-text');
+      if(!restore){
+        window.dispatchEvent(new Event('avatar-manual-control'));
+        overlay.classList.remove('hidden');
+        this.performancePlayer?.stop(true);
+        this.cancelInteraction();
+        this.vowel.value='a';
+        document.getElementById('vowel-row').hidden=cfg.rigVersion!==2;
+        this.manualOverride.clear();
+        Object.assign(this.params, EXPRESSIONS.normal, {bodyX:0,bodyZ:0,gazeX:0,gazeY:0});
+        for(const k of Object.keys(this.prevState)) this.prevState[k]=0;
+        this.voice?.pause();
+        this.voice=null;
+        this.voiceEnvelope=null;
+        loadText.textContent = '正在加载 '+cfg.name+' 分层贴图与网格...';
+      }
       // No meshes or stage state are published until the entire load wins.
       const useStage=window.AsunaStageRig?.preset(cfg);
       const originals=cfg.rigVersion===2 && !this.hasStencil ? HeadRig.mergedEyes(cfg) : cfg.layers;
@@ -986,7 +1007,7 @@
       // boots and knees). Decode, upload and release each image only once.
       const gl=this.gl,sourceMap=new Map(),prepared=new Map();
       let abandoned=false;
-      const live=()=>!abandoned&&ticket===this.loadTicket;
+      const live=()=>!abandoned&&ticket===this.loadTicket&&!gl.isContextLost();
       if(useStage&&window.ProfileViews)
         preloadProfiles(gl,defs.filter(l=>l.viewAtlas),sourceMap,live,prepared);
       const sources=defs.map(l=>{
@@ -995,7 +1016,7 @@
           l.procedural==='floor'?AsunaStageRig.shade():loadImage(key,live));
         return sourceMap.get(key);
       });
-      const envelope=cfg.voice?fetch(cfg.voice.envelope).then(r=>{
+      const envelope=cfg.voice&&!restore?fetch(cfg.voice.envelope).then(r=>{
         if(!r.ok)throw new Error('语音分析文件载入失败');
         return r.json();
       }):null;
@@ -1014,6 +1035,7 @@
       } catch(error) {
         abandoned=true;
         if(ticket===this.loadTicket){
+          this.pendingCharacter=null;
           overlay.classList.add('hidden');
           this.showBadge('加载失败 · '+error.message,4);
         }
@@ -1026,7 +1048,32 @@
         }
       }
       if(!live())return;
-      this.restoreGarments();
+      if(restore){
+        // Reinstall the buffers and lazy getters on the same objects.
+        // Draw passes, picked layers and the drawer retain these references.
+        const previous=this.layers.concat(this.stage?.extras||[]);
+        const custom=this.fitted?.images;
+        this.fitted=null;
+        const materials=new WeakMap(prepared);
+        defs.forEach((d,i)=>layerResource(gl,d,images[i],cfg.aspect,materials,
+          !!previous[i].prepare,previous[i]));
+        const face=useStage&&this.layers.find(l=>l.id==='head_base');
+        if(face)DailyProfile.prepareFace(face.mesh);
+        if(custom)this.replaceGarments(custom);
+        this.lastFrameTime=performance.now();
+        this.graphicsPaused=false;
+        this.showBadge('画面已恢复',1.2);
+        return;
+      }
+      this.pendingCharacter=null;
+      if(this.graphicsPaused){
+        // A reset interrupted a model change. All old GPU handles are
+        // already invalid, so there is nothing left to delete.
+        this.fitted=null;
+        this.layers=[];
+        this.stage=null;
+        this.graphicsPaused=false;
+      }else this.restoreGarments();
       const released=new Set();
       for(const l of [...this.layers,...(this.stage?.extras||[])]){
         if(l.prepare)continue;
@@ -3190,6 +3237,7 @@
 
     render(st) {
       const gl = this.gl;
+      if(this.graphicsPaused||gl.isContextLost())return;
       gl.clearColor(0, 0, 0, 0);
       gl.stencilMask(0xff);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
@@ -3355,6 +3403,10 @@
     }
 
     loop(now) {
+      if(this.graphicsPaused||this.gl.isContextLost()){
+        requestAnimationFrame(t=>this.loop(t));
+        return;
+      }
       const rawDt=Math.max(0,(now-this.lastFrameTime)/1000);
       const dt=Math.min(rawDt,.05);
       if(rawDt>.24){
@@ -3408,9 +3460,27 @@
     }
   }
 
-  window.addEventListener('DOMContentLoaded', () => {
-    window.__viewer = new Live2DViewer();
-    window.avatar=window.__viewer;
+  function startViewer(){
+    const viewer=new Live2DViewer();
+    if(!viewer.gl){
+      // A failed GPU process can make WebGL temporarily unavailable.
+      // Do not publish an incomplete viewer to the drawer and chat.
+      const overlay=document.getElementById('loading-overlay');
+      const text=document.getElementById('loading-text');
+      const spinner=overlay.querySelector('.spinner');
+      spinner.hidden=true;
+      text.textContent='暂时无法启动 WebGL 2。请检查浏览器的图形加速设置，或重启浏览器后再试。';
+      const retry=document.createElement('button');
+      retry.type='button';retry.className='pill-btn';retry.textContent='重试加载角色';
+      retry.onclick=()=>{
+        retry.remove();spinner.hidden=false;
+        startViewer();
+      };
+      overlay.append(retry);
+      return;
+    }
+    window.__viewer=window.avatar=viewer;
     window.dispatchEvent(new Event('avatar-ready'));
-  });
+  }
+  window.addEventListener('DOMContentLoaded',startViewer,{once:true});
 })();
