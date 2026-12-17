@@ -202,11 +202,13 @@
       const custom=this.daily&&Object.hasOwn(DailyMotion.catalog,name)?DailyMotion.catalog[name]:null;
       if((i<0&&!custom)||this.motion?.active||!ids.includes(side))return false;
       if(source==='conversation'&&((this.action&&this.action.source!=='idle')||this.viewer.contact))return false;
+      // An inward lift can reach the same upright forearm on either side
+      // of the angle seam. Test its direction in the image.
       const stayUp=this.daily&&custom?.group==='hand'&&custom.pose[1]>102&&
-        this.action?.side===side&&this.arms[side].control?.q[1]>1.84&&delay<=0;
+        this.action?.side===side&&Math.cos(this.arms[side].beta)<Math.cos(1.84)&&delay<=0;
       if(this.action){
         if(this.daily)DailyMotion.interrupt(this);
-        this.locomotion?.interrupt();
+        this.locomotion?.interrupt(this.action);
         for(const arm of Object.values(this.arms))arm.interrupt();
       }
       this.action={name,t:-clamp(delay,0,.7),side,source,stayUp,weight:0,duration:custom?.duration||duration[i]};
@@ -215,7 +217,7 @@
     stopGesture(){
       if(this.action){
         if(this.daily)DailyMotion.interrupt(this);
-        this.locomotion?.interrupt();
+        this.locomotion?.interrupt(this.action);
         for(const arm of Object.values(this.arms))arm.interrupt();
       }
       this.action=null;
@@ -279,7 +281,17 @@
       if(a){
         const hold=this.settings?.hold&&a.source==='manual';
         const key=a.duration*(this.daily?DailyMotion.holdPhase[a.name]||.5:.5);
-        if(!hold||a.t<key){
+        // Let a new arm gesture start immediately. A second foot cue must
+        // not move its support while the previous shoe is still landing.
+        const waitForSole=this.locomotion?.handoff?.returnStep&&DailyMotion.catalog[a.name]?.group==='feet';
+        if(a.voiceStart!=null){
+          // A local voiced gesture must follow buffering and pauses too.
+          a.t=Math.max(0,(this.viewer.voice?.currentTime||0)-a.voiceStart);
+        }else if(a.speechClock&&!a.speechClock.ended&&!waitForSole){
+          // Follow decoded time. Bound the catch-up after a hidden tab or
+          // missed frame so the elbow cannot jump through its return arc.
+          a.t+=clamp(a.speechClock.time-a.speechDelay-a.t,0,1.55*dt);
+        }else if(!waitForSole&&(!hold||a.t<key)){
           a.t+=dt*(this.settings?.tempo||1);
           if(hold)a.t=Math.min(a.t,key);
         }
@@ -401,7 +413,8 @@
       st.arms=this.arms;st.daily=this.settings;
       if(this.daily&&this.action?.name==='braid'){
         const t=DailyMotion.phase(this.action);
-        st.brush={side:this.action.side,w:DailyMotion.envelope(t,.245,.363,.6,.758),u:fade((t-.33)/.39)};
+        const a=this.arms[this.action.side],contact=1-fade((a.templeDistance-12)/48);
+        if(contact>0)st.brush={side:a.side,w:contact*DailyMotion.envelope(t,.245,.363,.6,.758),u:fade((t-.33)/.39)};
       }
       st.travelX=this.shift[0]/1536*.41;
       st.travelY=this.shift[1]/1536*.35;
@@ -571,6 +584,7 @@
       const deltoid=l.part==='base_upper'&&root.DailyShoulder?.exposed(this)?
         root.DailyShoulder.capScale(a.cap[2]):1;
       const seat=l.part==='base_upper'&&this.daily?root.DailyShoulder.elbowScale(a,this):1;
+      const foreSeat=l.part==='base_lower'&&this.daily?root.DailyShoulder.forearmSeat(a,this):1;
       const elbowPanel=this.daily&&root.DailyShoulder?.sleeveFrame(l,a,cloth);
       for(let k=0;k<uv.length;k+=2){
         const u=uv[k],v=uv[k+1];
@@ -633,7 +647,7 @@
           const fore=slot==='fore',fabric=!l.part.startsWith('base_');
           const flex=Math.sin(a.beta-a.alpha);
           if(fabric){
-            const free=fade((v-.08)/.55)*(1-.87*fade((v-.61)/.26));
+            const free=fade((v-.08)/.55)*(1-fade((v-.61)/.26));
             const drift=(a.cuff*29+st.wind*3.8*sin(st.time*2.6+v*4+s))*free*cloth;
             x+=drift;
             if(elbowPanel){
@@ -652,7 +666,7 @@
             if(y<0)y*=deltoid;
             x*=1-.14*fade((y-118)/160);
             if(y>a.length[0])y=a.length[0]+(y-a.length[0])*seat;
-          }
+          }else if(y<0)y*=foreSeat;
         }else if(slot==='shoe'&&l.role){
           if(footSkin&&(!leg.shoeHidden||leg.sockVisible)){
             // Compress the hidden toe box before weighting yaw. Otherwise

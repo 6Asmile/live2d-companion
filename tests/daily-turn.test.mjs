@@ -33,8 +33,8 @@ test('cardigan side seams roll behind the ribs without turning a mesh triangle i
       const k=i*stride+j*2;
       uv[k]=x+(x1-x)*j/cols;uv[k+1]=y+(y1-y)*i/rows;
     }
-    const area=(a,b,c)=>((pos[b]-pos[a])*(pos[c+1]-pos[a+1])-
-      (pos[c]-pos[a])*(pos[b+1]-pos[a+1]))*1024*1536;
+    const area=(mesh,a,b,c)=>(mesh[b]-mesh[a])*(mesh[c+1]-mesh[a+1])-
+      (mesh[c]-mesh[a])*(mesh[b+1]-mesh[a+1]);
     s.settings.hold=true;s.gesture('stretch',side);
     for(const target of ['profile-left','profile-right','front']){
       a.face(target);
@@ -47,13 +47,20 @@ test('cardigan side seams roll behind the ribs without turning a mesh triangle i
           a.cloth(uv[k],uv[k+1],pos,k);
         }
         const k=23*stride,span=pos[k+cols*2]-pos[k],mid=pos[k+cols];
+        const reverse=pos.slice();
         s.tailoring.wrap({cols,rows,baseUV:uv,deformedPos:pos});
         near(pos[k+cols],mid);
         if(a.deep>.95)assert.ok(pos[k+cols*2]-pos[k]<.9*span);
-        for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
+        const extent=s.tailoring.wrap({cols,rows,baseUV:uv,deformedPos:reverse},true);
+        near(reverse[k+cols],mid);
+        const edge=a.chest>0?k:k+cols*2,other=a.chest>0?k+cols*2:k;
+        near(reverse[other],pos[other]);
+        if(a.deep>.95)assert.ok((pos[edge]-reverse[edge])*Math.sign(a.chest)*1024>30);
+        for(let j=0;j<pos.length;j+=2)assert.ok(Math.abs(reverse[j]-pos[j])<=extent+1e-6);
+        for(const mesh of [pos,reverse])for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
           const i=r*stride+c*2;
-          if(Math.min(area(i,i+2,i+stride),area(i+stride+2,i+stride,i+2))<=0)
-            assert.fail([side,target,a.yaw,c,r].join('/'));
+          if(Math.min(area(mesh,i,i+2,i+stride),area(mesh,i+stride+2,i+stride,i+2))<=0)
+            assert.fail([mesh===pos?'trim':'side panel',side,target,a.yaw,c,r].join('/'));
         }
       }
       const paint=s.order(s.viewer.layers).map(l=>l.id),index=paint.indexOf(panel.id);
@@ -251,6 +258,58 @@ test('the unweighted knee softens after landing, followed by the shoulders witho
     for(let i=0;i<3*hz;i++)tick();
     near(p.settled,0);near(a.release,0);
   }
+});
+
+test('a gesture can take over a long step without dragging a loaded shoe home',()=>{
+  for(const [hz,tempo] of [[30,1.45],[60,1],[144,.5]])for(const side of ids)
+  for(const name of ['forward','backstep','step']){
+    const {s,a,tick}=controller(hz,tempo,side);
+    const [lead,fixed]=side==='L'?s.legs.sides:[...s.legs.sides].reverse();
+    const home=lead.world.slice(),other=fixed.world.slice();
+    s.settings.hold=true;
+    s.gesture(name,side);
+    for(let i=0;i<Math.ceil((s.action.duration*.54/tempo+.36)*hz);i++)tick();
+    assert.ok(lead.plant&&Math.hypot(lead.world[0]-home[0],lead.world[2]-home[2])>200);
+    const planted=lead.world.slice();
+    a.face(side==='L'?'profile-right':'profile-left');
+    s.gesture('braid',side);
+    let lifted=false,landed=false;
+    for(let i=0;i<Math.ceil(1.4*hz);i++){
+      tick();
+      assert.ok(fixed.plant&&s.action.t>0);
+      near(fixed.world[0],other[0],.1);near(fixed.world[2],other[2],.1);
+      if(!lead.plant){
+        if(!lifted)assert.ok(lead.sign*s.shift[0]<-15,'weight on the wrong foot');
+        lifted=true;
+        assert.equal(landed,false);
+      }else{
+        landed=lifted;
+        const target=landed?home:planted;
+        near(lead.world[0],target[0],.3);near(lead.world[2],target[2],.3);
+      }
+    }
+    assert.ok(landed&&s.action.name==='braid');
+  }
+});
+
+test('changing the next step mid-return keeps one landing and starts the latest cue',()=>{
+  const {s,tick}=controller(60,1,'L');
+  s.settings.hold=true;
+  s.gesture('forward','L');
+  for(let i=0;i<128;i++)tick();
+  s.gesture('step','R');
+  const returning=s.locomotion.handoff.returnStep;
+  assert.ok(returning);
+  for(let i=0;i<23;i++){tick();near(s.action.t,0);}
+  s.gesture('backstep','R');
+  assert.equal(s.locomotion.handoff.returnStep,returning);
+  for(let i=0;i<160;i++){
+    tick();
+    assert.ok(s.legs.sides.some(l=>l.plant));
+    if(s.action.t>0)assert.ok(s.legs.sides[0].plant);
+  }
+  assert.equal(s.action.name,'backstep');
+  assert.ok(s.legs.sides[1].plant&&s.legs.sides[1].depth<-230);
 });
 
 test('a side glance and a fixed or reduced-motion pivot remain grounded',()=>{

@@ -167,7 +167,7 @@
     }
     press(contact){
       this.grip={contact,start:[...this.W],position:[...this.W],dragging:false};
-
+      if(this.control)this.grip.anchor=root.ArmControl.gripPoint(this,contact);
     }
     release(){
       if(!this.grip)return;
@@ -186,7 +186,9 @@
       const arm=daily?root.DailyMotion.posture(stage,id,source,rest.map(a=>a/rad),t,quiet):source;
       const follow=stage.speaking&&!action&&!w?1:0;
       const restSway=(1.4*sin(t*1.74+s*.63)+.4*sin(t*2.9-s)+follow*(2+2*sin(t*4.4+s)))*scale;
-      const factor=daily?.42:action?1-.85*action.weight:1;
+      // A planted fingertip already moves with the skull and the hair guide.
+      // Fade only the idle wrist sway while the elbow completes its approach.
+      const factor=daily?.42*(1-(arm.fold?.progress||0)):action?1-.85*action.weight:1;
       // A compact half-length gesture sweeps forward, keeping a bent elbow
       // instead of sliding a straight arm horizontally out of the portrait.
       const close=stage.viewer.cameraMode==='bust'&&action?1:0;
@@ -271,10 +273,20 @@
       this.E=extend(S,a,this.length[0]);this.W=extend(this.E,b,this.length[1]);
       const lastB=this.beta;
       this.alpha=atan2(a[0],a[1]);this.beta=atan2(b[0],b[1]);this.gamma=g;
+      if(this.templeGoal){
+        const [side,length]=this.fingerPad;
+        const x=this.W[0]+sin(g)*length+s*side*cos(g);
+        const y=this.W[1]+cos(g)*length-s*side*sin(g);
+        this.templeDistance=hypot(x-this.templeGoal[0],y-this.templeGoal[1]);
+      }else this.templeDistance=Infinity;
       this.uScale=Math.max(.25,hypot(a[0],a[1]));
       this.fScale=Math.max(.27,hypot(b[0],b[1]));
       this.shape=shape;this.spread=spread;
-      if(grab){
+      if(grab?.anchor&&!grab.contact.local&&daily){
+        const c=grab.contact,k=grab.anchor;
+        c.liveU=c.grabU+(S[0]+a[0]*k.u+b[0]*k.f-k.x)/1024;
+        c.liveV=c.grabV+(S[1]+a[1]*k.u+b[1]*k.f-k.y)/1536;
+      }else if(grab){
         grab.contact.liveU=(this.W[0]+sin(this.gamma)*77)/1024;
         grab.contact.liveV=(this.W[1]+cos(this.gamma)*77)/1536;
       }
@@ -300,12 +312,15 @@
     interrupt(){
       if(!this.u)return;
       if(this.control){
-        const {q,roll,lift}=this.control;
+        const {q,roll,lift,foldName}=this.control;
         // Capture anatomical angles before selecting a new gesture. A
         // partially completed transition can itself be interrupted.
-        const sweep=Math.max(Math.abs(q[0]-this.rest[0]),Math.abs(q[1]-this.rest[1]));
-        this.control.blend={q:q.slice(),roll,lift,shape:this.shape,age:0,
-          duration:.24+.31*clamp(sweep/3.6,0,1)};
+        const sweep=Math.max(Math.abs(q[0]-this.rest[0]),Math.abs(arc(q[1],this.rest[1])));
+        // A raised wrist is released through the front even if the lift
+        // was entirely manual. Keep deliberately extended arms open.
+        const inside=root.ArmControl.foldsIn(this);
+        this.control.blend={q:q.slice(),roll,lift,inside,foldName,shape:this.shape,age:0,
+          duration:.24+(inside?.57:.31)*clamp(sweep/3.25,0,1)};
         return;
       }
       this.switchFrom={a:[...this.u],b:[...this.f],g:this.gamma,shape:this.shape};this.switchAge=0;

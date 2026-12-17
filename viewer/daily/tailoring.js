@@ -102,7 +102,11 @@
       const near=fade(.5-x*s/140);
       const neck=fade((y-607)/60)*fade((783-y)/73);
       const turn=plate?.62:1;
-      out[k]+=s*turn*(yoke*(16-9*edge)+shell*(15*near-7)*edge+neck*(8-15*edge))/1024;
+      // As the far edge recedes the yoke already foreshortens. Ease its
+      // second contraction before the upper placket would reverse direction.
+      const farRoll=s*s*(1-near);
+      out[k]+=s*turn*(yoke*(16-9*edge)+shell*(15*near-7)*edge+neck*(8-15*edge)
+        +farRoll*edge*(7*neck+3*shell))/1024;
       out[k+1]+=turn*((-x*s*.065+7*s*s*(1-edge))*yoke+neck*near*edge*s*s*6)/1536;
     }
     // Project the pleats around the pelvis, keeping the belt sewn down.
@@ -133,25 +137,38 @@
     // side seam on that row. Compressing both coordinates by the same
     // fraction keeps the weave tangent to the tilted placket. Both sides
     // keep positive width even as the far underarm goes behind the torso.
-    wrap({cols,rows,baseUV,deformedPos:pos}){
-      if(!this.chest)return;
+    wrap({cols,rows,baseUV,deformedPos:pos},sidePanel=false){
+      if(!this.chest)return 0;
       const from=Math.round(cols*(334-207)/608),to=Math.round(cols*(692-207)/608);
       const right=this.chest>0,turn=fade(Math.abs(this.chest)/.78);
+      const rise=clamp((right?this.L:this.R).weight/40);
+      const back=sidePanel?fade((Math.abs(this.chest)-.28)/.50)*(43+9*rise):0;
+      let extent=0;
       for(let r=0;r<=rows;r++){
         const start=r*(cols+1)*2,y=baseUV[start+1]*1536;
         const arc=turn*fade((y-687)/186);
         if(!arc)continue;
-        const far=arc*(.59+.17*fade((y-926)/204)),near=.16*arc;
+        const far=arc*(.59+.17*fade((y-926)/204)),near=.085*arc;
+        // Unroll the existing cable knit behind the near arm. The shoulder
+        // seam and front trim are fixed, the hem follows the pelvis.
+        const width=back*fade((y-703)/142)*(1-.60*fade((y-981)/290));
         for(let c=0;c<=cols;c++){
           if(c>=from&&c<=to)continue;
-          const k=start+2*c,p=start+2*(c<from?from:to),t=(c>to)===right?far:near;
+          const away=(c>to)===right;
+          const k=start+2*c,p=start+2*(c<from?from:to),t=away?far:near;
           pos[k]+=(pos[p]-pos[k])*t;
           pos[k+1]+=(pos[p+1]-pos[k+1])*t;
+          if(!away&&width){
+            const drape=width*fade(Math.abs(baseUV[k]-baseUV[p])*1024/86)/1024;
+            pos[k]+=right?-drape:drape;
+            extent=Math.max(extent,drape);
+          }
         }
       }
+      return extent;
     }
     vertex(l,u,v,out,k){
-      if(this.chest&&(l.sewn||l.id==='body_base'))
+      if(this.chest&&(l.sewn||l.id==='body_base'||l.part==='collar_bridge'))
         this.bodice(u*1024-514,v*1536,out,k,l.id==='body_base');
       const side=u-.5,d=Math.abs(side),b=side<0?this.L:this.R;
       if(v<.374||v>.726||(!l.sewn&&d>.278))return;

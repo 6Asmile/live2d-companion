@@ -12,6 +12,16 @@
   }
   root.addEventListener('avatar-ready',()=>{
     const v=root.avatar;
+    // Only inspect the active context on demand. No adapter data is sent.
+    const fps=$('fps-display');
+    fps.addEventListener('pointerenter',()=>{
+      const gl=v.gl;
+      fps.title='WebGL 2 · 浏览器未提供显卡型号';
+      if(!gl||gl.isContextLost())return;
+      const info=gl.getExtension('WEBGL_debug_renderer_info');
+      const model=info&&gl.getParameter(info.UNMASKED_RENDERER_WEBGL);
+      if(model)fps.title='WebGL 2 · '+model.replace(/^ANGLE \([^,]*,\s*/,'').replace(/\s*\(0x[\da-f]+\).*/i,'');
+    });
     $('stage-dock').addEventListener('click',e=>{
       const btn=e.target.closest('button[data-gesture],button[data-view]');
       if(!btn||btn.disabled)return;

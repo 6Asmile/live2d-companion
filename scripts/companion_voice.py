@@ -5,6 +5,7 @@ from functools import lru_cache
 import io
 import json
 import math
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -19,7 +20,31 @@ from model_health import OPENAI, ServiceError, classify
 WINDOWS = sys.platform == 'win32'
 POWERSHELL = (shutil.which('pwsh.exe') or shutil.which('powershell.exe')) if WINDOWS else None
 REMOTE = 'gpt-realtime-2.1-mini'
-CLOUD_VOICES = ['marin', 'cedar', 'alloy', 'coral']
+CLOUD_VOICES = ['marin', 'cedar', 'coral', 'shimmer', 'sage', 'alloy', 'ash', 'ballad', 'echo', 'verse']
+SPEECH_DEFAULTS = dict(asrModel='gpt-transcribe', asrLanguage='', ttsModel=REMOTE,
+                       narration='natural', pace='normal', buffering='balanced', renderScale='auto')
+
+
+def speech_preferences(data, previous=None):
+    # Model IDs may vary by project. Never take a destination, credential
+    # or arbitrary synthesis instructions from these fields.
+    result = {**SPEECH_DEFAULTS}
+    choices = {'narration': ('natural','soft','bright','calm'),
+               'pace': ('normal','slow','quick'), 'buffering': ('balanced','fast','smooth'),
+               'renderScale': ('auto','light')}
+    for key in result:
+        v = data.get(key, (previous or {}).get(key, result[key]))
+        if not isinstance(v, str):
+            raise ValueError('语音参数应为文本。')
+        v = v.strip()
+        if key in choices and v not in choices[key]:
+            raise ValueError('请检查朗读和播放选项。')
+        if key.endswith('Model') and not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}', v):
+            raise ValueError('请填写有效的语音模型 ID，不能填写网址。')
+        if key=='asrLanguage' and v and not re.fullmatch('[a-z]{2}', v):
+            raise ValueError('请选择转写语言。')
+        result[key] = v
+    return result
 LIMIT = threading.BoundedSemaphore(2)
 PROLOGUE = """
 $ErrorActionPreference = 'Stop'
@@ -87,7 +112,7 @@ def validate_voice(data, previous, provider, base):
             raise ValueError('请先配置 OpenAI API Key 或选择本机朗读。')
     if voice not in voice_options().get(source, []):
         voice = ''
-    return {'speechProvider': source, 'voiceId': voice}
+    return {'speechProvider': source, 'voiceId': voice, **speech_preferences(data, previous)}
 
 
 def pack_voice(blob, source):

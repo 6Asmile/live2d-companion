@@ -24,6 +24,9 @@ body.stage-enabled #app[data-light=map]:not(.bg-light,.bg-chroma){background:#21
   border:1px solid #fff6eb14;border-radius:10px;box-shadow:none;min-width:0;cursor:pointer;white-space:nowrap}
 #stage-dock .surface-grid button{justify-content:center}
 #stage-dock .acting-list button i{font:italic 15px/1.2 Georgia,serif;color:#f3c699}
+#stage-dock .acting-list [data-cue=spoken-turn]{grid-column:1/-1;padding-inline:10px}
+#stage-dock [data-cue=spoken-turn] svg{width:16px;height:16px;fill:none;stroke:#f3c699;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round}
+#stage-dock [data-cue=spoken-turn] span{margin-left:auto;font-size:11.5px;color:#d4c5d2}
 #stage-dock .acting-list button.daily-text{border-color:transparent;background:none;color:var(--rose);justify-content:center}
 #stage-dock #acting-hint{min-height:36px;margin:0;padding:0 1px;
   color:#bfaebe;font-size:11.5px;line-height:1.6;user-select:none}

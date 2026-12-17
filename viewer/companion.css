@@ -72,6 +72,20 @@ dialog p{font-size:12px;color:var(--text-dim);line-height:1.8;margin-bottom:18px
 .probe-buttons{margin-top:13px}
 .voice-prefs{margin-top:14px;border-top:1px solid #ffffff15}
 .voice-prefs label{flex:1;min-width:125px;margin-bottom:8px}
+#settings-dialog{width:min(510px,calc(100% - 24px));overscroll-behavior:contain}
+#settings-dialog [hidden]{display:none!important}
+#settings-dialog .speech-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#settings-dialog .speech-grid label{margin:0;min-width:0}
+#settings-dialog .speech-grid .wide{grid-column:1/-1}
+.voice-pairs{display:flex;align-items:center;flex-wrap:wrap;gap:6px;color:#ddc9d8;font-size:12px;padding:4px 0}
+.voice-pairs span{margin-right:auto}
+.voice-pairs button[aria-pressed=true]{color:#ffdacc;background:#593746;border-color:#efb5ad}
+.chat-tools button#voice-detail{flex:0 1 auto;white-space:normal;text-align:left;font-size:11px;padding:4px 0}
+.chat-tools #voice-detail:after{content:' ›';color:#ffc1ac}
+#settings-dialog .playback-settings{border-top:1px solid #ffffff16;padding-top:14px;margin-top:14px}
+#settings-dialog #asr-prefs label:first-child{flex:1.5}
+#settings-dialog .settings-field :is(input,select){box-sizing:border-box;min-width:0}
+@media(max-width:420px){#settings-dialog{padding:16px}#settings-dialog .speech-grid select{padding-inline:6px}}
 #check-result,#voice-hint{font-size:12px;color:var(--text-dim);line-height:1.65;overflow-wrap:anywhere}
 #check-result:not(:empty),#suggest-model{margin-top:10px}
 #suggest-model{color:#ffadd2}

@@ -15,6 +15,28 @@ function issue(e){
   if(e.name==='AbortError')return '';
   return e.message||'暂时无法启动语音。';
 }
+// Live is duplex. Deltas for the listener and speaker can alternate every
+// 200 ms. Keep a separate caption and pause boundary for each participant.
+export function appendCaption(session,msg,say){
+  const input=msg.type==='session.input_transcript.delta';
+  const role=input?'user':'assistant';
+  const last=session[role];
+  const gap=last&&Number.isFinite(msg.start_ms)&&Number.isFinite(last.end)
+    ?msg.start_ms-last.end:0;
+  const fresh=!last||!last.node.isConnected||gap>1200||
+    (gap>=640&&session.lastRole!==role&&/[。！？!?…]\s*$/.test(last.node.textContent));
+  if(fresh){
+    if(!msg.delta.trim())return null;
+    session[role]={node:say('',input)};
+  }
+  const row=session[role];
+  const text=(row.node.textContent+msg.delta).trimStart()
+    .replace(/([\u3400-\u9fff])\s+(?=[\u3400-\u9fff，。！？、,.!?])/gu,'');
+  row.node.textContent=text;
+  row.end=Number.isFinite(msg.end_ms)?Math.max(row.end||0,msg.end_ms):row.end;
+  session.lastRole=role;
+  return {input,fresh,text};
+}
 export function mountVoiceInput({host,voice,status,err,stop,config,say}){
   const key=$('ptt'),call=$('call'),text=$('chat-input');
   let consent=false,current=null,pending=null,live=null,finishing=null;
@@ -34,7 +56,7 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
   async function transcribe(blob){
     const c=pending=new AbortController();
     const timer=setTimeout(()=>c.abort(),41000);
-    key.disabled=true;$('stop-reply').disabled=false;status('识别中…');
+    key.disabled=true;$('stop-reply').disabled=false;status('识别中…');host.capture('thinking');
     try{
       const response=await fetch('/api/studio/transcribe',{method:'POST',body:blob,
         headers:{'X-Studio-Voice':'confirmed'},signal:c.signal});
@@ -46,7 +68,7 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
       text.dispatchEvent(new Event('input',{bubbles:true}));
       text.focus();status('可修改后发送');
     }catch(e){
-      if(pending===c)status('');
+      if(pending===c){status('');host.capture('idle');}
       if(pending===c)err(e.name==='AbortError'?'转写超时，请重试。':issue(e));
     }finally{
       clearTimeout(timer);
@@ -63,7 +85,7 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
       r.recorder.stop();
     }
     stopTracks(r.stream);
-    if(cancel)status('已取消录音');
+    if(cancel){status('已取消录音');host.capture('idle');}
     else if(!r.recorder)status('准备就绪');
   }
   async function start(e){
@@ -94,10 +116,10 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
         finishing=null;
         if(r.cancelled)return;
         const audio=new Blob(r.chunks,{type});
-        if(!audio.size||r.length<260){status('录音太短，请重试');return}
+        if(!audio.size||r.length<260){status('录音太短，请重试');host.capture('idle');return}
         transcribe(audio);
       };
-      r.start=performance.now();rec.start();status('录音中 · 上滑取消');
+      r.start=performance.now();rec.start();status('录音中 · 上滑取消');host.capture('listening');
       r.timer=setTimeout(()=>{if(r===current)finish(!!r.discard)},60000);
     }catch(ex){if(current===r){finish(true);err(issue(ex))}}
   }
@@ -127,9 +149,11 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
     if(session.monitor)session.monitor.srcObject=null;
     session.dc?.close();session.pc?.close();
     if(live===session){
-      live=null;voice.live=false;host.setMouth(0);
+      live=null;
+      if(!session.closing){voice.live=false;host.setMouth(0);host.endCall();}
       call.classList.remove('on');call.querySelector('span').textContent='实时通话';
-      key.disabled=false;call.disabled=false;$('stop-reply').disabled=true;
+      key.disabled=false;call.disabled=false;
+      if(!voice.busy)$('stop-reply').disabled=true;
       status(reason);
     }
   }
@@ -139,7 +163,7 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
     if(!s.closing&&canClose){
       s.closing=true;
       for(const t of s.stream?.getTracks()||[])t.enabled=false;
-      s.remote?.disconnect();voice.live=false;host.setMouth(0);
+      s.remote?.disconnect();voice.live=false;host.setMouth(0);host.endCall();
       status('正在挂断…');call.disabled=true;
       try{s.dc.send(JSON.stringify({type:'session.close'}))}catch{}
       s.endTimer=setTimeout(()=>clean(s,'已挂断，最终用量未确认'),2200);
@@ -175,17 +199,14 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
       dc.onmessage=e=>{
         if(s!==live)return;
         let msg;try{msg=JSON.parse(e.data)}catch{return}
+        if(s.closing&&msg.type!=='session.closed'&&msg.type!=='error')return;
         if(msg.type==='session.started'){s.started=true;clearTimeout(s.timer);status('通话中 · GPT 合成语音')}
         if(msg.type==='session.closed'){clean(s);return}
         if(msg.type==='error'){err('通话服务返回错误，请稍后重试。');clean(s);return}
         if(['session.input_transcript.delta','session.output_transcript.delta'].includes(msg.type)&&typeof msg.delta==='string'){
-          const input=msg.type.includes('input_');
-          const role=input?'user':'assistant';
-          const last=s[role];
-          if(!last||msg.start_ms-last.end>1200||!last.node.isConnected){
-            s[role]={node:say('',input),end:msg.end_ms};
-          }
-          s[role].node.textContent+=msg.delta;s[role].end=msg.end_ms;
+          const caption=appendCaption(s,msg,say);
+          if(!caption)return;
+          host.transcript(caption.text,caption.input,caption.fresh);
           $('chat-messages').scrollTop=$('chat-messages').scrollHeight;
         }
       };
@@ -212,11 +233,14 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
   };
   function suspend(){
     finish(true);
-    if(finishing){finishing.cancelled=true;finishing=null}
-    if(pending){pending.abort();pending=null;key.disabled=false;$('stop-reply').disabled=true;status('已取消识别')}
-    if(live)hangup();
+    if(finishing){finishing.cancelled=true;finishing=null;host.capture('idle');}
+    if(pending){
+      pending.abort();pending=null;key.disabled=false;$('stop-reply').disabled=true;
+      status('已取消识别');host.capture('idle');
+    }
+    if(live)hangup(true);
   }
   document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend()});
   window.addEventListener('pagehide',()=>{suspend();hangup(true)});
-  return {suspend,get recording(){return !!current},get calling(){return !!live}};
+  return {suspend,get recording(){return !!(current||finishing||pending)},get calling(){return !!live}};
 }

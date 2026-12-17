@@ -54,6 +54,11 @@
   uniform vec2 u_camOffset;
   uniform float u_camZoom;
   uniform vec2 u_charAspect;
+  uniform int u_feature;
+  uniform float u_profileExtent;
+  uniform vec4 u_lipAxis;
+  uniform float u_lipEdge[17];
+  out float v_lipGap;
   out vec2 v_uv;
   void main() {
     vec2 centered = (a_pos + u_cast - vec2(0.5, 0.5)) * vec2(u_charAspect.x, -1.0);
@@ -62,12 +67,20 @@
     vec2 ndc = vec2(world.x / screenAspect, world.y) * 2.0;
     gl_Position = vec4(ndc, 0.0, 1.0);
     v_model = a_pos * vec2(1024.0,1536.0);
+    v_lipGap=8.;
+    if(u_feature==6&&u_profileExtent>.56){
+      vec2 d=v_model-u_lipAxis.xy;
+      float i=clamp(dot(d,vec2(-u_lipAxis.w,u_lipAxis.z))*sign(u_lipAxis.z)*.25,0.,16.);
+      int k=min(int(i),15);
+      v_lipGap=mix(u_lipEdge[k],u_lipEdge[k+1],i-float(k))-dot(d,u_lipAxis.zw);
+    }
     v_uv = a_uv;
     v_poseUV = vec4(a_turnUV, a_flexUV);
   }`;
 
   const FRAG_SRC = `#version 300 es
   precision highp float;
+  precision highp int;
   in vec2 v_uv;
   uniform sampler2D u_tex;
   uniform sampler2D u_turnTex;
@@ -90,6 +103,16 @@
   uniform vec4 u_faceFrame;
   uniform vec2 u_faceLight;
   uniform vec4 u_depthCut;
+  // Posed hands and shoes need the full program. Static UV surfaces share
+  // one set of paint rules with the atlas branches removed at link time.
+  #if defined(SKULL_MESH) || defined(BODY_MESH)
+    #define u_poseMix vec3(0.)
+    #define u_thread vec3(0.)
+    #define u_maskThreshold 0.
+  #endif
+  #ifdef SKULL_MESH
+    #define u_sheen 0.
+  #endif
   ${window.DailyProfile.shader}
   ${window.DailyLight.chunk}
   out vec4 outColor;
@@ -101,6 +124,10 @@
     // Filter and composite associated alpha. Bilinear and mip samples should
     // never pull the hidden RGB of neighbouring transparent texels on screen.
     vec2 texUV=(v_uv-u_textureRect.xy)/u_textureRect.zw;
+    #ifdef BODY_MESH
+    vec4 tex=texture(u_tex,texUV,u_shadow>0.?1.5:0.);
+    if(u_turnMask.w>0.)tex*=smoothstep(.18,.268,v_uv.y);
+    #else
     vec4 tex = sampleProfile(texUV, u_shadow > 0.0 ? 1.5 : 0.0);
     if(u_profileSweep.w!=0.)tex*=hairExposure(v_model);
     if(u_turnMask.x!=0.)tex=frontSkin(tex,texUV);
@@ -109,6 +136,7 @@
     if(u_turnMask.z!=0.)tex*=1.-u_turnMask.z*(1.-smoothstep(464.,551.,v_uv.y*1536.));
     if(u_turnMask.w>0.)tex*=smoothstep(.18,.268,v_uv.y);
     if(u_turnMask.w<0.)tex*=napeCoverage(texUV);
+    #endif
     if(u_maskThreshold>0.0){
       // Filter the small painted eye masks in source space, before
       // stencil writes. Average premultiplied colour and alpha together.
@@ -179,12 +207,16 @@
       float d=u_depthCut.z*(v_model.x-u_depthCut.x)-u_depthCut.w-h*(75.-38.*h);
       // Wisps slip behind the shoulder tip first. A vertical sleeve
       // cut would remove most of a narrow lock in a single frame.
-      bool lock=abs(u_depthCut.z)>1.;
-      if(lock)d=.5*u_depthCut.z*(v_model.x-u_depthCut.x)+.64*(u_depthCut.y-v_model.y)-u_depthCut.w;
-      float pixel=lock?17.:clamp(fwidth(d),1.,4.);
+      bool temple=abs(u_depthCut.z)>2.,lock=abs(u_depthCut.z)>1.;
+      if(temple)d=sign(u_depthCut.z)*(v_model.x-u_depthCut.x)+.23*(v_model.y-u_depthCut.y)-u_depthCut.w;
+      else if(lock)d=.5*u_depthCut.z*(v_model.x-u_depthCut.x)+.64*(u_depthCut.y-v_model.y)-u_depthCut.w;
+      float pixel=temple?11.:lock?17.:clamp(fwidth(d),1.,4.);
       tex*=smoothstep(-pixel,pixel,d);
     }
-    if(u_eyePlane.x!=0.)tex*=smoothstep(-.6,.86,dot(u_eyePlane,vec3(v_model,1.)));
+    #if !defined(SKULL_MESH) && !defined(BODY_MESH)
+      if(u_eyePlane.x!=0.)tex*=smoothstep(-.6,.86,dot(u_eyePlane,vec3(v_model,1.)));
+      if(u_feature==6&&u_profileExtent>.56)tex=lipOcclusion(tex);
+    #endif
     float a = tex.a * u_opacity;
     // Low-alpha mip fringes can round to zero in the resolved framebuffer.
     // Do not allow those samples to punch holes in the iris stencil.
@@ -195,6 +227,7 @@
       // receiver alpha even on partially covered silhouette samples.
       outColor = vec4(vec3(.47,.71,.78)*coverage,0.0);
     } else {
+      #if !defined(HAIR_MESH) && !defined(BODY_MESH)
       if (u_faceLight.x != 0.0 || u_faceLight.y > 0.0) {
         // Sample the original face UV so the terminator follows the moving
         // cheek and jaw. Never tint the eyes, mouth, hair or transparency.
@@ -214,6 +247,7 @@
         shade*=1.-smoothstep(.356,.49,abs(u_turnMask.x));
         tex.rgb *= vec3(1.0)-shade*vec3(.085,.203,.251);
       }
+      #endif
       if (abs(u_sheen) > .001) {
         // Follow the painted silk folds. Slightly adjust their local contrast
         // as they tilt in the key light. No periodic stripe or alpha change.
@@ -252,36 +286,93 @@
     const sh = gl.createShader(type);
     gl.shaderSource(sh, src);
     gl.compileShader(sh);
-    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
-      throw new Error(gl.getShaderInfoLog(sh));
-    }
     return sh;
   }
 
-  function createProgram(gl, vsSrc, fsSrc) {
-    const prog = gl.createProgram();
-    gl.attachShader(prog, compileShader(gl, gl.VERTEX_SHADER, vsSrc));
-    gl.attachShader(prog, compileShader(gl, gl.FRAGMENT_SHADER, fsSrc));
-    gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-      throw new Error(gl.getProgramInfoLog(prog));
+  // Queue all links together and share the vertex shader. Do not stall on
+  // link status or uniform reflection before the artwork starts decoding.
+  function queuePaint(gl){
+    const vs=compileShader(gl,gl.VERTEX_SHADER,VERT_SRC);
+    function link(src){
+      const program=gl.createProgram(),fs=compileShader(gl,gl.FRAGMENT_SHADER,src);
+      gl.attachShader(program,vs);gl.attachShader(program,fs);
+      gl.linkProgram(program);
+      gl.deleteShader(fs); // retained until its attached program is deleted
+      return program;
     }
-    return prog;
+    const programs={main:link(FRAG_SRC),wire:link(WIRE_FRAG_SRC)};
+    if(window.DailyWardrobe){
+      const variant=flags=>link(FRAG_SRC.replace('#version 300 es','#version 300 es\n#define '+flags));
+      programs.hair=variant('SKULL_MESH\n#define HAIR_MESH');
+      programs.face=variant('SKULL_MESH\n#define FACE_MESH');
+      programs.body=variant('BODY_MESH');
+    }
+    gl.deleteShader(vs);
+    return programs;
+  }
+  function linked(gl,program){
+    if(gl.getProgramParameter(program,gl.LINK_STATUS))return program;
+    const errors=gl.getAttachedShaders(program).map(s=>gl.getShaderInfoLog(s)).filter(Boolean);
+    throw new Error(errors.join('\n')||gl.getProgramInfoLog(program)||'着色器初始化失败');
+  }
+  function materialPass(gl,program){
+    const u={};
+    for(const name of ['resolution','camOffset','camZoom','charAspect','opacity','clipUV','profileSweep','hairRow','profileViews','turnMask','eyePlane','depthCut',
+        'maskThreshold','textureRect','tex','cast','shadow','faceFrame','faceLight','pressure','skinContact','sheen','turnTex','flexTex','poseMix','thread','edgeA','edgeB','edgeC',...DailyLight.uniforms]){
+      u[name]=gl.getUniformLocation(program,'u_'+name);
+    }
+    gl.useProgram(program);
+    for(const [unit,key] of ['tex','turnTex','flexTex','edgeA','edgeB','edgeC'].entries())
+      gl.uniform1i(u[key],unit);
+    return {program,u};
+  }
+
+  function bindPaint(viewer){
+    const {gl,paintQueue:q}=viewer;
+    if(!q)return;
+    viewer.wireProg=linked(gl,q.wire);
+    viewer.standardPass=materialPass(gl,linked(gl,q.main));
+    if(q.hair){
+      try{
+        for(const program of [q.hair,q.face,q.body])linked(gl,program);
+        viewer.hairPass=materialPass(gl,q.hair);
+        viewer.facePass=materialPass(gl,q.face);
+        viewer.bodyPass=materialPass(gl,q.body);
+      }catch(error){
+        for(const program of [q.hair,q.face,q.body])gl.deleteProgram(program);
+        viewer.hairPass=viewer.facePass=viewer.bodyPass=null;
+        console.warn('已切回通用绘制程序',error);
+      }
+    }
+    gl.useProgram(q.main);
+    viewer.texProg=q.main;
+    viewer.uniforms=viewer.standardPass.u;
+    viewer.paintQueue=null;
   }
 
   // Only omit completely transparent *draw* cells. Preserve the rectangular
   // vertex array for picking, constraints, wireframe and fold checks. Use
   // source resolution and leave a gutter for bilinear + mipmap filtering.
   const cellMasks=new WeakMap();
+  function samplingContext(width,height){
+    // Picking and culling are CPU reads only. Never attach a composited
+    // canvas to the frame or change the source's downsampling algorithm.
+    const options={willReadFrequently:true};
+    if(typeof OffscreenCanvas==='function'){
+      const ctx=new OffscreenCanvas(width,height).getContext('2d',options);
+      if(ctx)return ctx;
+    }
+    const cv=document.createElement('canvas');
+    cv.width=width;cv.height=height;
+    return cv.getContext('2d',options);
+  }
   function visibleCells(img, cols, rows) {
     // Several sleeve, sock and jacket passes share one decoded source.
     // A replacement PNG is a different image and gets its own mask.
     const saved=cellMasks.get(img);
     if(saved&&saved.cols===cols&&saved.rows===rows)return saved.mask;
     const w=img.width,h=img.height;
-    const cv=document.createElement('canvas');
-    cv.width=w;cv.height=h;
-    const ctx=cv.getContext('2d',{willReadFrequently:true});
+    const ctx=samplingContext(w,h);
     ctx.drawImage(img,0,0);
     const pixels=ctx.getImageData(0,0,w,h).data;
     const mask=new Uint8Array(cols*rows);
@@ -302,8 +393,8 @@
     return mask;
   }
 
-  function buildMesh(gl, cols, rows, bbox, croppedImage, clip) {
-    const mask=croppedImage && cols*rows>=400 ? visibleCells(croppedImage,cols,rows) : null;
+  function buildMesh(gl, cols, rows, bbox, croppedImage, clip, presetMask) {
+    const mask=presetMask||(croppedImage && cols*rows>=400 ? visibleCells(croppedImage,cols,rows) : null);
     const [u0, v0, u1, v1] = bbox || [0, 0, 1, 1];
     const vertCount = (cols + 1) * (rows + 1);
     const baseUV = new Float32Array(vertCount * 2);
@@ -399,10 +490,7 @@
   // 构建轻量 Alpha 命中图（用于精准区分空白区域拖拽 vs 人物不同部位拖拽）
   function buildAlphaMap(img, aspect, w=160) {
     const h = Math.round(w / aspect);
-    const cv = document.createElement('canvas');
-    cv.width = w;
-    cv.height = h;
-    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    const ctx=samplingContext(w,h);
     ctx.drawImage(img, 0, 0, w, h);
     const data = ctx.getImageData(0, 0, w, h).data;
     const alpha = new Uint8Array(w * h);
@@ -473,27 +561,44 @@
   let inFlight = 0;
   function drainTextures() {
     while (inFlight < 4 && textureQueue.length) {
-      const {src,resolve,reject,live} = textureQueue.shift();
+      const {src,resolve,reject,live,atlas} = textureQueue.shift();
       if (!live()) { resolve(null); continue; }
       ++inFlight;
-      decodeImage(src).catch(async error => {
-        if (!live()) return null;
-        await new Promise(done => setTimeout(done, 120));
-        return decodeImage(src);
-      }).then(resolve,reject).finally(() => { --inFlight; drainTextures(); });
+      // Free the download slot on load. The browser can decode this PNG
+      // while fetching the next one. The caller still awaits both.
+      requestImage(src,atlas).finally(()=>{--inFlight;drainTextures();})
+        .then(img=>img.decode?img.decode().then(()=>img):img).then(resolve,reject);
     }
   }
-  function loadImage(src, live=()=>true) {
-    return new Promise((resolve,reject) => {
-      textureQueue.push({src,live,resolve,reject});
+  function loadImage(src, live=()=>true, atlas='') {
+    const request=mode=>new Promise((resolve,reject) => {
+      textureQueue.push({src,live,resolve,reject,atlas:mode});
       drainTextures();
     });
+    return request(atlas).catch(async()=>{
+      if(!live())return null;
+      // Keep the original image path for unsupported bitmap options,
+      // failed decodes and transient local network errors.
+      await new Promise(done=>setTimeout(done,120));
+      return request('');
+    });
   }
-  function decodeImage(src) {
+  async function requestImage(src,atlas) {
+    // Only the four profile sheets and the packed normal map can bypass
+    // HTMLImageElement. Downscaled picking masks on the rest (including
+    // the signed hand and shoe outlines) must use the original sampler.
+    if(atlas&&window.createImageBitmap){
+      const res=await fetch(src);
+      if(!res.ok)throw Error('Failed to load '+src);
+      // WebGL ignores unpack flags for ImageBitmap. Roughness is data,
+      // not opacity, so multiplying the normal by alpha would corrupt it.
+      return createImageBitmap(await res.blob(),atlas==='data'?
+        {premultiplyAlpha:'none',colorSpaceConversion:'none'}:{premultiplyAlpha:'premultiply'});
+    }
     return new Promise((resolve, reject) => {
       const img = new Image();
       img.crossOrigin = 'anonymous';
-      img.onload = () => img.decode().then(()=>resolve(img),reject);
+      img.onload = () => resolve(img);
       img.onerror = () => reject(new Error('Failed to load ' + src));
       img.src = src;
     });
@@ -510,17 +615,22 @@
     for(const layer of profiles){
       const key=layer.pigment;
       if(sources.has(key))continue;
-      sources.set(key,Promise.all([loadImage(key,live),picks]).then(([img,map])=>{
-        if(!live())return null;
-        const {y,rows}=tiles[layer.profile];
-        // Match the offline strip's even row count. An odd fallback
-        // height would sample across the seam between 55 and 90 degrees.
-        const w=picker?.width||320;
-        const alphaMap=map&&y>=0&&rows>0&&y+rows<=map.h?
-          {w:map.w,h:rows,alpha:map.alpha.subarray(y*map.w,(y+rows)*map.w)}:
-          buildAlphaMap(img,rows?w/rows:img.width/img.height,w);
-        prepared.set(img,{alphaMap,texture:createTextureFromImage(gl,img)});
-        return img;
+      sources.set(key,Promise.all([loadImage(key,live,'color'),picks]).then(([img,map])=>{
+        try{
+          if(!live())return null;
+          const {y,rows}=tiles[layer.profile];
+          // Match the offline strip's even row count. An odd fallback
+          // height would sample across the seam between 55 and 90 degrees.
+          const w=picker?.width||320;
+          const alphaMap=map&&y>=0&&rows>0&&y+rows<=map.h?
+            {w:map.w,h:rows,alpha:map.alpha.subarray(y*map.w,(y+rows)*map.w)}:
+            buildAlphaMap(img,rows?w/rows:img.width/img.height,w);
+          // Only the shared texture, dimensions and pick strip survive
+          // the upload. No deferred sleeve or hair mesh reads these pixels.
+          const size={width:img.width,height:img.height};
+          prepared.set(size,{alphaMap,texture:createTextureFromImage(gl,img)});
+          return size;
+        }finally{img?.close?.();}
       }));
     }
   }
@@ -528,20 +638,20 @@
   // The wardrobe shares images across left and right meshes. Keep original
   // decoded sources available, but avoid allocating a texture, pick mask,
   // signed contour and vertex buffers for every outfit at the loading screen.
-  function layerResource(gl,descriptor,img,aspect,materials,defer) {
-    const layer={...descriptor,visible:descriptor.visible!==false,opacity:1,
-      texels:img.width*img.height};
+  function layerResource(gl,descriptor,img,aspect,materials,defer,existing) {
+    const layer=existing||{...descriptor,visible:descriptor.visible!==false,opacity:1};
+    layer.texels=img.width*img.height;
     function prepare(){
       if(!materials.has(img))materials.set(img,{
         alphaMap:layer.procedural?null:buildAlphaMap(img,layer.cropped?img.width/img.height:aspect,layer.viewAtlas?320:160),
         texture:createTextureFromImage(gl,img)
       });
       const {texture,alphaMap}=materials.get(img);
-      // A profile cel uses both UV directions. A mask culled from the
-      // left-facing sheet would remove triangles from its right counterpart.
+      // Retain the union of both UV directions and both profile stops.
       const mesh=buildMesh(gl,layer.cols,layer.rows,layer.bbox,
         layer.cropped&&!layer.profile&&!layer.procedural&&!window.DailyForms?.active(layer)?img:null,
-        layer.profile==='cap'||layer.part==='celeste_panels'?layer.clipUV:null);
+        layer.profile==='cap'||layer.part==='celeste_panels'?layer.clipUV:null,
+        layer.viewAtlas?DailyProfile.atlasCells(layer,alphaMap):null);
       if(layer.viewAtlas)DailyProfile.register(gl,layer,mesh);
       window.DailyForms?.register(gl,layer,mesh,alphaMap);
       for(const [key,value] of Object.entries({mesh,alphaMap,texture}))
@@ -606,21 +716,12 @@
         stencil: true,
         premultipliedAlpha: true,
       });
-      if (!this.gl) {
-        alert('当前浏览器不支持 WebGL2');
-        return;
-      }
+      if (!this.gl) return;
 
       this.stencilBits=this.gl.getParameter(this.gl.STENCIL_BITS);
       this.hasStencil=this.stencilBits>=3;
       this.rigOptions={keys:true,parallax:true,shadows:true,gaze:true,hair:true,body:true,cloth:true,touch:true,speech:true,contactShadows:true,inspect:false};
-      this.texProg = createProgram(this.gl, VERT_SRC, FRAG_SRC);
-      this.wireProg = createProgram(this.gl, VERT_SRC, WIRE_FRAG_SRC);
-      this.uniforms={};
-      for(const name of ['resolution','camOffset','camZoom','charAspect','opacity','clipUV','profileSweep','profileViews','turnMask','eyePlane','depthCut',
-          'maskThreshold','textureRect','tex','cast','shadow','faceFrame','faceLight','pressure','skinContact','sheen','turnTex','flexTex','poseMix','thread','edgeA','edgeB','edgeC',...DailyLight.uniforms]){
-        this.uniforms[name]=this.gl.getUniformLocation(this.texProg,'u_'+name);
-      }
+      this.paintQueue=queuePaint(this.gl);
 
       this.toggles = {
         dragFollow: true,
@@ -758,6 +859,26 @@
       });
       this.initUI();
       this.bindEvents();
+      this.canvas.addEventListener('webglcontextlost',event=>{
+        // Keep the UI, dialogue, pose and layer identities. The browser
+        // can restore this canvas only if the loss event is cancelled.
+        event.preventDefault();
+        this.graphicsPaused=true;
+        this.loadTicket=(this.loadTicket||0)+1;
+        if(this.contact||this.pointer.pointerId!=null)this.cancelInteraction();
+        this.showBadge('画面恢复中…');
+      });
+      this.canvas.addEventListener('webglcontextrestored',()=>{
+        this.paintQueue=queuePaint(this.gl);
+        this.relief=null;
+        this.sizeSurface();
+        const requested=this.pendingCharacter;
+        const id=requested||this.currentChar?.id;
+        if(id)this.loadCharacter(id,!requested).catch(error=>{
+          this.showBadge('画面恢复失败，请重新选择角色');
+          console.error(error);
+        });
+      });
       this.resize();
       window.addEventListener('resize', () => this.resize());
 
@@ -850,29 +971,33 @@
         originals.set(layer,{texture,alphaMap,mesh,texels});
         Object.assign(layer,props);
       }
-      this.fitted={originals,textures};
+      // Locally imported PNGs can outlive their temporary blob URLs.
+      this.fitted={originals,textures,images:new Map(images)};
     }
 
-    async loadCharacter(charId) {
-      window.dispatchEvent(new Event('avatar-manual-control'));
-      const overlay = document.getElementById('loading-overlay');
-      const loadText = document.getElementById('loading-text');
-      overlay.classList.remove('hidden');
-
+    async loadCharacter(charId,restore=false) {
       const cfg = window.CHARACTERS.find((c) => c.id === charId);
       if (!cfg) return;
-      this.performancePlayer?.stop(true);
+      if(!restore)this.pendingCharacter=charId;
+      if(this.gl.isContextLost())return;
       const ticket=this.loadTicket=(this.loadTicket||0)+1;
-      this.cancelInteraction();
-      this.vowel.value='a';
-      document.getElementById('vowel-row').hidden=cfg.rigVersion!==2;
-      this.manualOverride.clear();
-      Object.assign(this.params, EXPRESSIONS.normal, {bodyX:0,bodyZ:0,gazeX:0,gazeY:0});
-      for(const k of Object.keys(this.prevState)) this.prevState[k]=0;
-      this.voice?.pause();
-      this.voice=null;
-      this.voiceEnvelope=null;
-      loadText.textContent = '正在加载 '+cfg.name+' 分层贴图与网格...';
+      const overlay = document.getElementById('loading-overlay');
+      const loadText = document.getElementById('loading-text');
+      if(!restore){
+        window.dispatchEvent(new Event('avatar-manual-control'));
+        overlay.classList.remove('hidden');
+        this.performancePlayer?.stop(true);
+        this.cancelInteraction();
+        this.vowel.value='a';
+        document.getElementById('vowel-row').hidden=cfg.rigVersion!==2;
+        this.manualOverride.clear();
+        Object.assign(this.params, EXPRESSIONS.normal, {bodyX:0,bodyZ:0,gazeX:0,gazeY:0});
+        for(const k of Object.keys(this.prevState)) this.prevState[k]=0;
+        this.voice?.pause();
+        this.voice=null;
+        this.voiceEnvelope=null;
+        loadText.textContent = '正在加载 '+cfg.name+' 分层贴图与网格...';
+      }
       // No meshes or stage state are published until the entire load wins.
       const useStage=window.AsunaStageRig?.preset(cfg);
       const originals=cfg.rigVersion===2 && !this.hasStencil ? HeadRig.mergedEyes(cfg) : cfg.layers;
@@ -882,7 +1007,7 @@
       // boots and knees). Decode, upload and release each image only once.
       const gl=this.gl,sourceMap=new Map(),prepared=new Map();
       let abandoned=false;
-      const live=()=>!abandoned&&ticket===this.loadTicket;
+      const live=()=>!abandoned&&ticket===this.loadTicket&&!gl.isContextLost();
       if(useStage&&window.ProfileViews)
         preloadProfiles(gl,defs.filter(l=>l.viewAtlas),sourceMap,live,prepared);
       const sources=defs.map(l=>{
@@ -891,29 +1016,64 @@
           l.procedural==='floor'?AsunaStageRig.shade():loadImage(key,live));
         return sourceMap.get(key);
       });
-      const envelope=cfg.voice?fetch(cfg.voice.envelope).then(r=>{
+      const envelope=cfg.voice&&!restore?fetch(cfg.voice.envelope).then(r=>{
         if(!r.ok)throw new Error('语音分析文件载入失败');
         return r.json();
       }):null;
       let images,voiceData,relief;
       try {
-        [images,voiceData,relief]=await Promise.all([Promise.all(sources),envelope,
-          useStage&&!this.relief?loadImage('assets/asuna/daily/relief.png',live):null]);
+        const material=useStage&&!this.relief?
+          loadImage('assets/asuna/daily/relief.png',live,'data').then(img=>{
+            if(live())relief=img;
+            else img?.close?.();
+          }):null;
+        [images,voiceData]=await Promise.all([Promise.all(sources),envelope,material]);
+        if(live()){
+          bindPaint(this);
+          if(relief)this.relief=DailyLight.upload(gl,relief);
+        }
       } catch(error) {
+        abandoned=true;
         if(ticket===this.loadTicket){
+          this.pendingCharacter=null;
           overlay.classList.add('hidden');
           this.showBadge('加载失败 · '+error.message,4);
         }
         return;
       } finally {
+        relief?.close?.();
         // Reject late decodes too, including after a failed voice/cloth load.
         if(!images||!live()){
-          abandoned=true;
           for(const m of prepared.values())gl.deleteTexture(m.texture);
         }
       }
       if(!live())return;
-      this.restoreGarments();
+      if(restore){
+        // Reinstall the buffers and lazy getters on the same objects.
+        // Draw passes, picked layers and the drawer retain these references.
+        const previous=this.layers.concat(this.stage?.extras||[]);
+        const custom=this.fitted?.images;
+        this.fitted=null;
+        const materials=new WeakMap(prepared);
+        defs.forEach((d,i)=>layerResource(gl,d,images[i],cfg.aspect,materials,
+          !!previous[i].prepare,previous[i]));
+        const face=useStage&&this.layers.find(l=>l.id==='head_base');
+        if(face)DailyProfile.prepareFace(face.mesh);
+        if(custom)this.replaceGarments(custom);
+        this.lastFrameTime=performance.now();
+        this.graphicsPaused=false;
+        this.showBadge('画面已恢复',1.2);
+        return;
+      }
+      this.pendingCharacter=null;
+      if(this.graphicsPaused){
+        // A reset interrupted a model change. All old GPU handles are
+        // already invalid, so there is nothing left to delete.
+        this.fitted=null;
+        this.layers=[];
+        this.stage=null;
+        this.graphicsPaused=false;
+      }else this.restoreGarments();
       const released=new Set();
       for(const l of [...this.layers,...(this.stage?.extras||[])]){
         if(l.prepare)continue;
@@ -923,7 +1083,6 @@
         if(l.mesh.flowBuf)gl.deleteBuffer(l.mesh.flowBuf);
         for(const name of ['posBuf','uvBuf','triEbo','wireEbo'])gl.deleteBuffer(l.mesh[name]);
       }
-      if(relief)this.relief=DailyLight.upload(gl,relief);
       this.currentChar=cfg;
       this.hairRig=cfg.headRig&&cfg.garmentRig?new HairRig(cfg):null;
       this.garmentRig=cfg.garmentRig?new GarmentRig(cfg):null;
@@ -1232,7 +1391,9 @@
       this.motion.name=null;
       if(this.voice){this.voice.pause();this.voice.currentTime=0;}
       if (value) this.manualOverride.clear();
-      this.conversation=value?{state:value.state,emotion:value.emotion,mouth:0,shape:0}:null;
+      const keep=this.conversation?.state==='speaking'&&value?.state==='speaking';
+      this.conversation=value?{...(keep?this.conversation:{mouth:0,shape:0}),
+        state:value.state,emotion:value.emotion}:null;
       if(value?.state!=='speaking')this.articulation.reset();
       this.activeExpr=value?'conversation':'normal';
       this.exprTarget={...EXPRESSIONS.normal};
@@ -1247,16 +1408,24 @@
       this.presence.refocused = true;
     }
 
-    setConversationMouth(value,shape=0) {
+    setConversationMouth(value,shape=0,prosody=null) {
       if(!this.conversation)return;
       this.conversation.mouth=clamp(value,0,1);
       this.conversation.shape=clamp(shape,-1,1);
+      this.conversation.prosody=prosody;
     }
 
-    playConversationGesture(name,intensity=.5,duration=1.4,delay=0) {
-      if (this.pointer.headDrag) return;
-      if(this.stage?.gesture(name,this.stage.settings?.side||'R','conversation',delay))return;
-      if(['nod','tilt'].includes(name))this.conversationGesture={name,t:0,duration:clamp(duration,.66,1.4),intensity:clamp(intensity,.15,.85)};
+    playConversationGesture(name,intensity=.5,duration=1.4,delay=0,clock=null) {
+      if(this.pointer.headDrag||this.contact)return false;
+      const speechDelay=clamp(delay,0,.7);
+      if(this.stage?.gesture(name,this.stage.settings?.side||'R','conversation',speechDelay)){
+        Object.assign(this.stage.action,{speechClock:clock,speechDelay});
+        return true;
+      }
+      if(!['nod','tilt'].includes(name))return false;
+      this.conversationGesture={name,t:-speechDelay,
+        clock,speechDelay,duration:clamp(duration,.66,1.4),intensity:clamp(intensity,.15,.85)};
+      return true;
     }
 
     // 屏幕坐标 -> 角色归一化坐标 (u, v) ∈ [0,1]x[0,1]
@@ -1814,7 +1983,7 @@
       const shift=(this.frameCenter-rect.width/2)/Math.max(1,rect.height);
       this.cam.x+=shift-(this.frameShift||0);
       this.frameShift=shift;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = this.lightSurface ? Math.min(window.devicePixelRatio||1,1)*.82 : Math.min(window.devicePixelRatio || 1, 2);
       const w = Math.floor(this.canvas.clientWidth * dpr);
       const h = Math.floor(this.canvas.clientHeight * dpr);
       if (this.canvas.width !== w || this.canvas.height !== h) {
@@ -2003,10 +2172,24 @@
         // replies keep the emotional expression and a closed mouth.
         targetFaceY -= focus.energy * 1.25;
         targetBodyZ += focus.energy * .42;
+        const pulse=this.conversation?.prosody;
+        if(pulse&&!this.contact&&!this.pointer.leftDown&&!this.conversationGesture){
+          // Narrow the accents when a pose or the user leads. The envelope
+          // gives the torso a slower follow-through than the eyes.
+          const gain=this.stage?.quiet?.16:this.stage?.action?.32:1;
+          const beat=pulse.beat*gain,phrase=pulse.envelope*gain;
+          const curious=this.conversation.emotion==='curious';
+          const gentle=['caring','sad'].includes(this.conversation.emotion);
+          targetFaceY+=beat*(curious?1.4:gentle?-1.25:-2.45);
+          targetFaceZ+=beat*(curious?-1.38:gentle?.75:-.51);
+          targetBodyX+=phrase*(gentle?-.56:.68);
+          targetGazeY+=.042*beat*(curious?1:-1);
+        }
       }
       if(this.conversationGesture) {
         const g=this.conversationGesture;
-        g.t+=dt;
+        if(g.clock&&!g.clock.ended)g.t+=clamp(g.clock.time-g.speechDelay-g.t,0,1.55*dt);
+        else g.t+=dt;
         if(g.fade!=null)g.fade=Math.max(0,g.fade-dt);
         const env=AvatarMotion.accent(Math.min(1,g.t/g.duration))*(g.fade==null?1:g.fade/.16);
         if(g.name==='nod')targetFaceY-=(5+g.intensity*4)*env;
@@ -2240,7 +2423,9 @@
         browLiftL:clamp((focus.details.browLiftL||0)+feedback.browL,-1,1),
         browLiftR:clamp((focus.details.browLiftR||0)+feedback.browR,-1,1),
         brow: clamp(this.params.brow + motionBrow + this.react.surprise * 0.65, -1, 1),
-        mouth,voiced:speaking,lipOpen:speaking?lips.aperture:mouth,speechShape:speaking?lips.shape:0,
+        mouth,voiced:speaking,lipOpen:speaking?lips.aperture:mouth,
+        speechShape:speaking?lips.shape:this.manualOverride.has('mouth')?
+          (this.vowel.value==='o'?-1:this.vowel.value==='e'?1:0):0,
         lips:speaking?AvatarSpeech.lips(speechRig,lips.shape,lips.aperture):null,
         jawOpen: speaking ? lips.jaw : (liveLids && this.rigOptions.speech ? .63*smoothstep(.11,.9,mouth) : 0),
         blush: clamp(this.params.blush + this.react.blushBoost + feedback.blush, 0, 1),
@@ -2304,8 +2489,12 @@
         minX=Math.min(minX,out[k]);maxX=Math.max(maxX,out[k]);
         minY=Math.min(minY,out[k+1]);maxY=Math.max(maxY,out[k+1]);
       }
-      // Folding toward an inner seam stays inside the unrolled bounds.
-      if(layer.sewn)this.stage?.tailoring?.wrap(layer.mesh);
+      // The near side panel can now extend behind the shoulder. Its pick
+      // bounds must contain the extended mesh as well as the front seam.
+      if(layer.sewn){
+        const extra=this.stage?.tailoring?.wrap(layer.mesh,layer.part==='celeste_panels')||0;
+        minX-=extra;maxX+=extra;
+      }
       const bounds=layer.bounds ||= new Float32Array(4);
       bounds[0]=minX;bounds[1]=minY;bounds[2]=maxX;bounds[3]=maxY;
       this.stage?.pressure?.apply(layer);
@@ -2995,7 +3184,24 @@
     // =========================================================
     // 7. 渲染循环
     // =========================================================
+    usePass(pass){
+      this.gl.useProgram(pass.program);
+      this.uniforms=pass.u;
+      // Mask values belong to a program. After a switch explicitly reset
+      // any inactive binding on the next surface in this pass.
+      this.viewsBound=this.eyePlaneBound=this.sweepBound=this.boundTurnMask=this.clothBound=true;
+    }
+
     bindSurface(layer){
+      let pass=this.standardPass;
+      if(this.fastPortrait&&!layer.mix&&!layer.procedural){
+        const type=layer.deformType;
+        if(type==='front_hair'||type==='back_hair')pass=this.hairPass;
+        else if(type==='head_base')pass=this.facePass;
+        else if(type==='neck'||type==='body_base'||(type==='stage'&&layer.slot!=='wisp'&&!layer.thread))
+          pass=this.bodyPass;
+      }
+      if(this.uniforms!==pass.u)this.usePass(pass);
       const gl=this.gl, u=this.uniforms;
       DailyLight.surface(this,layer);
       DailyProfile.bind(this,layer);
@@ -3017,7 +3223,7 @@
       else gl.uniform4f(u.clipUV,0,0,1,1);
       gl.bindTexture(gl.TEXTURE_2D,layer.texture);
       gl.bindVertexArray(layer.mesh.vao);
-      window.DailyForms?.bind(gl,u,layer);
+      if(pass===this.standardPass)window.DailyForms?.bind(gl,u,layer);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,layer.mesh.triEbo);
     }
 
@@ -3035,8 +3241,27 @@
       gl.uniform1f(u.shadow,0);
     }
 
+    stencil(layer,faceBit,bodyBit,hairBit,temple=false){
+      // A fingertip moving behind the temple has a second paint pass.
+      // Restrict it to actual occluders. Painting the same translucent
+      // sleeve edge twice against the room would leave a dark rim.
+      const gl=this.gl;
+      if(hairBit&&temple){
+        gl.enable(gl.STENCIL_TEST);
+        gl.stencilMask(0);
+        gl.stencilFunc(gl.NOTEQUAL,0,faceBit|hairBit);
+        gl.stencilOp(gl.KEEP,gl.KEEP,gl.KEEP);
+      }else if(hairBit&&(layer.deformType==='front_hair'||layer.slot==='wisp')){
+        gl.enable(gl.STENCIL_TEST);
+        gl.stencilMask(hairBit);
+        gl.stencilFunc(gl.ALWAYS,hairBit,0);
+        gl.stencilOp(gl.KEEP,gl.KEEP,gl.REPLACE);
+      }else HeadRig.stencil(gl,layer,faceBit,bodyBit);
+    }
+
     render(st) {
       const gl = this.gl;
+      if(this.graphicsPaused||gl.isContextLost())return;
       gl.clearColor(0, 0, 0, 0);
       gl.stencilMask(0xff);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
@@ -3050,36 +3275,36 @@
       const offX = this.cam.x + this.charPos.x + (this.stage?.shift[0]||0)*this.cam.zoom/1536;
       const offY = this.cam.y + this.charPos.y - (this.stage?.shift[1]||0)*this.cam.zoom/1536;
 
-      const uniform=this.uniforms;
-      gl.useProgram(this.texProg);
-      gl.uniform2fv(uniform.resolution, res);
-      gl.uniform2f(uniform.camOffset, offX, offY);
-      gl.uniform1f(uniform.camZoom, this.cam.zoom);
-      gl.uniform2fv(uniform.charAspect, charAspect);
-
       gl.activeTexture(gl.TEXTURE0);
       const masks = this.hasStencil && this.currentChar.rigVersion===2;
       const bodyBit=masks && this.stencilBits>=5 && this.currentChar.garmentRig &&
         this.rigOptions.shadows && this.rigOptions.contactShadows ? 16 : 0;
       const face=masks && this.layers.find(l=>l.visible && l.id==='head_base');
       const faceBit=face?1:0;
-      gl.uniform1i(uniform.tex, 0);
-      gl.uniform1i(uniform.turnTex,1);
-      gl.uniform1i(uniform.flexTex,2);
-      gl.uniform1i(uniform.edgeA,3);
-      gl.uniform1i(uniform.edgeB,4);
-      gl.uniform1i(uniform.edgeC,5);
-      gl.uniform2f(uniform.faceLight,0,0);
-      DailyLight.frame(this,st);
+      this.fastPortrait=!!(this.hairPass&&this.stage?.daily&&this.stage.performance?.detail!==false);
+      const passes=this.fastPortrait?[this.facePass,this.hairPass,this.bodyPass,this.standardPass]:[this.standardPass];
+      for(const pass of passes){
+        this.usePass(pass);
+        const u=pass.u;
+        gl.uniform2fv(u.resolution,res);
+        gl.uniform2f(u.camOffset,offX,offY);
+        gl.uniform1f(u.camZoom,this.cam.zoom);
+        gl.uniform2fv(u.charAspect,charAspect);
+        if(this.currentChar.headRig){
+          const {faceCenter,faceRx}=this.currentChar.landmarks;
+          gl.uniform4f(u.faceFrame,faceCenter.x,faceCenter.y,faceRx,faceRx*this.currentChar.aspect);
+        }
+        DailyLight.frame(this,st);
+      }
+      this.fastPortrait&&=this.usePortrait;
 
       if (this.currentChar.headRig) {
         st.head ||= HeadRig.pose(this.currentChar,st,this.rigOptions);
-        const {faceCenter,faceRx}=this.currentChar.landmarks;
-        gl.uniform4f(uniform.faceFrame,faceCenter.x,faceCenter.y,faceRx,faceRx*this.currentChar.aspect);
         if(!this.rigOptions.hair)st.pHair=0;
         if(!this.rigOptions.gaze)st.gazeX=st.gazeY=0;
       }
       st.sidePose=st.profile&&this.stage?.daily?DailyProfile.pose(this.stage,st):null;
+      this.profilePose=st.sidePose;
       this.profileSweep=st.sidePose?.sweep;
       this.profileAmount=st.sidePose?.t||0;
       const order=this.stage?this.stage.order(this.layers):this.layers;
@@ -3107,16 +3332,18 @@
       // ahead of their paint pass. A new frame always starts empty.
       const prepared=new Set();
       let sewn=null;
+      let hairBit=0;
       for (const layer of drawList) {
+        if(layer===this.stage?.templeBarrier&&this.stencilBits>=6)hairBit=32;
         if (!layer.visible) continue;
         if(layer.originalLayer){
           const l=layer.originalLayer;
           if(l.outside||l.opacity<.005)continue;
           this.bindSurface(l);
-          gl.uniform4fv(uniform.depthCut,layer.depthCut);
-          if(masks)HeadRig.stencil(gl,l,faceBit,bodyBit);
+          gl.uniform4fv(this.uniforms.depthCut,layer.depthCut);
+          if(masks)this.stencil(l,faceBit,bodyBit,hairBit,Math.abs(layer.depthCut[2])>2);
           gl.drawElements(gl.TRIANGLES,l.mesh.triCount,gl.UNSIGNED_INT,0);
-          gl.uniform4f(uniform.depthCut,0,0,0,0);
+          gl.uniform4f(this.uniforms.depthCut,0,0,0,0);
           continue;
         }
         if(layer.slot==='wisp'&&!prepared.has(layer.parentId)){
@@ -3149,11 +3376,11 @@
             this.castShadow(layer,gate,dx,dy,strength);
           }
         }
-        if(masks)HeadRig.stencil(gl,layer,faceBit,bodyBit);
+        if(masks)this.stencil(layer,faceBit,bodyBit,hairBit);
         const litFace=layer.id==='head_base' && st.head && this.rigOptions.shadows;
-        if(litFace)gl.uniform2f(uniform.faceLight,st.faceX,Math.max(0,st.faceY));
+        if(litFace)gl.uniform2f(this.uniforms.faceLight,st.faceX,Math.max(0,st.faceY));
         gl.drawElements(gl.TRIANGLES, layer.mesh.triCount, gl.UNSIGNED_INT, 0);
-        if(litFace)gl.uniform2f(uniform.faceLight,0,0);
+        if(litFace)gl.uniform2f(this.uniforms.faceLight,0,0);
         // Shade the neck *before* the collar is composited. A binary stencil
         // cut at the partially covered collar edge used to leave a dotted rim.
         // Reuse this projected mesh for the regular face draw, in layer order.
@@ -3172,6 +3399,7 @@
         }
       }
 
+      if(this.uniforms!==this.standardPass.u)this.usePass(this.standardPass);
       gl.disable(gl.STENCIL_TEST);
       gl.stencilMask(0xff);
       if (this.toggles.showMesh) {
@@ -3199,6 +3427,10 @@
     }
 
     loop(now) {
+      if(this.graphicsPaused||this.gl.isContextLost()){
+        requestAnimationFrame(t=>this.loop(t));
+        return;
+      }
       const rawDt=Math.max(0,(now-this.lastFrameTime)/1000);
       const dt=Math.min(rawDt,.05);
       if(rawDt>.24){
@@ -3229,6 +3461,7 @@
       // across a missed frame. Present just once. A tab resume still uses
       // the bounded dt above and cannot fast-forward an entire gesture.
       const steps=this.stage?.daily?Math.max(1,Math.ceil(dt/.020)):1;
+      this.tickSpeech?.();
       let st;
       for(let i=0;i<steps;i++)st=this.updateSimulation(dt/steps);
       this.render(st);
@@ -3252,9 +3485,27 @@
     }
   }
 
-  window.addEventListener('DOMContentLoaded', () => {
-    window.__viewer = new Live2DViewer();
-    window.avatar=window.__viewer;
+  function startViewer(){
+    const viewer=new Live2DViewer();
+    if(!viewer.gl){
+      // A failed GPU process can make WebGL temporarily unavailable.
+      // Do not publish an incomplete viewer to the drawer and chat.
+      const overlay=document.getElementById('loading-overlay');
+      const text=document.getElementById('loading-text');
+      const spinner=overlay.querySelector('.spinner');
+      spinner.hidden=true;
+      text.textContent='暂时无法启动 WebGL 2。请检查浏览器的图形加速设置，或重启浏览器后再试。';
+      const retry=document.createElement('button');
+      retry.type='button';retry.className='pill-btn';retry.textContent='重试加载角色';
+      retry.onclick=()=>{
+        retry.remove();spinner.hidden=false;
+        startViewer();
+      };
+      overlay.append(retry);
+      return;
+    }
+    window.__viewer=window.avatar=viewer;
     window.dispatchEvent(new Event('avatar-ready'));
-  });
+  }
+  window.addEventListener('DOMContentLoaded',startViewer,{once:true});
 })();

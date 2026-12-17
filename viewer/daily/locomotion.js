@@ -13,17 +13,20 @@
     const u=clamp((t-start)/(end-start)),blend=fade(u);
     return {u,blend,lift:sin(PI*u)**1.7,tip:sin(2*PI*u)*sin(PI*u)};
   };
-  function stride(p,part,dx,dz,height,curve){
-    const {u,blend,lift,tip}=curve,f=p[part];
-    f.x+=dx*blend;f.z+=dz*blend;f.lift+=height*lift;
-    f.tip+=tip*.8;f.yaw+=.56*lift;f.roll+=sign(dx)*.087*lift;
+  // While the sole is low, stay on the departure or landing mark. The
+  // ankle filter has time to settle before the foot accepts weight.
+  const airborneTravel=u=>fade((u-.088)/.714);
+  function stride(p,part,dx,dz,height,curve,travel=curve.blend){
+    const {u,lift,tip}=curve,f=p[part],arc=lift*fade(lift/.115);
+    f.x+=dx*travel;f.z+=dz*travel;f.lift+=height*lift;
+    f.tip+=tip*.8;f.yaw+=.56*arc;f.roll+=sign(dx)*.087*arc;
     f.ankle+=.32*sin(PI*u);
   }
   // Double support → unload → swing → load → return. Depth and yaw
   // are separate: a straight step must not turn the shoe into a profile.
   function transfer(t,dir){
     const out=stepCurve(t,.145,.389),back=stepCurve(t,.626,.878);
-    const travel=out.blend-back.blend;
+    const travel=airborneTravel(out.u)-airborneTravel(back.u);
     const support=envelope(t,.005,.166,.25,.435)+.94*envelope(t,.528,.674,.794,1);
     const load=envelope(t,.266,.473,.553,.703);
     const swing=dir*(out.lift-back.lift);
@@ -36,7 +39,8 @@
     const {out,back,travel,support,load,swing,recoil}=transfer(t,direction);
     const lift=out.lift+back.lift;
     const forward=direction>0,front=forward?out:back,rear=forward?back:out;
-    f.x+=s*((forward?-16:15)*travel+17*lift);
+    const arc=lift*fade(lift/.115);
+    f.x+=s*((forward?-16:15)*travel+17*arc);
     f.z+=travel*(forward?238:-234);
     f.lift+=front.lift*89+rear.lift*73;
     // The ball leaves last on a forward step. Reach back with the toe
@@ -45,7 +49,7 @@
     f.tip+=!forward?.35*envelope(t,.242,.395,.411,.494):-.29*envelope(t,.284,.365,.383,.464);
     f.tip+=(forward?.26:-.18)*envelope(t,.748,.835,.862,.944);
     f.ankle+=.14*lift;
-    f.yaw+=.105*travel+.162*lift;
+    f.yaw+=.105*travel+.162*arc;
     f.roll+=s*(.032*rear.lift-.016*front.lift);
     f.pole+=.022*travel+.071*lift;
     other.pole+=.032*support;
@@ -76,8 +80,9 @@
       }
       case 'step':{
         const out=stepCurve(t,.125,.387),back=stepCurve(t,.634,.922);
-        stride(p,lead,219*s,16,90,out);stride(p,lead,-219*s,-16,68,back);
-        f.yaw+=.44*shift;
+        const start=airborneTravel(out.u),end=airborneTravel(back.u);
+        stride(p,lead,219*s,16,90,out,start);stride(p,lead,-219*s,-16,68,back,end);
+        f.yaw+=.44*(start-end);
         p.x+=s*(-49*prep+131*envelope(t,.237,.49,.59,.79)-38*land);
         p.y+=18*(out.lift+back.lift)+9*shift;
         p.swing+=s*(out.lift-back.lift);break;
@@ -299,9 +304,23 @@
       this.blocked={L:null,R:null};
       this.pivot=new TurnSteps();
     }
-    interrupt(){
-      if(!this.track&&!this.grip?.live)
-        this.handoff={from:this.pose,age:0,duration:.32};
+    interrupt(previous){
+      if(this.track||this.grip?.live)return;
+      // Multiple changes of action cannot restart the same
+      // landing. A live drag on the waist or a shoe can still take over.
+      if(this.handoff?.returnStep)return;
+      const h=this.handoff={from:this.pose,age:0,duration:.32};
+      if(this.pivot.active||!['step','forward','backstep'].includes(previous?.name))return;
+      const side=previous.side,f=this.pose[side],at=footprint(side,this.pivot.planted[side]);
+      const distance=Math.hypot(f.x-this.base-at.x,f.z-at.z);
+      if(distance<2)return;
+      // Blending from a planted footprint to neutral would slide a whole
+      // stride across the floor. Unload that foot, then bring it home.
+      // For an interruption in midair, finish from the sampled clearance.
+      const load=f.lift?0:.217,flight=.304+.00105*distance;
+      const height=Math.max(0,32+.188*distance-.79*f.lift);
+      h.returnStep={side,load,flight,height};
+      h.duration=load+flight+.06;
     }
     press(c){
       if(!legParts.includes(c.part)&&!trunk.includes(c.part))return;
@@ -409,12 +428,28 @@
       if(this.handoff){
         const h=this.handoff;
         h.age+=dt;
-        const w=fade(h.age/h.duration);
+        const w=fade(h.age/.32),step=h.returnStep;
         for(const k of ['x','y','swing'])target[k]=mix(h.from[k],target[k],w);
         for(const side of ['L','R']){
-          for(const k in target[side])target[side][k]=mix(h.from[side][k],target[side][k],w);
+          const f=target[side],from=h.from[side];
+          if(step?.side===side){
+            const {load,flight,height}=step,s=side==='L'?-1:1;
+            const {u,blend,lift,tip}=stepCurve(h.age,load,load+flight);
+            const travel=airborneTravel(u);
+            const loadOther=fade(h.age/(load||.175))*(1-fade((u-.34)/.66));
+            target.x=mix(target.x,this.base+this.pivot.center-s*62,loadOther);
+            target.y+=loadOther*(7-9*lift);
+            for(const k in f){
+              const t=k==='x'||k==='z'||k==='yaw'?travel:k==='lift'?blend:w;
+              f[k]=mix(from[k],f[k],t);
+            }
+            f.lift+=height*lift;
+            f.tip+=.27*tip;
+            f.ankle+=.15*lift;
+            f.pole+=.064*lift;
+          }else for(const k in f)f[k]=mix(from[k],f[k],w);
         }
-        if(w>=1||this.grip?.live||this.track)this.handoff=null;
+        if(h.age>=h.duration||this.grip?.live||this.track)this.handoff=null;
       }
       // A new cue can request the opposite foot before this one lands.
       // Lower the old foot first. Never snap the lower of two ankles down.
@@ -447,7 +482,7 @@
             if(w>=1)this.blocked[side]=null;
           }
         }
-        const footGain=this.track||this.pivot.active?48:gain;
+        const footGain=this.track||this.pivot.active||this.handoff?.returnStep?48:gain;
         for(const k in f){
           if(abs(f[k]-a[k])>(k==='x'||k==='z'||k==='lift'?.05:.0004))
             f[k]=follow(a[k],f[k],dt,footGain);

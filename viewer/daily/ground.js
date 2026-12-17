@@ -20,6 +20,12 @@
     conservatory:[-.128,-.038,-.159],balcony:[.024,-.015,-.103]
   };
   const illumination=(camera,id)=>(camera==='full'||camera==='feet')&&bounce[id];
+  // Wall colour is present in every lens. Only the floor contribution
+  // falls off to zero when it leaves the shot.
+  function room(scene,auto,background,mode){
+    if(!auto||background||!(mode>0&&mode<4)||!Object.hasOwn(bounce,scene))return null;
+    return bounce[scene];
+  }
   const clamp=(v,lo,hi)=>Math.min(hi,Math.max(lo,v));
   const px=n=>n.toFixed(2)+'px';
   function plate(id,width,height,center,feet,detail=false){
@@ -43,6 +49,18 @@
     const x=leg.heel[0]+(leg.toe[0]-leg.heel[0])*(.46+.43*heel);
     return {x,y:leg.floor,rx:123+rise*68-heel*38,ry:32+rise*29-heel*7,
       opacity:(1-.86*rise)*(.69-.16*heel)};
+  }
+  // Keep the same pixel centres and scale as a full-screen projection.
+  // The blurred multiply pass only needs rows close to the two soles.
+  // Snap the ends to tiles so ordinary weight shifts reuse the same canvas.
+  function shadowRows(floorL,floorR,shift,depth,zoom,y,ratio,rows){
+    const low=Math.min(floorL,floorR),high=Math.max(floorL,floorR);
+    const reach=depth*(high+Math.abs(shift)+485);
+    const first=(y+(low-114)*zoom-10)*ratio;
+    const last=(y+(high+Math.max(105,reach+64))*zoom+10)*ratio;
+    const start=clamp(Math.floor(first/16)*16,0,rows-1);
+    const end=clamp(Math.ceil(last/16)*16,start+1,rows);
+    return [start,end];
   }
   // Silhouettes in the original 1280 x 720 classroom. The smaller
   // contours are openings beneath the tabletops and chair backs.
@@ -113,11 +131,11 @@
     if(id==='classroom'&&v.cameraMode==='full'){
       const clip=deskMask(q,rect.width,rect.height,box.left-rect.left,box.top-rect.top);
       v.canvas.style.setProperty('--desk-clip',clip);
-      surface.style.setProperty('--desk-clip',deskMask(q,w,h));
     }
     const ratio=Math.min(.67,1030/w,695/h);
-    surface.width=Math.ceil(w*ratio);surface.height=Math.ceil(h*ratio);
+    surface.width=Math.ceil(w*ratio);
     Object.assign(a,{cx,cy,height:rect.height,ratio,w,h,mode:v.cameraMode,
+      plate:q,rows:Math.ceil(h*ratio),start:-1,end:-1,
       width:v.canvas.width,pixels:v.canvas.height,ready:true,layout:document.body.className});
     a.last=null;
   }
@@ -134,8 +152,17 @@
       ...['L','R'].flatMap(k=>[s.arms[k].W[0],s.arms[k].W[1]]),s.shift[0],s.shift[1],st.faceX*125];
     if(a.last&&key.every((n,i)=>Math.abs(n-a.last[i])*((i<3)?1:zoom)<.6))return;
     a.last=key;
+    const [start,end]=shadowRows(legs[0].floor,legs[1].floor,s.shift[1],depth,zoom,y,a.ratio,a.rows);
+    if(start!==a.start||end!==a.end){
+      const top=start*a.h/a.rows,height=(end-start)*a.h/a.rows;
+      a.start=start;a.end=end;
+      if(a.surface.height!==end-start)a.surface.height=end-start;
+      a.surface.style.top=px(top);a.surface.style.height=px(height);
+      if(a.id==='classroom'&&a.mode==='full')
+        a.surface.style.setProperty('--desk-clip',deskMask(a.plate,a.w,height,0,-top));
+    }
     g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,a.surface.width,a.surface.height);
-    g.setTransform(zoom*a.ratio,0,0,zoom*a.ratio,x*a.ratio,y*a.ratio);
+    g.setTransform(zoom*a.ratio,0,0,zoom*a.ratio,x*a.ratio,y*a.ratio-start);
     const floor=(legs[0].floor+legs[1].floor)/2;
     const project=([u,b],base=floor)=>[u+s.shift[0]+dx*(base-b-s.shift[1]),base+depth*(base-b-s.shift[1])];
     const joint=(p,r)=>{g.moveTo(p[0]+r,p[1]);g.ellipse(...p,r,r*.32,0,0,2*Math.PI);};
@@ -190,6 +217,6 @@
     if(a.surface.hidden)a.surface.hidden=false;
     paint(a,v,st);
   }
-  const api={sites,plate,foot,frame,mount,clear,illumination};
+  const api={sites,plate,foot,frame,mount,clear,illumination,room,shadowRows};
   if(typeof module==='object')module.exports=api;else root.DailyGround=api;
 })(globalThis);

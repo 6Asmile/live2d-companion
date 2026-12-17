@@ -50,8 +50,10 @@ def pointer_checks(browser, out):
                 result = turn(page, side, part, outfit)
                 assert result
                 f = result['frames']
-                assert all(-23.001 <= t['upper'] <= 139.001 and t['flex'] <= 142.01 and
-                           abs(t['wristAngle']) <= 34.01 and t['under'] and t['gl'] == 0 for t in f)
+                for index, frame in enumerate(f):
+                    assert (-23.001 <= frame['upper'] <= 139.001 and frame['flex'] <= 142.01 and
+                            abs(frame['wristAngle']) <= 34.01 and frame['under'] and frame['gl'] == 0), (
+                                side, part, index, frame)
                 angles = [f[0]['beta']]
                 for state in f[1:]:
                     angles.append(angles[-1] + math.remainder(state['beta']-angles[-1], math.tau))
@@ -159,7 +161,8 @@ def main():
     ap.add_argument('--port', type=int, default=8937)
     ap.add_argument('--out', type=Path, default=ROOT/'work'/'daily-check')
     cases = ('fitting', 'pointer', 'voice', 'layout', 'surfaces', 'continuity', 'drawer', 'recovery',
-             'fabric', 'palms', 'pressure', 'lighting', 'portrait', 'profile', 'acting')
+             'fabric', 'palms', 'pressure', 'lighting', 'portrait', 'profile', 'acting', 'arms',
+             'textures', 'graphics', 'sync')
     ap.add_argument('--only', choices=(*cases, 'silhouettes', 'all'), default='all')
     args = ap.parse_args()
     os.environ['DAILY_QA_PORT'] = str(args.port)
@@ -200,6 +203,18 @@ def main():
                 elif case == 'acting':
                     import acting
                     report[case] = acting.check(browser, out)
+                elif case == 'arms':
+                    import arm_path
+                    report[case] = arm_path.check(browser, out)
+                elif case == 'textures':
+                    import texture_loading
+                    report[case] = texture_loading.check(browser)
+                elif case == 'graphics':
+                    import graphics
+                    report[case] = graphics.check(browser)
+                elif case == 'sync':
+                    import speech_sync
+                    report[case] = speech_sync.check(browser, out)
                 elif case == 'pressure':
                     import pressure
                     report[case] = pressure.check(browser, out)

@@ -103,6 +103,17 @@
   uniform vec4 u_eyes;   // gaze xy, open left, open right
   uniform vec4 u_mimic;  // pupil, smile, cheek warmth, face incidence
   uniform float u_profileExtent;
+  in float v_lipGap;
+
+  vec4 lipOcclusion(vec4 cell){
+    float gap=v_lipGap;
+    float profile=smoothstep(.56,.80,u_profileExtent);
+    float edge=1.-smoothstep(1.5,6.8,gap);
+    // The cut lip must hide the ends of the tongue and enamel. Leave a
+    // warm antialiased rim inside the silhouette even on a dark backdrop.
+    cell.rgb=mix(cell.rgb,cell.a*vec3(.32,.102,.116),profile*edge*.93);
+    return cell*mix(1.,smoothstep(.25,2.2,gap),profile);
+  }
 
   float falloff(vec2 uv,vec2 center,vec2 radius){
     vec2 q=(uv-center)/radius;
@@ -159,8 +170,13 @@
     float lower=smoothstep(.46,.77,uv.y)*smoothstep(.16,.72,aperture);
     vec3 tint=paint*(1.-upper*vec3(.19,.165,.103)-corner*vec3(.035,.086,.095));
     float unlit=u_mode==3&&u_feature<0?.096:u_mode==2&&u_feature>0?.06:0.;
-    float lowerLash=lower*edge*(.54+.38*smoothstep(.0,.42,abs(uv.x-.5)));
-    return mix(tint*(1.-unlit*u_illumination.w),vec3(.39,.187,.146),lowerLash);
+    float outer=smoothstep(.0,.42,abs(uv.x-.5));
+    float lowerLash=lower*(edge*(.49+.39*outer)+.07*outer);
+    // The globe turns away under the inner corner on the near side.
+    float side=smoothstep(.35,.92,u_profileExtent);
+    float nose=(u_feature<0?uv.x:1.-uv.x);
+    tint*=1.-vec3(.11,.15,.14)*side*smoothstep(.52,.91,nose);
+    return mix(tint*(1.-unlit*u_illumination.w),vec3(.42,.213,.174),lowerLash);
   }
   vec3 complexion(vec3 paint){
     // Face landmarks are measured in the same UV frame as HeadRig. This
@@ -202,21 +218,51 @@
   }
   vec3 portraitPaint(vec3 paint,vec2 uv,float alpha){
     int kind=abs(u_feature);
+    #ifndef HAIR_MESH
     if(kind==1)return complexion(paint);
+    #endif
+    #ifndef SKULL_MESH
     if(kind==2)return irisPaint(paint,uv,u_feature<0?u_eyes.z:u_eyes.w);
     if(kind==3)return scleraPaint(paint,uv,alpha,u_feature<0?u_eyes.z:u_eyes.w);
-    if(kind==4){
-      // Move the satin response only across the existing pale brush strokes.
-      float band=falloff(uv,vec2(.42-.135*u_illumination.y,.31+.07*u_illumination.z),vec2(.49,.174));
+    #endif
+    #ifndef FACE_MESH
+    if(kind==4||kind==8){
+      if(kind==8)paint*=vec3(1.,.977,.962);
       float fibres=smoothstep(.52,.83,paint.g)*smoothstep(.58,.91,paint.r);
+      float band=kind==4?falloff(uv,vec2(.42-.135*u_illumination.y,.31+.07*u_illumination.z),vec2(.49,.174)):0.;
+      if(u_profileSweep.w!=0.){
+        // The two registered crops have different UV origins. During the
+        // turn, carry one arc of light across both in the skull's frame.
+        float across=dot(v_model,u_profileSweep.xy)+u_profileSweep.z;
+        float t=abs(u_profileSweep.w);
+        float blend=smoothstep(.09,.21,t)*(1.-smoothstep(.42,.65,t));
+        float height=290.+.00156*across*across+12.*u_illumination.z;
+        float row=dot(v_model,u_hairRow.xy)+u_hairRow.z;
+        float shine=falloff(vec2(across,row),vec2(34.*u_mimic.w,height),vec2(164.,37.));
+        float gold=smoothstep(.41,.63,paint.g)*smoothstep(.57,.82,paint.r);
+        paint+=blend*(vec3(.076,.098,.080)*shine*gold-vec3(.041,.077,.058)*fibres);
+        if(u_profileSweep.w<0.){
+          // Match the rich frontal ink to the finer side-view lines as
+          // each fork turns away. Keep the silhouette at full contrast.
+          float ink=(1.-smoothstep(.42,.72,paint.r))*smoothstep(.16,.32,t);
+          float part=falloff(vec2(across,row),vec2(61.,317.),vec2(92.,80.));
+          paint+=vec3(.26,.138,.088)*ink*part;
+        }
+        band*=1.-blend;
+      }
       return paint+vec3(.061,.084,.074)*band*fibres;
     }
+    #endif
+    #ifndef SKULL_MESH
     if(kind==5)return mix(paint,vec3(.45,.155,.127),.39);
     if(kind==6)return paint*vec3(1.03,.974,.95);
+    #endif
+    #ifndef HAIR_MESH
     if(kind==7){
       float flush=falloff(uv,vec2(.47,.623),vec2(.22,.116));
       // Keep the near fold above its eye rather than on the far temple.
-      float templeShift=.26*(1.-smoothstep(.372,.95,u_profileExtent));
+      float orbit=smoothstep(.32,.545,u_profileExtent)*(1.-smoothstep(.56,.89,u_profileExtent));
+      float templeShift=.26*(1.-smoothstep(.372,.95,u_profileExtent))-.044*orbit;
       float lid=falloff(uv,vec2(.35+templeShift,.399),vec2(.31,.12));
       float open=u_illumination.y<0.?u_eyes.w:u_eyes.z;
       float outer=(uv.x-.32-templeShift)/.173;
@@ -224,11 +270,20 @@
       float crease=falloff(uv,vec2(.303+templeShift,line),vec2(.121,.007))*open
         *smoothstep(.47,.74,u_profileExtent);
       float temple=smoothstep(.43,.75,uv.x)*(1.-smoothstep(.62,.928,uv.y));
+      // Model the nose at the protruding edge, separate from the brush
+      // mark on the frontal registration. Follow the eye socket into it.
+      float nose=falloff(uv,vec2(.087,.686),vec2(.066,.032));
+      float ridge=falloff(uv,vec2(.094,.614),vec2(.032,.061));
+      float plane=falloff(uv,vec2(.146,.672),vec2(.062,.057));
+      float root=falloff(uv,vec2(.133,.519),vec2(.058,.086));
+      float glint=falloff(uv,vec2(.388,.574),vec2(.099,.019));
       return paint*(1.-vec3(.022,.137,.15)*flush*(.69+u_mimic.z)
                      -vec3(.025,.067,.071)*lid-vec3(.149,.258,.26)*crease
-                     -vec3(.046,.082,.106)*temple);
+                     -vec3(.046,.082,.106)*temple-vec3(.046,.098,.093)*nose
+                     -vec3(.043,.096,.090)*(plane+.66*root)*orbit)
+             +vec3(.047,.054,.040)*(ridge*(1.+.55*orbit)+.62*glint);
     }
-    if(kind==8)return paint*vec3(1.,.977,.962);
+    #endif
     return paint;
   }
   `;

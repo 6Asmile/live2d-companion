@@ -1,5 +1,22 @@
 # 素材来源
 
+## 0.16.0 试听
+
+`viewer/assets/asuna/daily/speech/coral.pcm` 和 `shimmer.pcm` 是测试用 OpenAI AI 合成语音。用 `gpt-realtime-2.1-mini` 朗读「嗨，你回来啦。今天过得怎么样？」。单声道 24 kHz、16 位小端 PCM，分别长 3.45 秒和 3.75 秒。没有使用麦克风录音。
+
+## 0.15.0 日常语音
+
+`viewer/assets/asuna/daily/speech/` 包含两段为本项目合成的普通话试音。使用 OpenAI 的 `gpt-realtime-2.1-mini` 和 `marin` 音色，单声道 24 kHz、16 位小端 PCM。文字、情绪与动作见 `viewer/daily/replay.mjs`。两段均为 AI 合成的说话声，不含用户录音或配乐。按钮仅从本机读取。
+
+| 文件 | 时长 | SHA-256 |
+| --- | --- | --- |
+| greeting.pcm | 1.65 秒 | `3457968ee9e9505658b5caf245728a76225e59dd286094b98d73bf038562a700` |
+| question.pcm | 1.70 秒 | `4e171ff3df93a07a34781c71cb8cca458b01c58a93fc69ba97a7296c1964b102` |
+
+`viewer/daily/mandarin.mjs` 中的粗粒度口型表由 `scripts/build_articulation.py` 通过 [pypinyin 0.55.0](https://pypi.org/project/pypinyin/0.55.0/) 的声母、韵母分类生成，保留[原许可](docs/licenses/pypinyin.txt)。运行时直接加载本地表。
+
+## 原有角色
+
 `viewer/assets/` 原有五个角色来自 dongpen-max/live2d-agent-kit，基准版本 `d83ffbba403a8c57bb6df3fe5fbfcc7d366b1149`。上游代码许可与署名保留于 LICENSE。
 
 亚丝娜示例以用户提供的参考图为基础，使用 Google Flow 制作母图与拆分素材，再经过本地对齐、透明化与绑定。原始参考、母图、PSD 与部件保存在 `source/asuna_refined/`；历史说明记录当时的制作版本。

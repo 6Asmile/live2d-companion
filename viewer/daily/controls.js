@@ -28,10 +28,16 @@
     }catch{return {...defaults};}
   };
   const prefs=initial();
+  // Names in a shared preview refer to the character. Layer ids refer
+  // to the camera. Replay and the side selector must use the same value
+  // even when another control writes the saved preferences.
+  const query=new URLSearchParams(location.search);
+  const hand=Object.hasOwn(catalog,query.get('gesture'))&&query.get('hand');
+  let previewSide=hand==='right'?'L':hand==='left'?'R':null;
   const sync=(save=true)=>{
-    const s=stage();
-    if(s?.settings)Object.assign(s.settings,prefs);
-    mark('side',prefs.side);
+    const s=stage(),side=previewSide||prefs.side;
+    if(s?.settings)Object.assign(s.settings,prefs,{side});
+    mark('side',side);
     $('daily-palm').value=prefs.palm;
     for(const id of Object.keys(allowed)){
       const v=prefs[id],r=$('daily-'+id);
@@ -47,12 +53,14 @@
   }
   for(const id of ['hold','idle','planted'])$('daily-'+id).onchange=e=>{prefs[id]=e.target.checked;sync();};
   all('[data-side]').forEach(b=>b.onclick=()=>{
-    const s=stage();prefs.side=b.dataset.side;sync();
-    if(s?.action&&s.action.source==='manual')s.gesture(s.action.name,prefs.side);
+    const s=stage(),a=s?.action;
+    const sample=previewSide&&a?.source==='sample'&&!s.performance?.cue;
+    previewSide=null;prefs.side=b.dataset.side;sync();
+    if(a&&(a.source==='manual'||sample))s.gesture(a.name,prefs.side);
   });
   $('daily-palm').onchange=e=>{prefs.palm=e.target.value;sync();};
   $('daily-defaults').onclick=()=>{
-    Object.assign(prefs,defaults);sync();window.avatar?.setHairProfile('soft');
+    previewSide=null;Object.assign(prefs,defaults);sync();window.avatar?.setHairProfile('soft');
     $('stage-reduced').checked=matchMedia('(prefers-reduced-motion: reduce)').matches;
     if(stage())stage().quiet=$('stage-reduced').checked;
   };
@@ -107,7 +115,6 @@
   window.addEventListener('daily-dressed',e=>dressed(e.detail));
   window.addEventListener('avatar-loaded',()=>{
     const s=stage();if(!s?.daily)return;
-    const query=new URLSearchParams(location.search);
     sync(false);dressed(s.gear);window.DailyFittingTask=DailyFitting.restore(s,query.get('look')||(query.get('studio')==='1'?'silk':null));
     const focus=query.get('focus');
     if(!window.__dailyLoaded&&(focus==='1'||(focus!=='0'&&matchMedia('(max-width:680px)').matches)))DailyView.focus(true);

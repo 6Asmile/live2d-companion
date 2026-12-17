@@ -10,7 +10,9 @@ export function mountSettings(request,onChange){
   let saved, pending=null, status='saved', checked='', suggestion='';
   const current=()=>({provider:provider.value,baseUrl:base.value.trim().replace(/\/+$/,''),model:name.value.trim(),
     apiKey:key.value,clearKey:clear.checked,speechProvider:source.value,voiceId:voice.value,
-    allowPaidSpeech:$('paid-speech').checked});
+    asrModel:$('asr-model').value.trim()||'gpt-transcribe',asrLanguage:$('asr-language').value,
+    ttsModel:$('tts-model').value.trim()||'gpt-realtime-2.1-mini',narration:$('narration').value,pace:$('pace').value,
+    buffering:$('buffering').value,renderScale:$('render-scale').value,allowPaidSpeech:$('paid-speech').checked});
   const sameService=()=>saved.provider===provider.value && saved.baseUrl===base.value.trim().replace(/\/+$/,'');
   const sameModel=()=>sameService()&&name.value.trim()===saved.model&&!clear.checked&&!key.value;
   const tip=()=>{const same=sameService()&&saved.hasKey;
@@ -70,10 +72,11 @@ export function mountSettings(request,onChange){
     if(opts.includes(select))voice.value=select;
     $('voice-id-row').hidden=!opts.length;
     $('paid-row').hidden=s!=='realtime';
+    $('tts-prefs').hidden=s!=='realtime';
     if($('gpt-test'))$('gpt-test').hidden=s!=='realtime';
     if(s!=='realtime')$('paid-speech').checked=false;
     $('voice-hint').textContent=s==='browser'?'使用浏览器的中文合成语音。':s==='realtime'?
-      'GPT 流式配音。每句都将发送到 OpenAI，按 API 用量计费。':
+      '试听和朗读按 API 用量计费。音色只影响聊天朗读，实时通话单独使用 Live。':
       saved.systemSpeech?'本机合成语音，按实际声音驱动口型。':'此设备将使用浏览器的合成语音。';
   }
   function fields(){
@@ -81,6 +84,7 @@ export function mountSettings(request,onChange){
     $('base-row').hidden=['demo','gemini'].includes(p);$('model-row').hidden=p==='demo';
     $('key-row').hidden=['demo','ollama'].includes(p);$('model-actions').hidden=p==='demo';
     check.hidden=!isOfficial;
+    $('asr-prefs').hidden=!isOfficial;
     $('online-option').disabled=!isOfficial;
     if(!isOfficial&&source.value==='realtime'){source.value='system';showVoices();}
     tip();
@@ -96,6 +100,13 @@ export function mountSettings(request,onChange){
   function show(){
     cancel();provider.value=saved.provider;base.value=saved.baseUrl||'';name.value=saved.model||'';
     key.value='';clear.checked=false;source.value=saved.speechProvider||'system';
+    $('asr-model').value=saved.asrModel||'gpt-transcribe';
+    $('asr-language').value=saved.asrLanguage||'';
+    $('tts-model').value=saved.ttsModel||'gpt-realtime-2.1-mini';
+    $('narration').value=saved.narration||'natural';
+    $('pace').value=saved.pace||'normal';
+    $('buffering').value=saved.buffering||'balanced';
+    $('render-scale').value=saved.renderScale||'auto';
     $('paid-speech').checked=source.value==='realtime';showVoices(saved.voiceId);fields();dialog.showModal();
   }
   async function probe(paid){
@@ -126,6 +137,12 @@ export function mountSettings(request,onChange){
     }
   }
   $('open-settings').onclick=show;
+  $('voice-detail').onclick=()=>{
+    if($('open-settings').disabled)return;
+    $('open-settings').click();
+    const section=$('asr-prefs').hidden?source:$('asr-prefs');
+    section.scrollIntoView({block:'start'});
+  };
   $('close-settings').onclick=()=>dialog.close();
   dialog.addEventListener('close',()=>{endAudition();cancel();key.value='';});
   for(const field of [provider,name,base,key,clear])field.addEventListener('input',()=>{cancel();fields();});
@@ -133,7 +150,7 @@ export function mountSettings(request,onChange){
     base.value=provider.value==='ollama'?'http://127.0.0.1:11434/v1':provider.value==='gemini'?'https://generativelanguage.googleapis.com/v1beta':official;
     name.value='';key.value='';clear.checked=false;fields();
   });
-  source.addEventListener('change',()=>showVoices());
+  source.addEventListener('change',()=>showVoices(source.value===saved.speechProvider?saved.voiceId:null));
   check.onclick=()=>probe(false);test.onclick=()=>probe(true);
   suggest.onclick=()=>{name.value=suggestion;cancel();probe(false);};
   form.onsubmit=async e=>{

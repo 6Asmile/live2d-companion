@@ -6,6 +6,10 @@
   'use strict';
   const {clamp,fade,mix}=typeof module==='object'?require('./motion.js'):root.DailyMotion;
   const ramp=(x,a,b)=>fade((x-a)/(b-a));
+  // Both the painted spot and its relief must have left the face before
+  // the outline acquires a tip. Units are degrees past the 27° front rig.
+  const noseStart=(45-27)/63,noseEnd=(50-27)/63;
+  const noseBlend=yaw=>ramp((Math.abs(yaw)-27)/63,noseStart,noseEnd);
   // Directional occlusion of the two hairlines, in the plane through
   // the ear. Use the same cut for ink, projected shadows and picking.
   const sweepStart=.084,sweepEnd=.698;
@@ -14,7 +18,10 @@
     const a=dir*Math.cos(theta),b=dir*Math.sin(theta);
     // The far eye turns behind the nose, inside the silhouette.
     const bridge=160-32*ramp(t,.306,.455)-8*ramp(t,.455,.585);
-    return {a,b,c:-a*x-b*y,t,dir,bridge};
+    // y in the same moving, pitched frame as d. A nod or a step must
+    // not run the exchange of the bangs a second time.
+    const nx=-Math.sin(theta),ny=Math.cos(theta);
+    return {a,b,c:-a*x-b*y,nx,ny,offset:454-nx*x-ny*y,t,dir,bridge};
   }
   const farEye=(turn,l)=>turn&&turn.t>.306&&l.side===(turn.dir>0?'R':'L')
     &&(l.deformType?.startsWith('eye_')||l.deformType==='eyebrows');
@@ -43,6 +50,36 @@
        [603,361,7,4,95],[681,392,9,2,58],[571,476,-4,8,68]]
     ]
   };
+  // The pick strip already contains the four alpha planes. Fold mirrored
+  // tiles into a single conservative draw mask without reading a full atlas.
+  // Travel is a weighted average of the guide deltas. Their maximum plus
+  // a filtering gutter bounds every sample, including the shadow mip.
+  function atlasCells(l,map){
+    if(!l.viewAtlas||!map||map.w%2||map.h%2)return null;
+    const {cols,rows}=l,w=map.w/2,h=map.h/2;
+    const [left,top,right,bottom]=l.boundsOnSheet;
+    let dx=0,dy=0;
+    for(const side of guides[l.profile]||[])for(const point of side){
+      dx=Math.max(dx,Math.abs(point[2]));dy=Math.max(dy,Math.abs(point[3]));
+    }
+    const rx=4+Math.ceil(dx*w/(right-left)),ry=4+Math.ceil(dy*h/(bottom-top));
+    const cells=new Uint8Array(cols*rows);
+    for(let y=0;y<h;y++){
+      let lo=w,hi=-1;
+      const a=y*map.w,b=a+h*map.w;
+      for(let x=0;x<w;x++){
+        const mirror=map.w-1-x;
+        if(map.alpha[a+x]||map.alpha[a+mirror]||map.alpha[b+x]||map.alpha[b+mirror]){
+          lo=Math.min(lo,x);hi=x;
+        }
+      }
+      if(hi<0)continue;
+      const x0=Math.max(0,Math.floor((lo-rx)*cols/w)),x1=Math.min(cols,Math.ceil((hi+rx+1)*cols/w));
+      const y0=Math.max(0,Math.floor((y-ry)*rows/h)),y1=Math.min(rows,Math.ceil((y+ry+1)*rows/h));
+      for(let r=y0;r<y1;r++)cells.fill(1,r*cols+x0,r*cols+x1);
+    }
+    return cells;
+  }
   function register(gl,l,mesh){
     const points=l.viewAtlas&&guides[l.profile];
     if(!points)return;
@@ -126,12 +163,19 @@
     // Reveal the upper braid before the lock by the ear. Keep the
     // overlap narrow and opaque even while looking up or down.
     const d=turn.a*x+turn.b*y+turn.c;
-    const alongHair=d+.29*clamp(y-350,-164,141)*(1-ramp(d,-66,62));
+    const h=turn.nx*x+turn.ny*y+turn.offset;
+    const bang=ramp(d,-46,13)*(1-ramp(d,90,156));
+    const alongHair=d+.29*clamp(h-350,-164,141)*(1-ramp(d,-66,62))-.23*bang*clamp(h-293,-83,91);
     const edge=.18+.224*ramp(alongHair,-187,178);
-    return sign>0?join*ramp(turn.t,edge-.024,edge+.001):1-ramp(turn.t,edge-.001,edge+.021);
+    // Broaden the pigment hand-off only inside the solid top of the
+    // crown. The thin, separated tips keep their own sharper outline.
+    const blend=.012*(1-ramp(h,291,353));
+    const comb=.009*bang*ramp(h,242,297);
+    return sign>0?join*ramp(turn.t,edge-.014-blend-comb,edge+.001-blend):1-ramp(turn.t,edge-.004-blend,edge+.012+blend+comb);
   }
   const shader=`
   uniform vec4 u_profileSweep;
+  uniform vec3 u_hairRow;
   uniform vec4 u_turnMask;
   uniform vec3 u_eyePlane;
   uniform vec2 u_profileViews;
@@ -146,6 +190,10 @@
   vec4 sampleProfile(vec2 uv,float bias){
     if(u_profileViews.x==0.)return texture(u_tex,uv,bias);
     vec4 p=viewUV(uv);
+    // Limit the second atlas fetch to the angles that can actually blend.
+    // Use uniform bounds so implicit mip derivatives remain well-defined.
+    if(u_profileViews.y<=.49)return texture(u_tex,p.xy,bias);
+    if(u_profileViews.y>=.89)return texture(u_tex,p.zw,bias);
     float f=viewBlend(uv);
     vec4 a=texture(u_tex,p.xy,bias);
     vec4 b=texture(u_tex,p.zw,bias);
@@ -154,13 +202,12 @@
   vec4 profileInk(vec2 uv){
     if(u_profileViews.x==0.)return textureLod(u_tex,uv,0.);
     vec4 p=viewUV(uv);
+    if(u_profileViews.y<=.49)return textureLod(u_tex,p.xy,0.);
+    if(u_profileViews.y>=.89)return textureLod(u_tex,p.zw,0.);
     return mix(textureLod(u_tex,p.xy,0.),textureLod(u_tex,p.zw,0.),viewBlend(uv));
   }
   float bridgeToProfile(){
-    // The silhouette owns the nose by 53 degrees, a little before
-    // the entire cheek has changed over. Retire the frontal mark,
-    // its highlight and its relief together to avoid two nose tips.
-    return smoothstep(.371,.438,abs(u_turnMask.x));
+    return smoothstep(${noseStart},${noseEnd},abs(u_turnMask.x));
   }
   // Crop the ear painted into the clean face at the traced cheek
   // outline. The profile supplies the ear on the visible temple.
@@ -173,10 +220,15 @@
     float hide=ear*(lateral>0.?smoothstep(.044,.242,t):smoothstep(.196,.266,t))
                      *smoothstep(edge-.4,edge+.63,abs(lateral));
     float plane=bridgeToProfile();
-    vec2 bridge=(uv-vec2(.49,.713))/vec2(.045,.042);
-    float mark=1.-smoothstep(.61,1.21,length(bridge));
-    vec4 skin=textureLod(u_tex,uv+vec2(.064*sign(u_turnMask.x),0.),0.);
-    return mix(paint,skin,plane*mark)*(1.-hide);
+    vec2 bridge=(uv-vec2(.487,.712))/vec2(.038,.052);
+    float mark=plane*(1.-smoothstep(.46,1.08,dot(bridge,bridge)));
+    if(mark>0.){
+      // Sample clean skin towards the visible cheek, outside the original
+      // brush stroke even on the receding side of the registered grid.
+      vec2 clean=vec2(.487-.066*sign(u_turnMask.x)+.15*(uv.x-.487),uv.y);
+      paint=mix(paint,textureLod(u_tex,clean,0.),mark);
+    }
+    return paint*(1.-hide);
   }
   float napeCoverage(vec2 uv){
     float seam=smoothstep(.564,.834,uv.x);
@@ -184,13 +236,24 @@
   }
   float hairExposure(vec2 pt){
     float d=dot(pt,u_profileSweep.xy)+u_profileSweep.z;
-    float alongHair=d+.29*clamp(pt.y-350.,-164.,141.)*(1.-smoothstep(-66.,62.,d));
+    float h=dot(pt,u_hairRow.xy)+u_hairRow.z;
+    float bang=smoothstep(-46.,13.,d)*(1.-smoothstep(90.,156.,d));
+    float alongHair=d+.29*clamp(h-350.,-164.,141.)*(1.-smoothstep(-66.,62.,d))-.23*bang*clamp(h-293.,-83.,91.);
     float edge=.18+.224*smoothstep(-187.,178.,alongHair);
     float t=abs(u_profileSweep.w);
-    return u_profileSweep.w>0. ? smoothstep(edge-.024,edge+.001,t)
-                                : 1.-smoothstep(edge-.001,edge+.021,t);
+    float blend=.012*(1.-smoothstep(291.,353.,h));
+    float comb=.009*bang*smoothstep(242.,297.,h);
+    return u_profileSweep.w>0. ? smoothstep(edge-.014-blend-comb,edge+.001-blend,t)
+                                : 1.-smoothstep(edge-.004-blend,edge+.012+blend+comb,t);
   }`;
   function bind(v,l){
+    if(l.deformType==='mouth_open'&&v.profilePose?.mouth.reach&&v.usePortrait){
+      const p=v.profilePose,edge=v.lipEdge||=new Float32Array(17);
+      traceLips(p,edge);
+      point(p,514,508,p.anchor,0);
+      v.gl.uniform4f(v.uniforms.lipAxis,p.anchor[0],p.anchor[1],p.dir*p.cos,p.dir*p.sin);
+      v.gl.uniform1fv(v.uniforms.lipEdge,edge);
+    }
     const turn=v.profileSweep,sign=turn&&chart(l);
     if(l.viewAtlas)v.gl.uniform2f(v.uniforms.profileViews,l.flipProfile?1:-1,l.turnKey);
     else if(v.viewsBound)v.gl.uniform2f(v.uniforms.profileViews,0,0);
@@ -205,7 +268,10 @@
     const join=l.overBodice?1:l.profile==='cap'?-1:0,mask=skin||tie||lock||join;
     if(mask||v.boundTurnMask)v.gl.uniform4f(v.uniforms.turnMask,skin,tie,lock,join);
     v.boundTurnMask=!!mask;
-    if(sign)v.gl.uniform4f(v.uniforms.profileSweep,turn.a,turn.b,turn.c,turn.t*sign);
+    if(sign){
+      v.gl.uniform4f(v.uniforms.profileSweep,turn.a,turn.b,turn.c,turn.t*sign);
+      v.gl.uniform3f(v.uniforms.hairRow,turn.nx,turn.ny,turn.offset);
+    }
     else if(v.sweepBound)v.gl.uniform4f(v.uniforms.profileSweep,0,0,0,0);
     v.sweepBound=!!sign;
   }
@@ -242,8 +308,12 @@
     const neckY=pivot[1]-(keys?Math.min(0,faceY):faceY)*6.144;
     const pitch=dir*faceY*.26;
     const theta=angle-pitch;
+    const oblique=1-ramp(t,.421,.948);
+    const shape=clamp(st.speechShape||0,-1,1);
+    const lips=clamp(st.lipOpen??st.jawOpen??0);
+    const mouth=mouthPlane(dir,t,oblique,lips,shape,st.smile||0);
     return {t,dir,near:dir>0?'L':'R',skin:ramp(t,.356,.464),hair:ramp(t,.18,.348),
-      match:ramp(t,.238,.422),oblique:1-ramp(t,.421,.948),
+      match:ramp(t,.238,.422),oblique,mouth,
       sweep:sweep(t,dir,neckX+154*Math.sin(angle),neckY-154*Math.cos(angle),theta),
       cap:ramp(t,sweepStart,.155),lock:ramp(t,.147,.246),
       tail:dir<0?ramp(t,.116,.174):ramp(t,.124,.17),
@@ -252,11 +322,12 @@
       shoulder:ramp(t,.246,.464)*(1-ramp(t,.476,.679))*(s.gear?.sleeves==='celeste'?62:41),
       settle:1-ramp(t,.456,.94),orbit:1-ramp(t,0,.97),
       // Blend weights are per pose, not per hair, nose or eyelid vertex.
-      back:ramp(t,.015,.71),tie:ramp(t,.106,.291)*(1-ramp(t,.55,.86)),
+      back:ramp(t,.015,.71),blade:(s.stance?.deep||0)*ramp(t,.259,.74),
+      tie:ramp(t,.106,.291)*(1-ramp(t,.55,.86)),
       fringe:ramp(t,0,.735),
       sideNear:ramp(t,0,.705),sideFar:ramp(t,0,.65),farWidth:.66-.23*ramp(t,.21,.51),
-      partIn:1-ramp(t,.352,.525),partOut:ramp(t,.11,.337)*(1-ramp(t,.398,.495)),
-      tipMatch:ramp(t,.126,.315)*(1-ramp(t,.373,.539)),
+      partIn:1-ramp(t,.384,.618),partOut:ramp(t,.029,.28),
+      tipMatch:ramp(t,.035,.244)*(1-ramp(t,.393,.606)),
       crownRoll:ramp(t,.084,.579),temple:ramp(t,.031,.33),
       skinTurn:ramp(t,.017,.568),tipTurn:ramp(t,.43,.51),slice:{},
       backLayer:null,crown:null,anchor:[0,0],envelope:null,rowY:NaN,rowOffset:0,
@@ -268,14 +339,18 @@
   function coverage(p,l){
     const {t}=p;
     switch(l.deformType){
-      case 'head_base':return 1-ramp(t,.425,.516);
+      // The opaque cheek takes over at .464. Retire the entire frontal
+      // pass once it can no longer contribute, including its neck shadow.
+      case 'head_base':return 1-ramp(t,.448,.474);
       case 'front_hair':
-        if(!l.side)return 1-ramp(t,.439,.489);
+        if(!l.side)return 1-ramp(t,.412,.444);
         return l.side!==p.near?1-ramp(t,.635,.744):1-ramp(t,.236,.327);
       case 'blush':return 1-p.skin;
     }
+    // The final few pixels turn behind the bridge before the pupil
+    // becomes a vertical line. Keep the complete eye at the 55° stop.
     if(l.side&&l.side!==p.near&&(l.deformType.startsWith('eye_')||l.deformType==='eyebrows'))
-      return 1-ramp(t,.499,.575);
+      return 1-ramp(t,30/63,32.1/63);
     return 1;
   }
   // The skull rolls about the neck. Pitch on the side is a second
@@ -295,6 +370,36 @@
   function bridgeAt(y){
     return 22-19*ramp(y,311,360)+20*ramp(y,361,422)+ramp(y,421,493)
       -7*ramp(y,354,397)*(1-ramp(y,401,422));
+  }
+  // Measure the lip seam on both registered outlines. At a side view the
+  // far commissure disappears beyond the silhouette, while the near corner
+  // stays on the cheek. Use the same rest scan for speaking and resting.
+  function mouthPlane(dir,t,oblique,open,shape,smile){
+    const reach=ramp(t,.505,.913);
+    const round=Math.max(0,-shape),wide=Math.max(0,shape);
+    const rows=root.ProfileViews?.edges,bridge=root.ProfileArt?.bridge;
+    let seam=mix(143,128,oblique);
+    if(reach&&rows&&bridge){
+      const i=dir>0?1:0;
+      const f=clamp((534-bridge.start)/bridge.step,0,rows[0].length-1);
+      const j=Math.floor(f),next=Math.min(j+1,rows[0].length-1);
+      const at=row=>mix(row[j],row[next],f-j);
+      seam=mix(at(rows[i+2]),at(rows[i]),oblique);
+    }
+    const pout=round*open*3.6;
+    return {reach,open,round,wide,seam,pout,smile,
+      // The cheek retracts under open lips. Let the lower vermilion
+      // rise into view as the chin descends on rounded vowels.
+      gap:open*(8.8-1.3*round),height:7+open*(10.3-2.1*wide)};
+  }
+  function rimShift(m,y){
+    const d=(y-484)/m.height;
+    if(!m.reach||Math.abs(d)>3.4)return 0;
+    const mid=1-ramp(Math.abs(d),.04,1.1);
+    const upper=1-ramp(Math.abs(d+.89),0,.93);
+    const lower=1-ramp(Math.abs(d-.94),0,1.04);
+    return m.reach*((m.pout+1.64*m.open)*upper+(m.pout*.61+2.75*m.open)*lower-
+      m.gap*mid);
   }
   // Match the two skin meshes to the actual nose, lips and chin of
   // the chosen side. Only the far half of each row needs correction.
@@ -368,15 +473,35 @@
     if(row.cheekY!==y){
       row.cheekY=y;
       row.hinge=ramp(y,437,557);
-      row.lip=ramp(y,440,477)*(1-ramp(y,492,538))*(.97*p.smile+1.27*p.open);
+      row.lip=ramp(y,440,477)*(1-ramp(y,492,538))*(.97*p.smile+1.27*p.open)+rimShift(p.mouth,y);
       row.height=200+(y-44)*.758+p.settle*1.2*ramp(y,495,561);
       row.bridge=bridgeAt(y);
     }
     const hinge=row.hinge*(1-.89*ramp(x,184,370));
     const cheek=x<312?(1-ramp(x,184,312))*cheekEnvelope(p,y):0;
-    const offset=(323-x)*.758-p.settle*mix(21,row.bridge,1-ramp(x,139,236))+cheek-hinge*p.open*3.6+row.lip;
+    const offset=(323-x)*.758-p.settle*mix(21,row.bridge,1-ramp(x,139,236))+cheek-hinge*p.open*3.6+
+      row.lip*(1-ramp(x,170,249));
     out[k]=514+p.dir*offset;
     out[k+1]=row.height+hinge*p.open*14;
+  }
+  // Trace the registered silhouette in the moving jaw frame. Account for
+  // vertical jaw travel before interpolating the horizontal distance. This
+  // very small uniform is only updated for a visible, speaking side view.
+  function traceLips(p,edge){
+    const {start,step,rows}=root.ProfileArt.bridge;
+    let index=0,prevX=0,prevY=0;
+    for(let j=Math.floor((490-start)/step);j<rows.length&&index<edge.length;j++){
+      const h=start+j*step;
+      const y=(h-1.62*ramp(h,516,593)-200)/.758+44;
+      cheekPoint(p,rows[j][2],y,p.anchor,0);
+      const x=p.dir*(p.anchor[0]-514),height=p.anchor[1];
+      while(index<edge.length&&508+4*index<=height){
+        edge[index]=mix(prevX,x,clamp((508+4*index-prevY)/Math.max(.01,height-prevY)));
+        index++;
+      }
+      prevX=x;prevY=height;
+    }
+    edge.fill(prevX,index);
   }
   // Match the two crown silhouettes in the local frame of the skull.
   // At the frontal edge their greatest separation is high above the
@@ -409,7 +534,27 @@
     const tips=ramp(y,319,393)*(1-ramp(y,425,494));
     const shift=p.dir<0?(incoming?-28:32):(incoming?-20:25);
     const curl=(incoming?-9:13)*p.tipMatch;
-    return p.dir*(crown+field*(w*shift*root+curl*tips)*(incoming?1:1-.43*p.up));
+    let dx=crown+field*(w*shift*root+curl*tips)*(incoming?1:1-.43*p.up);
+    // The two oblique drawings have different partings. Register the
+    // part and the forked tips without moving the outer crown.
+    const d=s+dx;
+    const split=ramp(d,-49,p.dir>0?69:24)*(1-ramp(d,98,171))*ramp(y,238,306)*(1-ramp(y,314,409));
+    const fork=p.dir>0
+      ?12*ramp(d,-112,-8)*(1-ramp(d,26,113))-4*ramp(d,100,160)
+      :-8*ramp(d,46,101)*(1-ramp(d,138,198));
+    // The outer fork on the left sheet bends in the other direction.
+    // Share the correction over the whole lock, away from the ear.
+    const arc=p.dir<0?ramp(d,-29,18)*(1-ramp(d,37,81))*
+      ramp(y,285,355)*(1-ramp(y,355,420)):0;
+    dx+=(incoming?-1.12:.81)*w*(13*split+tips*fork-7.8*arc);
+    return p.dir*dx;
+  }
+  // The two ends over the near eye differ in height. Match them after
+  // horizontal projection; the rest of the crown keeps its outline.
+  function tipHeight(p,x,y,incoming){
+    if(y<321||y>474||p.dir<0)return 0;
+    const weight=ramp(x,428,493)*(1-ramp(x,534,572))*ramp(y,321,397)*(1-ramp(y,424,474));
+    return weight*(incoming?8*p.partIn:-6*p.partOut)*(1-.76*p.up);
   }
   // The frontal skin grid is row-major. All points across a scanline
   // share the ridge, jaw and bridge height. A cheek press can change
@@ -461,6 +606,12 @@
       // supplied side view. It remains behind the neck and both shoulders.
       const nape=ramp(srcY,306,481)*(1-ramp(srcY,617,826));
       x+=dir*nape*ramp(dir*(srcX-514),13,142)*ramp(p.t,.35,.92)*106;
+      // Drape over the near scapula, then hang freely below it. The upper
+      // root, far nape, braid and independent chain displacement stay fixed.
+      if(p.blade){
+        const lay=ramp(srcY,506,760)*(1-ramp(srcY,807,1284));
+        x-=dir*p.blade*lay*(19+33*ramp(dir*(514-srcX),0,214));
+      }
       f=1;
     }else if(kind==='front_hair'){
       const d=ramp(srcY,432,965);
@@ -491,6 +642,9 @@
       const q=faceRow(p,srcY);
       const far=Math.min(q.edge,s)+Math.max(0,s-q.edge)*.11;
       x=514+dir*(q.ridge+16*ramp(s,56,108)*q.brow+(s>0?far*q.slope:s*q.plane));
+      // Keep the upper corner of the frontal skin sheet under the rounded
+      // oblique hairline. Do not alter the eyebrow or eye registration.
+      x-=dir*17*(1-ramp(srcY,276,344));
       y+=q.chin*p.open*12;
       f=p.skinTurn;
     }else if(kind.startsWith('eye_')||kind==='eyebrows'){
@@ -501,7 +655,11 @@
         // The outer canthus narrows, the near iris stays vertical.
         // The same positive span acts on both open and closed lids.
         const corner=ramp(-d*dir,-8,34);
-        x=514+dir*(brow?100:pupil?101:94)+d*(pupil?.527:brow?.86:.795);
+        const orbit=ramp(p.t,.40,.94);
+        // Keep a sliver of sclera at the nose. Preserve the gaze input,
+        // only shortening its projection at the edge of the eyeball.
+        const orbitShift=10*ramp(p.t,.32,.545)*(1-ramp(p.t,.56,.89));
+        x=514+dir*(orbitShift+(brow?100:pupil?101-4.8*orbit:94))+d*(pupil?.527+.041*orbit:brow?.86:.795);
         y=437+(srcY-446)*(brow?.94:.971-.318*corner)+d*dir*.075;
         f=p.features;
       }else{
@@ -509,17 +667,29 @@
         // behind the bridge. Preserve the painted lash through a blink.
         const close=ramp(p.t,.429,.592);
         x=514+dir*(123+32*ramp(p.t,.421,.636)-(pupil?close*7:0))+d*.365;
-        y=439+(srcY-446)*.748;
+        const rim=ramp(p.t,.437,.522);
+        const corner=ramp(-d*dir,6,33)*ramp(p.t,.36,.47);
+        const scale=brow?.748:.748-.362*rim-(.26-.155*rim)*corner;
+        y=439+(srcY-446)*scale;
         f=ramp(p.t,.066,.552);
       }
     }else if(kind.startsWith('mouth_')){
-      const d=srcX-516;
-      // Only the near commissure is seen in a profile smile. Compress
-      // the far half along the lip instead of leaving two separate dots.
-      const closed=kind==='mouth_closed';
-      const width=closed?(dir*d>0?.112:1.03):.382;
-      x=514+dir*((closed?130:125+2*p.open)-9*p.settle)+d*width;
-      y=534+(srcY-541)*(closed&&dir*d>0?.06:.71)+dir*d*.072+p.open*2;
+      const d=dir*(srcX-516),m=p.mouth,closed=kind==='mouth_closed';
+      const depth=(closed?130:125+2*p.open)-9*p.settle;
+      const near=closed?(d>0?.112:1.03):.382;
+      // Slide the far half of the mouth through the cheek stencil. A
+      // circular O projects forward. A wide E retreats towards the ear.
+      const rise=srcY-541;
+      const corner=clamp(-d/25);
+      const seam=m.seam+.97*p.smile+m.pout*.65;
+      const spread=closed?1.09:.67+.042*m.wide-.022*m.round;
+      const cavity=closed?7.1:-8.1+4.7*m.round-1.07*m.wide;
+      const reach=seam+cavity+d*spread-(closed?0:.315*rise);
+      const low=clamp((rise+8)/19);
+      const lipY=534+rise*(closed?.68:.822)+p.open*(2+3.3*low)
+        -corner*(1.8+2.8*m.smile)*(1-.72*m.round);
+      x=514+dir*mix(depth+d*near,reach,m.reach);
+      y=mix(534+rise*(closed&&d>0?.06:.71)+d*.072+p.open*2,lipY,m.reach);
       f=ramp(p.t,-.025,.795);
     }else return;
     const dx=x-514,dy=y-454;
@@ -529,9 +699,11 @@
     out[k+1]=(mix(oldY,spunY,f)+recede*p.pitchSin)/1536;
     if(kind==='front_hair'&&!l.side&&p.t<.495){
       const u=out[k]*1024-514,v=out[k+1]*1536-454;
-      const shift=partShift(p,514+u*p.pitchCos-v*p.pitchSin,454+u*p.pitchSin+v*p.pitchCos,false);
-      out[k]+=shift*p.pitchCos/1024;
-      out[k+1]-=shift*p.pitchSin/1536;
+      const localX=514+u*p.pitchCos-v*p.pitchSin,localY=454+u*p.pitchSin+v*p.pitchCos;
+      const shift=partShift(p,localX,localY,false);
+      const rise=tipHeight(p,localX+shift,localY,false);
+      out[k]+=(shift*p.pitchCos+rise*p.pitchSin)/1024;
+      out[k+1]+=(rise*p.pitchCos-shift*p.pitchSin)/1536;
     }
     if(kind==='head_base'&&p.match&&srcY>312&&l.mesh){
       if(!l.mesh.leftBridge)prepareFace(l.mesh);
@@ -555,6 +727,41 @@
     pos[k]=mix(pin[0],pos[k],weight);
     pos[k+1]=mix(pin[1],pos[k+1],weight);
   }
+  // The temple and the hand use the identical ear-to-shoulder projection.
+  // Evaluate it before the dynamic pull so hair never feeds back into IK.
+  function lockX(p,x,y){
+    const lateral=(323-x)*.758;
+    const arc=Math.max(0,1-Math.abs(lateral)/184),strand=ramp(y,382,710);
+    const depth=mix(arc,1.33,strand)*ramp(y,60,316);
+    const turn=((87+37*strand)*depth+4)*p.orbit;
+    return 514+p.dir*(lateral-turn-32*(1-ramp(p.t,.19,.357))*(1-ramp(y,404,904)));
+  }
+  function templePoint(p,side,brush,out){
+    const slide=brush??0,near=p.near===side;
+    let x,y;
+    if(near&&brush!==null){
+      const sheetY=316+202*slide;
+      x=lockX(p,314-14*slide,sheetY);
+      y=200+(sheetY-44)*.758;
+    }else{
+      // Project the far temple behind the silhouette. The wrist remains
+      // on its own side of the head instead of crossing the eyes.
+      const depth=near?49-76*p.orbit:28+107*p.orbit;
+      x=514+p.dir*(depth+slide*4);
+      y=brush===null?384:404+158*slide;
+    }
+    point(p,x,y,out,0);
+    return out;
+  }
+  // Read the existing guide in arc order. Position and slope agree at the
+  // two interior knots, including the hand-off from the frontal strands.
+  function relayAt(wave,t){
+    if(!wave||t<=0)return 0;
+    const f=clamp(t)*3,i=Math.min(2,Math.floor(f)),u=f-i;
+    const a=wave[Math.max(0,i-1)],b=wave[i],c=wave[i+1],d=wave[Math.min(3,i+2)];
+    const q=b+.5*u*((c-a)+u*((2*a-5*b+4*c-d)+u*(3*(b-c)+d-a)));
+    return clamp((q-wave[0]*.78)*t,-.048,.048);
+  }
   function deform(v,l,st){
     const p=st.sidePose;
     if(!p){l.opacity=0;return;}
@@ -576,6 +783,9 @@
     const drag=guide?.pullX||0;
     const swing=guide?.links.at(-1),trail=guide?.trail||0;
     const gravity=st.pHair||0;
+    const brush=guide?.sweep||0,nodes=guide?.wave;
+    const sway=clamp(swing?.x||0,-.036,.036)*715;
+    let curl=0,drop=0;
     const back=tail&&p.dir<0&&p.unfold<1&&p.backLayer;
     const pin=back?(l.pin||=[0,0]):null;
     let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
@@ -589,16 +799,11 @@
       if(!skin&&!tail){
         // Wrap the temple, ear and braid around the same skull. Hold
         // the back of the crown in place as the fringe moves forward.
-        const arc=lateral<0?Math.max(0,1+lateral/184):Math.max(0,1-lateral/184);
-        const strand=lock?ramp(y,382,710):0;
-        const depth=mix(arc,1.33,strand)*ramp(y,60,316);
-        const reach=lock?87+37*strand:87;
-        px-=p.dir*(reach*depth+4)*p.orbit;
         if(lock){
-          // Seat the incoming lock over the same ear as the original.
-          // Let its tip follow independently below shoulder height.
-          px-=p.dir*32*(1-ramp(p.t,.19,.357))*(1-ramp(y,404,904));
+          px=lockX(p,x,y);
         }else{
+          const arc=Math.max(0,1-Math.abs(lateral)/184);
+          px-=p.dir*(87*arc*ramp(y,60,316)+4)*p.orbit;
           px-=p.dir*lateral*.125*(1-ramp(y,90,263))*p.orbit;
           // At an oblique angle the fringe still overlaps the forehead.
           // Hold its base on the skull until the far temple rotates away.
@@ -608,17 +813,28 @@
           px+=p.dir*tuck*(p.dir>0?26:49)*(1-ramp(p.t,.212,.401));
           py+=5*p.orbit*(1-ramp(y,80,197));
           px+=partShift(p,px,py,true);
+          py+=tipHeight(p,px,py,true);
         }
       }
       if(skin){
         cheekPoint(p,x,y,pos,k);
         px=pos[k];py=pos[k+1];
       }else if(lock){
-        const tip=ramp(y,435,1125);
-        const hand=mix(drag,trail,tip*.6);
-        const wave=clamp(swing?.x||0,-.036,.036)*715+Math.sin(st.time*1.86+tip*1.76)*3.2;
-        px+=tip*(clamp(hand,-.14,.14)*992+wave*gravity);
-        py+=tip*(clamp(guide?.pullY||0,-.08,.04)*548-(guide?.shoulderLift||0)*13);
+        if(k%(2*(l.mesh.cols+1))===0){
+          const tip=ramp(y,424,1125),arc=clamp((y-364)/771);
+          const hand=mix(drag,trail,tip*.66);
+          const wave=sway+Math.sin(st.time*1.86+tip*1.76)*3.2;
+          const trailX=relayAt(nodes,arc)*gravity*1060;
+          const tuck=brush*ramp(y,312,594)*(420+245*tip);
+          const shoulder=(guide?.shoulderLift||0)*ramp(y,458,649);
+          const freeLength=tip*(clamp(hand,-.15,.15)*982+wave*gravity)+trailX;
+          curl=freeLength+tuck-p.dir*shoulder*(1-tip)*12;
+          // A sideways arc shortens its vertical projection. Never stretch
+          // the strand tangentially across the wrist as the grip returns.
+          drop=tip*clamp(guide?.pullY||0,-.08,.04)*548-shoulder*12-
+            freeLength*freeLength/1170-Math.abs(tuck)*.22;
+        }
+        px+=curl;py+=drop;
       }else if(tail){
         const free=ramp(Math.hypot(x-546,y-271),29,235);
         // On the opposite turn the knot first travels behind the skull.
@@ -626,7 +842,8 @@
         const extra=p.dir<0?23:53;
         const root=p.dir*57*(1-ramp(p.t,.148,.419));
         px+=root+p.dir*free*(1-ramp(p.t,.14,.68))*extra;
-        px+=free*gravity*(clamp(swing?.y||0,-.036,.036)*271+Math.sin(st.time*2.57)*3.6);
+        px+=free*gravity*(clamp(swing?.y||0,-.036,.036)*271+Math.sin(st.time*2.57)*3.6+
+          relayAt(guide?.wave,free)*224);
         py+=free*gravity*(clamp(swing?.x||0,-.036,.036)*383+Math.sin(st.time*3.13)*2.1);
         if(p.dir>0&&p.unfold<1){
           // Scale the whole bent lock about the knot. Shrinking only
@@ -652,6 +869,6 @@
     if(skin)v.stage?.pressure?.apply(l);
     v.gl.bindBuffer(v.gl.ARRAY_BUFFER,posBuf);v.gl.bufferSubData(v.gl.ARRAY_BUFFER,0,pos);
   }
-  const api={descriptors,pose,coverage,prepareFace,project,point,marker,deform,bind,register,shader,visible,sample};
+  const api={descriptors,pose,coverage,prepareFace,project,point,marker,deform,bind,register,atlasCells,shader,visible,sample,noseBlend,rimShift,templePoint,relayAt};
   if(typeof module==='object')module.exports=api;else root.DailyProfile=api;
 })(globalThis);

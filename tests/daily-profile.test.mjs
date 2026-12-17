@@ -134,7 +134,7 @@ test('both profile stops have a continuous path through front at 24, 60 and 144 
 test('a hand can reach the temple, a drag can take over and the chosen stance returns',()=>{
   const s=rigAt('bust'),a=s.stance;
   a.face('profile-right');
-  for(const [weight,temple,expected] of [[1,false,90],[1,true,27],[0,false,0],[1,false,90]]){
+  for(const [weight,temple,expected] of [[1,false,90],[1,true,90],[0,false,0],[1,false,90]]){
     for(let i=0;i<120;i++)a.direct(1/60,weight,temple);
     near(a.yaw,expected);
     assert.equal(a.aim,'profile-right');
@@ -166,7 +166,7 @@ test('the two 55-degree stops are exact and turn timing is stable across frame r
     }
     a.face('oblique-right');
     for(let i=0;i<hz;i++)a.direct(1/hz,1,true);
-    near(a.yaw,27);
+    near(a.yaw,55);
     for(let i=0;i<hz;i++)a.direct(1/hz,1);
     near(a.yaw,55);
   }
@@ -496,6 +496,21 @@ test('skin at the bent elbow uses the same extension on both sides of the seam',
   }
 });
 
+test('the exposed forearm retains its rounded overlap without moving its wrist or a dressed cuff',()=>{
+  const s=rigAt('bust');
+  for(const gear of ['silk','sailor','celeste','sport']){
+    s.equip(gear,false);tick(s);
+    const arm=s.arms.L;
+    for(const length of [.342,.47,.68,.86,1]){
+      arm.fScale=length;arm.bend=1.9;
+      const ratio=DailyShoulder.forearmSeat(arm,s);
+      const visible=gear==='sailor'||gear==='silk';
+      near(length*ratio,visible?Math.max(.73,length):length);
+      arm.bend=.12;near(DailyShoulder.forearmSeat(arm,s),1);
+    }
+  }
+});
+
 test('the far lock and its wisps pass behind the cheek then the collar, keeping the near earring under the lock',()=>{
   const s=rigAt('portrait');
   s.equip('celeste',false);tick(s);
@@ -541,6 +556,24 @@ test('only one eye, brow and front lock remain visible in profile, with a single
       for(const [deformType,newLayer] of [['head_base',turning.skin],['front_hair',turning.lock]]){
         const old=Profile.coverage(turning,{deformType,side:nearSide});
         assert.ok(1-(1-old)*(1-newLayer)>.94,'coverage dip at '+j+' '+deformType);
+      }
+    }
+  }
+});
+
+test('fringe exposure is fixed to the skull through a nod, tilt and weight shift',()=>{
+  for(const dir of [-1,1])for(let i=0;i<=28;i++){
+    const profile=dir*(18+i*.25)/63;
+    const neutral=pose(profile),moved=Profile.pose({body:([x,y])=>[x+47,y-38]},
+      {profile,faceX:dir*.81,faceY:-.67,faceZ:dir*.185,bodyZ:-.11,jawOpen:.66});
+    for(const l of [{id:'front_hair'},{profile:'cap'}]){
+      for(let x=-92;x<155;x+=7)for(let y=246;y<=424;y+=17){
+        const read=p=>{
+          const pos=[];
+          Profile.point(p,514+x*dir,y,pos,0);
+          return Profile.visible(p.sweep,l,...pos);
+        };
+        near(read(moved),read(neutral));
       }
     }
   }

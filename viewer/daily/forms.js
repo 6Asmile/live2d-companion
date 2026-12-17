@@ -294,6 +294,10 @@
     if(state.t===1){
       const wide=pose=>pose==='open'||pose==='peace'||pose==='comb';
       if((shape==='offer'&&wide(state.to))||(state.to==='offer'&&wide(shape)))shape='easy';
+      // A wrist rotating from its back to its palm passes through the
+      // thumb-side drawing, keeping one silhouette during supination.
+      if(arm.grip&&((shape==='easy'&&state.to==='drape')||(shape==='drape'&&state.to==='easy')))
+        shape='hang';
     }
     if(shape!==state.to){
       if(shape===state.from){

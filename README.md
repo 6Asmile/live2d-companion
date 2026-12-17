@@ -20,6 +20,26 @@ python -B scripts/serve_asuna.py
 
 浏览器会打开 [本机日常版](http://127.0.0.1:8937/)。使用时保留服务窗口，结束时按 Ctrl+C。在 macOS 上可使用 `python3` 或 `启动亚丝娜.command`。只看角色、试动作、换装和使用本机示例都不需要模型、Flow 或 Node.js。GPT 在线朗读有一项[可选依赖](docs/models.md#选择声音)。
 
+## 听她回答
+
+0.16 在对话栏左下角的朗读状态增加了入口。点它可修改转写模型、语言、配音模型和音色。选择 GPT 自然配音后，可在本机反复比较 Coral 和 Shimmer 的轻柔试音。声音断续时先试平稳缓冲，画面卡顿时试流畅优先。详见[语音调节](docs/models.md#调整转写和配音)。
+
+Windows 双击 `start-chat.cmd`，或运行 `python -B scripts/serve_asuna.py --chat`，即可打开[日常画室的对话栏](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=bust&focus=0)。点聊天栏底部的 **试听口型**。第一句「嗨，恭喜你呀！」配合挥手，第二句「是什么好消息呀？」换成好奇的表情。这里播放两段随包附带的 AI 合成语音，不会调用模型或打开麦克风。
+
+试着输入「我有个好消息」，看看高亮文字、眉眼、嘴型和手势在什么时刻切换。使用 GPT 配音或本机音频朗读后，点 **重播回复** 可以再听最近一次完整的短回复。需要连麦时看[模型与语音](docs/models.md)。动作同步原理、调试方式和限制见 [0.15 的语音同步](docs/daily-015.md)。
+
+## 试试侧脸和手势
+
+想直接进入截图里的画室，可双击 Windows 的 `start-atelier.cmd`，或运行 `python -B scripts/serve_asuna.py --atelier`。它会打开日常页的月白开衫、半身镜头和动作抽屉。服务已启动时会复用同一端口。
+
+可以直接看[正面左手拢发](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=bust&panel=body&focus=1&gesture=braid&hand=left)、[正面右手拢发](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=bust&panel=body&focus=1&gesture=braid&hand=right)和[朝右侧望时收手](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=bust&panel=body&focus=1&facing=profile-right&gesture=braid&hand=right)。左右以角色本人为准。试着在抬手途中抓住手掌，小幅拖动再松开，或者在身前来回横拖。详细步骤和测试见[手臂与转身](docs/daily-014.md)。
+
+进入[日常画室](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=bust&panel=body&focus=1)，点 **拢发轻语**。她会在说话的停顿间转过头，抬手把侧发拢到耳后，再回望。换一下「角色侧别」可以看另一只手。配音在本机播放，点角色或再次点按钮即可停止。
+
+打开[画室里的右侧脸](http://127.0.0.1:8937/?scene=atelier&look=celeste&view=bust&panel=body&focus=1&facing=profile-right)。在「动作 → 日常」里选角色右侧，勾选「保持姿势」，点「拢头发」。依次点「右 55°」「正面」「左侧脸」，观察指尖怎么从耳边转到刘海后。关掉保持姿势，试试「手势 → 敬礼」。在脸颊上按住慢慢横拖，可以自己控制转头速度。
+
+再切到[观星台特写](http://127.0.0.1:8937/?scene=observatory&look=celeste&view=portrait&panel=lighting&focus=1&facing=oblique-left)，看月光在发丝和眼睛上的反射。想了解手势、口型和光照如何协同，可以看 [0.13 设计与复测](docs/daily-013.md)。
+
 ## 选一处场景
 
 启动服务后，可以先去[晨光教室](http://127.0.0.1:8937/?look=celeste&scene=classroom&view=bust&panel=faces&focus=1&gesture=welcome)。桌面端点击右上角的场景名即可换景，手机上点 **角色工具 → 光影**。

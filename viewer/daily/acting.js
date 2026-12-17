@@ -107,13 +107,16 @@
       this.phrase+=(this.syllable-this.phrase)*-Math.expm1(-dt*3.9);
       const rise=clamp(this.syllable-this.phrase)*.47;
       const pause=clamp(this.phrase-this.syllable)*.53;
+      const beat=(viewer.conversation?.prosody?.beat||0)*(viewer.stage?.quiet?.15:1);
+      const tone=viewer.conversation?.emotion;
+      const lift=beat*(tone==='curious'?.19:tone==='surprised'?.15:.084);
       if(!manual?.has('brow')){
-        st.browLiftL=clamp((st.browLiftL||0)+a.liftL+rise,-1,1);
-        st.browLiftR=clamp((st.browLiftR||0)+a.liftR+rise*.58,-1,1);
+        st.browLiftL=clamp((st.browLiftL||0)+a.liftL+rise+lift,-1,1);
+        st.browLiftR=clamp((st.browLiftR||0)+a.liftR+rise*.58+lift*.42,-1,1);
         for(const k of ['browTiltL','browTiltR'])st[k]=clamp((st[k]||0)+a.tilt,-1,1);
       }
       for(const k of ['eyeL','eyeR'])if(!manual?.has(k))st[k]*=1-clamp(a.close+pause);
-      if(!manual?.has('mouth'))st.smile=clamp(st.smile+a.smile,-1,1);
+      if(!manual?.has('mouth'))st.smile=clamp(st.smile+a.smile+(tone==='happy'?.115:0)*beat,-1,1);
       if(!manual?.has('blush'))st.blush=clamp(st.blush+a.warm);
     }
   }

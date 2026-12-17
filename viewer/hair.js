@@ -89,7 +89,7 @@
       for(const q of this.links)q.theta=q.speed=q.x=q.y=q.twist=0;
       this.pullX=this.pullY=this.vx=this.vy=this.grip=0;
       this.near=this.shoulderLift=this.drape=0;this.contact=null;this.curve?.fill(0);this.wave.fill(0);
-      this.sweep=0;this.trail=0;this.tv=0;
+      this.sweep=0;this.brushSpeed=0;this.trail=0;this.tv=0;
       this.released=false;
       this.strokeU=.493;
     }
@@ -283,6 +283,7 @@
     reset(){
       this.ready=false;
       this.vx=this.vy=this.time=0;
+      this.rearLead=this.rearTrail=this.rearYoke=0;
       for(const g of this.list)g.reset();
       for(const group of Object.values(this.strands))for(const a of group)a.reset();
     }
@@ -296,6 +297,21 @@
       const y=-(st.charY||0)+(st.travelY||0)+(st.bounceY||0)-.01*(st.breath||0)-.023*st.faceY;
       const vx=this.ready?clamp((x-this.x)/dt,-1.25,1.25):0;
       const vy=this.ready?clamp((y-this.y)/dt,-.9,.9):0;
+      // The rear sheets share one contact with the near shoulder blade.
+      // Follow the thorax instead of the camera, and let the lower ends
+      // follow a moment later without pulling the nape or the braid.
+      const draped=st.daily&&this.soft&&st.pHair>0;
+      const turn=draped?st.torsoYaw||0:0;
+      const close=st.arms?.[turn>0?'L':'R'];
+      const load=turn*smooth(.32,.81,Math.abs(turn))*smooth(3,40,close?.control?.lift||0);
+      if(!this.ready||!draped){
+        this.rearLead=this.rearTrail=turn;
+        this.rearYoke=load;
+      }else{
+        this.rearLead=mix(this.rearLead,turn,-Math.expm1(-dt*15*this.follow));
+        this.rearTrail=mix(this.rearTrail,this.rearLead,-Math.expm1(-dt*8*this.follow));
+        this.rearYoke=mix(this.rearYoke,load,-Math.expm1(-dt*14*this.follow));
+      }
       this.x=x;this.y=y;this.ready=true;
       const n=Math.ceil(dt*240),h=dt/n,alpha=-Math.expm1(-h/.044);
       const c=st.contact;
@@ -308,8 +324,10 @@
         g.setContact(hit?c:null);
         if(g.extended&&g.side){
           const r=st.brush,combing=!hit&&r?.side===(g.side<0?'L':'R');
-          const force=combing?g.side*r.w*(.049-.012*r.u):0;
-          g.sweep=mix(g.sweep,force,-Math.expm1(-dt*(combing?16:8)));
+          const force=combing?g.side*r.w*(.043-.011*r.u):0;
+          const before=g.sweep;
+          g.sweep=mix(before,force,-Math.expm1(-dt*(combing?16:8)));
+          g.brushSpeed=clamp((g.sweep-before)/dt,-.47,.47);
         }
         if(g.side&&this.soft){
           // Only a moving forearm close to this lock contributes. Pressure
@@ -348,7 +366,7 @@
           const input=(gain*drive+direction*lift)*(g.extended&&this.soft?1.3*g.flex:1);
           const acting=st.articulation??1;
           const relay=clamp((st.wave??1)*acting,0,1.5);
-          g.relay(h,-this.vx+direction*this.vy*.27+(g.side?g.vx*.16:0),relay,
+          g.relay(h,-this.vx+direction*this.vy*.27+(g.side?g.vx*.16+g.brushSpeed*.83:0),relay,
             g.extended&&this.soft&&st.pHair>0&&relay>0);
           g.advance(h,input*(this.soft&&g.side?1.65:1)*acting,roll,wind);
           if(this.soft){
@@ -400,6 +418,12 @@
         const shared=1/(1+dist*dist*2.5);
         x=mix(tail.x*b.centerT*gain+center.pullX*shared,x,b.seam);
         y=mix(tail.y*b.centerT*gain+center.pullY*shared,y,b.seam);
+        if(g.extended&&this.soft&&gain>0){
+          const free=smooth(.32,.73,v),yoke=smooth(.31,.49,v)*(1-smooth(.51,.74,v));
+          const delayed=(this.rearTrail-this.rearLead)*free;
+          x+=gain*(.17*delayed-.043*this.rearYoke*yoke);
+          y-=gain*(.017*Math.abs(delayed)+.024*Math.abs(this.rearYoke)*yoke);
+        }
       }
       if(g.extended&&!g.fringe){
         if(this.soft&&gain>0){
@@ -424,7 +448,7 @@
         // fraction of a pulled strand, preserving their shared seam.
         if(g.back&&g.id!=='back_center'){
           const neighbour=this.chains[g.id==='back_left'?'front_side_L':'front_side_R'];
-          if(neighbour)x+=neighbour.trail*.18*b.seam*b.centerT;
+          if(neighbour)x+=(neighbour.trail*.18+neighbour.sweep*.21)*b.seam*b.centerT;
         }
       }else if(Math.abs(g.pullX)+Math.abs(g.pullY)>1e-7){
         const d=(b.arc-g.grip)/g.radius;
