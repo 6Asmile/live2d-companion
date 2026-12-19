@@ -3,6 +3,44 @@
 const clamp=x=>Math.min(1,Math.max(0,x));
 const follow=(a,b,dt,tau)=>a+(b-a)*-Math.expm1(-dt/tau);
 
+// Compare the remote speaker with their own recent range. A normalized
+// autocorrelation peak on downsampled frames avoids tracking harmonics of
+// a strong vowel; unvoiced consonants never imply a feeling.
+export class PitchContour{
+  constructor(){
+    this.next=this.center=this.value=0;
+  }
+  sample(wave,rate,now){
+    if(now<this.next)return this.value;
+    this.next=now+.04;
+    const stride=Math.max(1,Math.round(rate/8000));
+    let best=.6,period=0,previous=0;
+    const limit=Math.min(wave.length>>1,Math.floor(rate/78));
+    for(let lag=Math.ceil(rate/430);lag<=limit;lag+=stride){
+      let xy=0,xx=0,yy=0;
+      for(let i=0;i<wave.length-limit;i+=stride){
+        const a=wave[i],b=wave[i+lag];
+        xy+=a*b;xx+=a*a;yy+=b*b;
+      }
+      const score=xx>.001&&yy>.001?xy/Math.sqrt(xx*yy):0;
+      if(score<previous&&previous>best){best=previous;period=lag-stride;break;}
+      previous=score;
+    }
+    let target=0;
+    if(period){
+      const pitch=Math.log2(rate/period);
+      if(!this.center)this.center=pitch;
+      const delta=pitch-this.center;
+      if(Math.abs(delta)<.85){
+        this.center+=.07*delta;
+        target=Math.max(-1,Math.min(1,delta*2.4));
+      }
+    }
+    this.value+=(target-this.value)*.32;
+    return this.value;
+  }
+}
+
 // A phrase can carry several syllables. A single vowel must not produce
 // a series of nods. Independent of the semantic emotion and its intensity.
 export class SpeechPulse{

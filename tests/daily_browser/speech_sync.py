@@ -3,6 +3,7 @@ from preview import launch
 
 FEED = r"""(()=>{
   window.syncRequests=[];
+  window.dialogueBodies=[];
   const old=fetch.bind(window);
   let pump;
   const json=d=>Response.json(d);
@@ -41,6 +42,7 @@ FEED = r"""(()=>{
     }
     if(url!=='/api/studio/dialogue')return old(url,opt);
     const body=JSON.parse(opt.body);
+    dialogueBodies.push(body);
     if(body.confirm!==true||!body.text||body.apiKey||body.voiceId)throw Error('bad dialogue request');
     syncRequests.push('voice');
     let source;
@@ -49,7 +51,7 @@ FEED = r"""(()=>{
       try{source.error(new DOMException('Stopped','AbortError'));}catch{}
       window.aborted=(window.aborted||0)+1;
     },{once:true});
-    emit({answer:reply},true);
+    if(!window.holdAnswer)emit({answer:reply},true);
     return new Response(stream,{headers:{'Content-Type':'application/x-ndjson'}});
   };
 })()"""

@@ -20,9 +20,12 @@ from model_health import OPENAI, ServiceError, classify
 WINDOWS = sys.platform == 'win32'
 POWERSHELL = (shutil.which('pwsh.exe') or shutil.which('powershell.exe')) if WINDOWS else None
 REMOTE = 'gpt-realtime-2.1-mini'
+LIVE_VOICES = json.loads(Path(__file__).with_name('live-voices.json').read_text(encoding='utf-8'))
 CLOUD_VOICES = ['marin', 'cedar', 'coral', 'shimmer', 'sage', 'alloy', 'ash', 'ballad', 'echo', 'verse']
 SPEECH_DEFAULTS = dict(asrModel='gpt-transcribe', asrLanguage='', ttsModel=REMOTE,
-                       narration='natural', pace='normal', buffering='balanced', renderScale='auto')
+                       narration='natural', pace='normal', buffering='balanced', renderScale='auto',
+                       liveModel='gpt-live-1.2', liveVoice='bailin', liveStyle='natural',
+                       liveTiming='low', chatEngine='direct')
 
 
 def speech_preferences(data, previous=None):
@@ -31,7 +34,12 @@ def speech_preferences(data, previous=None):
     result = {**SPEECH_DEFAULTS}
     choices = {'narration': ('natural','soft','bright','calm'),
                'pace': ('normal','slow','quick'), 'buffering': ('balanced','fast','smooth'),
-               'renderScale': ('auto','light')}
+               'renderScale': ('auto','light'),
+               'liveModel': ('gpt-live-1.1', 'gpt-live-1.2'),
+               'liveVoice': LIVE_VOICES,
+               'liveStyle': ('quiet', 'natural', 'lively'),
+               'liveTiming': ('low', 'medium', 'high'),
+               'chatEngine': ('direct', 'pi')}
     for key in result:
         v = data.get(key, (previous or {}).get(key, result[key]))
         if not isinstance(v, str):
@@ -55,7 +63,7 @@ $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
 LIST = PROLOGUE + """
 try {
     $voice.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.Name.StartsWith('zh') } |
-      ForEach-Object { $_.VoiceInfo.Name }
+      ForEach-Object { $_.VoiceInfo.Name + '|' + $_.VoiceInfo.Gender }
 } finally { $voice.Dispose() }
 """
 # All utterance data arrives via stdin, never as script, arguments or markup.
@@ -79,14 +87,18 @@ def run_ps(command, data=None, timeout=20):
 
 
 @lru_cache(maxsize=1)
-def windows_voices():
+def windows_voice_labels():
     if not POWERSHELL:
-        return []
+        return {}
     try:
-        choices = [s.strip() for s in run_ps(LIST, timeout=10).decode('utf8').splitlines() if s.strip()]
-        return sorted(set(choices), key=lambda s: ('Yaoyao' not in s, s))
+        names = [s.strip().partition('|') for s in run_ps(LIST, timeout=10).decode('utf8').splitlines() if s.strip()]
+        return {name:{'Male':'男声','Female':'女声'}.get(gender,'中性') for name,_,gender in names}
     except (OSError, UnicodeError, subprocess.SubprocessError):
-        return []
+        return {}
+
+
+def windows_voices():
+    return sorted(windows_voice_labels(), key=lambda s: ('Yaoyao' not in s, s))
 
 
 def capability():
@@ -94,7 +106,8 @@ def capability():
 
 
 def voice_options():
-    return {'system': windows_voices(), 'realtime': CLOUD_VOICES}
+    return {'system': windows_voices(), 'realtime': CLOUD_VOICES,
+            'live': LIVE_VOICES, 'systemLabels': windows_voice_labels()}
 
 
 def validate_voice(data, previous, provider, base):

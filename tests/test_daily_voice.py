@@ -311,7 +311,7 @@ class Speech(unittest.TestCase):
             h=MagicMock(path='/api/studio/'+path)
             h.headers=Message();h.headers['Content-Length']='2';h.headers['Content-Type']='application/json'
             h.rfile=io.BytesIO(b'{}')
-            with patch.object(voice,'load_config') as auth:
+            with patch.object(voice,'scoped_config') as auth:
                 voice.handle_studio_voice(h)
                 auth.assert_not_called()
             self.assertEqual(h.api_json.call_args.args[-1],400)

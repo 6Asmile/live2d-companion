@@ -66,7 +66,9 @@
   }
   for(const id of ['daily-reset','btn-reset-params'])
     $(id).addEventListener('click',()=>facing('front'));
+  let roomRevision=0;
   function selectScene(id){
+    roomRevision++;
     const v=root.avatar,p=active();
     if(!p||!DailyScenes.valid(id))return;
     v.bgMode=0;app.classList.remove('bg-light','bg-chroma');
@@ -75,13 +77,15 @@
     Object.assign(p,DailyScenes.resolve(p,id,p.autoLight));
     sync(true);
   }
-  $('match-scene').onchange=e=>{
+  function matchScene(enabled){
+    roomRevision++;
     const p=active();if(!p)return;
-    prefs.autoLight=e.target.checked;
+    prefs.autoLight=enabled;
     if(!prefs.autoLight)prefs.light=p.light;
     Object.assign(p,DailyScenes.resolve(p,p.scene,prefs.autoLight));
     sync(true);
-  };
+  }
+  $('match-scene').onchange=e=>matchScene(e.target.checked);
   let choice='',preview=null,ownsSpeech=null,first=true,next=0,tipTimer=0,shownFacing=null;
   function mark(group,value){
     for(const b of all('[data-'+group+']'))b.setAttribute('aria-pressed',String(b.dataset[group]===value));
@@ -165,6 +169,7 @@
     if(!p.cue){ownsSpeech=null;clearCue();}
   }
   function lamp(id){
+    roomRevision++;
     if(!active()||!own(lamps,id))return;
     active().autoLight=prefs.autoLight=false;
     active().light=prefs.light=id;
@@ -431,5 +436,6 @@
     }
   }
   const keys=['hair','posture','volume','turn','speech','jewels','light','pivot'];
-  root.DailyPanel={trace,endMap,finished,backdrop};
+  root.DailyPanel={trace,endMap,finished,backdrop,selectScene,lamp,facing,matchScene,
+    get roomRevision(){return roomRevision;}};
 })(globalThis);

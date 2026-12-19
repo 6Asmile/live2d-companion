@@ -114,7 +114,8 @@
       if((mode==='full'||bust)&&action?.name==='stretch')head=-84;
       let mid=(head+foot)*.5,cx=512;
       if(hand){
-        const a=viewer.stage.arms[viewer.stage.settings.side];
+        const side=action?.source==='command'?action.side:stage.settings.side;
+        const a=stage.arms[side];
         const palm=a.palm||a.W;
         cx=.26*512+.74*palm[0];mid=.22*824+.78*palm[1];
       }
@@ -279,7 +280,7 @@
       if(this.daily)DailyMotion.advanceBlend(this,dt);
       const a=this.action;
       if(a){
-        const hold=this.settings?.hold&&a.source==='manual';
+        const hold=a.source==='command'?a.hold:this.settings?.hold&&a.source==='manual';
         const key=a.duration*(this.daily?DailyMotion.holdPhase[a.name]||.5:.5);
         // Let a new arm gesture start immediately. A second foot cue must
         // not move its support while the previous shoe is still landing.
@@ -298,7 +299,13 @@
         if(a.t<0){a.weight=0;}else a.weight=fade(a.t/.38)*fade((a.duration-a.t)/.48);
         if(a.t>=a.duration)this.action=null;
       }
-      if(this.daily&&this.action&&Object.values(this.arms).some(arm=>arm.grip?.contact.phase==='drag'))this.stopGesture();
+      if(this.daily&&this.action){
+        const a=this.action;
+        const otherOnly=a.source==='conversation'&&DailyMotion.catalog[a.name]&&!DailyMotion.catalog[a.name].companion;
+        for(const [side,arm] of Object.entries(this.arms)){
+          if(arm.grip?.contact.phase==='drag'&&(!otherOnly||side===a.side)){this.stopGesture();break;}
+        }
+      }
       this.locomotion?.preview(this,dt);
       if(this.daily){
         const v=this.viewer,free=!this.action&&!this.performance?.cue&&!this.quiet&&!this.speaking&&!v.contact&&!this.motion&&!v.motion?.name;
@@ -311,15 +318,15 @@
             this.idleIndex=n+1;this.idleWait=0;this.idleNext=20+Math.sin(n*41)*6;
           }
         }else this.idleWait=0;
-        if((v.autoFit&&v.cameraMode==='full'||v.autoBust&&v.cameraMode==='bust')&&
+        if(!this.settings.viewLocked&&(v.autoFit&&v.cameraMode==='full'||v.autoBust&&v.cameraMode==='bust')&&
             this.framed!==this.action&&!v.pointer?.leftDown&&!v.pointer?.rightDown){
           this.framed=this.action;
           Object.assign(v.camTarget,this.camera(v.cameraMode));
         }
-        this.fitFullBodyPan();
-        if(v.autoPortrait&&v.cameraMode==='portrait'&&!v.pointer?.leftDown&&!v.pointer?.rightDown)
+        if(!this.settings.viewLocked)this.fitFullBodyPan();
+        if(!this.settings.viewLocked&&v.autoPortrait&&v.cameraMode==='portrait'&&!v.pointer?.leftDown&&!v.pointer?.rightDown)
           Object.assign(v.camTarget,this.camera('portrait'));
-        if(v.cameraMode==='hands'&&v.autoHand&&!v.pointer?.leftDown&&!v.pointer?.rightDown){
+        if(!this.settings.viewLocked&&v.cameraMode==='hands'&&v.autoHand&&!v.pointer?.leftDown&&!v.pointer?.rightDown){
           const target=this.camera('hands');
           v.camTarget.x=target.x;v.camTarget.y=target.y;
         }

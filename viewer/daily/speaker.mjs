@@ -1,12 +1,33 @@
+import {PitchContour} from './speech-performance.mjs';
 import {SpeechTrack,spectrum} from './speech-track.mjs';
 
 const clamp=x=>Math.max(0,Math.min(1,x));
+let serviceScope='';
+export function bindScope(config){serviceScope=config?.scope||'';}
+export function scopeHeader(){return serviceScope?{'X-Daily-Scope':serviceScope}:{};}
 const aborted=()=>new DOMException('已取消','AbortError');
+const yieldToPage=()=>globalThis.scheduler?.yield?.()??new Promise(resolve=>setTimeout(resolve,0));
+
+// A long replacement packet already gives us some runway. Keep a small
+// scheduling margin and 60 ms of the packet in reserve. On repeated
+// drops, smooth mode favours fewer restarts over a shorter single gap.
+const smoothLead=.340;
+function recoveryLead(lead,duration,previous){
+  const base=Math.max(.024,lead-Math.max(0,duration-.060));
+  if(previous==null)return base;
+  return lead===smoothLead?lead:Math.min(lead,Math.max(base,previous+.048));
+}
 export async function api(path,data,signal){
-  const res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal});
+  let res;
+  try{
+    res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',...scopeHeader()},body:JSON.stringify(data),signal});
+  }catch(error){
+    if(signal?.aborted)throw aborted();
+    throw Object.assign(Error('连不上本机的日常版服务，请检查服务窗口。'),{kind:'local'});
+  }
   let json;
-  try{json=await res.json()}catch{throw Error('本机服务没有返回有效数据')}
-  if(!res.ok||json.error)throw Error(json.error||'请求失败');
+  try{json=await res.json()}catch{throw Object.assign(Error('本机服务没有返回有效数据'),{kind:'protocol',http:res.status})}
+  if(!res.ok||json.error)throw Object.assign(Error(json.error||'请求失败'),{kind:json.kind,http:res.status,upstreamStatus:json.upstreamStatus});
   return json;
 }
 
@@ -15,7 +36,7 @@ export async function api(path,data,signal){
 export async function* voicePackets(path,body,signal){
   let res;
   try{
-    res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},
+    res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',...scopeHeader()},
                           body:JSON.stringify(body),signal});
   }catch(e){
     if(signal.aborted)throw aborted();
@@ -23,7 +44,7 @@ export async function* voicePackets(path,body,signal){
   }
   if(!res.ok){
     const error=await res.json().catch(()=>({}));
-    throw Object.assign(Error(error.error||'语音请求失败。'),{kind:error.kind||'service'});
+    throw Object.assign(Error(error.error||'语音请求失败。'),{kind:error.kind||'service',http:res.status,upstreamStatus:error.upstreamStatus});
   }
   if(!res.body)throw Error('没有收到语音数据。');
   const reader=res.body.getReader(),decoder=new TextDecoder();
@@ -39,7 +60,7 @@ export async function* voicePackets(path,body,signal){
         if(!row.trim())continue;
         let packet;
         try{packet=JSON.parse(row);}catch{throw Error('语音响应不完整。');}
-        if(packet?.error)throw Object.assign(Error(packet.error),{kind:packet.kind||'service'});
+        if(packet?.error)throw Object.assign(Error(packet.error),{kind:packet.kind||'service',http:packet.status||res.status,upstreamStatus:packet.upstreamStatus});
         yield packet;
       }
       if(done)return;
@@ -81,13 +102,16 @@ export class Playback{
     time=this.time=Math.max(time,this.time);
     while(this.cursor+1<spans.length&&spans[this.cursor+1].when<=time)this.cursor++;
     const {index,when,end,offset}=spans[this.cursor];
-    return {index,t:offset+Math.min(end,time)-when,active:time<end,track:this.tracks[index]};
+    const t=offset+Math.min(end,time)-when,track=this.tracks[index];
+    track.played=Math.max(track.played||0,t);
+    return {index,t,active:time<end,track};
   }
 }
 
 export class Speaker{
   constructor(host){
     this.host=host;this.nodes=new Map();this.serial=0;
+    this.reserve=0;
   }
   async ready(){
     if(!this.ctx||this.ctx.state==='closed'){
@@ -110,7 +134,9 @@ export class Speaker{
       for(const v of wave)total+=v*v;
       const level=clamp((Math.sqrt(total/wave.length)-.006)*7.55);
       const {shape,air}=spectrum(bins,ctx.sampleRate/wave.length);
-      this.host.setMouth(level**.8*(1-.38*air),level?shape:0);
+      this.contour??=new PitchContour();
+      const pitch=this.contour.sample(wave,ctx.sampleRate,ctx.currentTime);
+      this.host.setMouth(level**.8*(1-.38*air),level?shape:0,pitch);
     }else if(this.busy&&this.playback){
       const tick=this.playback.at(audibleTime(this.ctx));
       if(tick){
@@ -120,11 +146,12 @@ export class Speaker{
     }
   }
   stop(){
-    this.serial++;this.controller?.abort();this.controller=null;
+    this.contour=null;this.serial++;this.controller?.abort();this.controller=null;
     for(const n of this.nodes.keys()){try{n.stop();n.disconnect()}catch{}}
     this.nodes.clear();
     this.endWait?.();this.endWait=null;this.busy=false;
     this.playback=null;this.frame=null;this.next=0;
+    this.lastRecovery=-Infinity;this.lastWait=null;this.timing=null;
     this.host.setMouth(0,0);
   }
   queue(pcm,index){
@@ -135,13 +162,29 @@ export class Speaker{
       node.disconnect();
       if(this.nodes.delete(node)&&!this.nodes.size)this.endWait?.();
     };
-    // Preserve sample-contiguous scheduling while there is runway.
-    // A real underrun needs a new cushion, not a series of tiny restarts.
-    if(!this.next||this.next<ctx.currentTime+.003){
-      this.next=ctx.currentTime+this.lead;
+    const now=ctx.currentTime;
+    if(!this.next){
+      // Learn from recent completed streams only. Increase the start buffer
+      // before playback; never stretch speech or remove samples mid-word.
+      const extra=this.lead===smoothLead?Math.min(.36,this.reserve+(pcm.duration<.16?.14:0)):0;
+      this.next=now+this.lead+extra;
+    }else if(this.next<now+.003){
+      const recent=this.next-this.lastRecovery<2;
+      const cushion=recoveryLead(this.lead,pcm.duration,recent?this.lastWait:null);
+      // When startup has already been extended, bound the extra wait at
+      // each underrun rather than charging the full startup delay twice.
+      const wait=this.lead===smoothLead&&this.reserve>0?Math.min(.18,cushion):cushion;
+      const start=now+wait;
+      if(this.timing){
+        this.timing.gaps++;
+        this.timing.gapMs+=(start-this.next)*1000;
+        this.timing.longest=Math.max(this.timing.longest||0,(start-this.next)*1000);
+      }
+      this.lastWait=wait;this.lastRecovery=this.next=start;
     }
-    this.playback.add(index,pcm.getChannelData(0),this.next);
-    node.start(this.next);this.next+=pcm.duration;
+    const when=this.next;
+    node.start(when);this.next+=pcm.duration;
+    this.playback.add(index,pcm.getChannelData(0),when);
   }
   async drain(serial){
     if(this.nodes.size)await new Promise(ok=>{this.endWait=ok;});
@@ -175,6 +218,7 @@ export class Speaker{
     const lines=segments.map(({text,emotion})=>({text,emotion}));
     const packets=stream||voicePackets('/api/studio/speech',{...options,segments:lines,confirm:true,voiceId},signal);
     let index=0,recording=[],samples=0;
+    let workMs=0,batch=0;
     const invalid=()=>Error('GPT 配音分段不完整。');
     for await(const chunk of packets){
       if(serial!==this.serial)throw aborted();
@@ -193,24 +237,40 @@ export class Speaker{
         track.seal();index++;continue;
       }
       if((chunk.segment??0)!==index||typeof chunk.pcm!=='string')throw invalid();
+      let start=performance.now();
+      if(this.timing&&!samples)this.timing.firstPacket=start;
       const raw=atob(chunk.pcm);
       if(!raw.length||raw.length%2||track.count+raw.length/2>24000*105)throw invalid();
       samples+=raw.length/2;
       // Keep only one complete short reply, bounded to 60 seconds.
       if(samples>24000*60)recording=null;
-      const pcm=this.ctx.createBuffer(1,raw.length/2,24000);
-      const data=pcm.getChannelData(0);
-      for(let i=0;i<data.length;i++){
-        const j=i*2;
-        data[i]=((raw.charCodeAt(j)|raw.charCodeAt(j+1)<<8)<<16>>16)/32768;
+      // Replays and network bursts can deliver a full minute without
+      // yielding to input or rendering. Bound analysis work per slice
+      // while making sure the output thread has enough queued audio.
+      for(let offset=0;offset<raw.length;){
+        const pcm=this.ctx.createBuffer(1,Math.min(12000,(raw.length-offset)/2),24000);
+        const data=pcm.getChannelData(0);
+        for(let i=0;i<data.length;i++,offset+=2){
+          data[i]=((raw.charCodeAt(offset)|raw.charCodeAt(offset+1)<<8)<<16>>16)/32768;
+        }
+        this.queue(pcm,index);
+        batch+=data.length;
+        workMs+=performance.now()-start;
+        if(this.next-this.ctx.currentTime>.2&&(batch>=48000||workMs>=5)){
+          await yieldToPage();
+          if(serial!==this.serial)throw aborted();
+          workMs=0;batch=0;
+        }
+        start=performance.now();
       }
-      this.queue(pcm,index);
     }
     throw invalid();
   }
-  async speak(segments,voiceId,frame,stream=null,options={}){
+  async speak(segments,voiceId,frame,stream=null,{timing,...options}={}){
     this.stop();
-    this.lead=options.buffering==='smooth'?.340:options.buffering==='fast'?.075:.170;
+    // Local timing must never enter the outbound speech request.
+    if(timing)this.timing=Object.assign(timing,{gaps:0,gapMs:0});
+    this.lead=options.buffering==='smooth'?smoothLead:options.buffering==='fast'?.075:.170;
     const serial=this.serial,controller=this.controller=new AbortController();
     this.busy=true;
     try{
@@ -226,6 +286,9 @@ export class Speaker{
         throw error;
       }
       await this.drain(serial);
+      if(timing&&this.lead===smoothLead){
+        this.reserve=timing.gaps?Math.min(.36,this.reserve+.14):Math.max(0,this.reserve-.08);
+      }
       return recording;
     }finally{
       if(serial===this.serial)this.stop();

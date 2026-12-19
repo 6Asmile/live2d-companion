@@ -12,7 +12,7 @@
   const phone=matchMedia('(max-width:680px) and (orientation:portrait)');
   const mobile=matchMedia('(max-width:680px), (max-height:520px)');
   const pos=new Map();
-  let page='actions',sub='',opened=!compact.matches;
+  let page='actions',sub='',opened=!compact.matches&&new URLSearchParams(location.search).get('panel')!=='closed';
   const primary=()=>pages.find(b=>b.dataset.page===page);
   const entry=()=>details.find(b=>b.dataset.detail===sub);
   const visible=()=>sub?$('detail-'+sub):$('daily-'+page);

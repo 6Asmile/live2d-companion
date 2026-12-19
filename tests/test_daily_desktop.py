@@ -53,7 +53,7 @@ class DailyStartTests(unittest.TestCase):
             status, opened = self.run_entry('--chat', existing=existing)
             self.assertEqual(status, 0)
             opened.assert_called_once_with(
-                'http://127.0.0.1:8938/?scene=atelier&look=celeste&view=bust&focus=0')
+                'http://127.0.0.1:8938/?scene=atelier&look=celeste&view=bust&focus=0&panel=closed')
             status, opened = self.run_entry('--chat', '--no-open', existing=existing)
             self.assertEqual(status, 0)
             opened.assert_not_called()

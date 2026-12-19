@@ -209,7 +209,11 @@ export class SpeechTrack{
     if(this.sealed)return;
     if(this.pending)this.push(analyse(this.chunk,this.pending));
     this.pending=0;this.sealed=true;
-    this.spans=align(this.units,this.rows,this.rate,this.first,this.last);
+    const final=align(this.units,this.rows,this.rate,this.first,this.last);
+    // Alignment can arrive while the mouth is already moving. Keep closed
+    // consonants and the old vowel shape at the audible boundary.
+    const cut=this.played||0;
+    this.spans=cut>0?[...this.spans.filter(s=>s.start<=cut),...final.filter(s=>s.start>cut)]:final;
     this.units=[];
   }
   // Anchor a gesture to a real stressed sound. Favour a nearby peak that

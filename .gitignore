@@ -6,5 +6,6 @@ __pycache__/
 .local/
 work/
 scripts/art-tools/node_modules/
+scripts/daily-pi/node_modules/
 .DS_Store
 *.log

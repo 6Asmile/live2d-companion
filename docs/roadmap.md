@@ -30,4 +30,4 @@
 
 先用已有的「迎接」「倾听」「安慰」验证中途打断。鼠标或手指接管时只让出正在操纵的关节，松开后平滑恢复。若需要真人驱动，参考 [Live2D Forge](https://github.com/pengx17/live2d-forge) 的可选摄像头追踪，先映射视线、眨眼、头部俯仰与转向。摄像头默认关闭。
 
-对话接入留到动作稳定之后。届时优先评估 Pi Agent 负责模型和多轮上下文，通过适配器把文本、情绪和动作意图交给现有 [ConversationDirector](../viewer/conversation-director.mjs)。眨眼、停顿、嘴型、关节限度和中断继续由本地舞台处理。
+日常版已接入可选的 Pi Agent。文字与确认后的转写共用最近六轮上下文，实时通话可委托场景操作。文本、情绪和动作意图交给现有 [ConversationDirector](../viewer/conversation-director.mjs)。眨眼、停顿、嘴型、关节限度和中断继续由本地舞台处理。

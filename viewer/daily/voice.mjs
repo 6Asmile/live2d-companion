@@ -1,3 +1,6 @@
+import {Affect} from './affect.mjs';
+import {callState} from './call-controls.mjs';
+import {EMOTIONS} from '../conversation-director.mjs';
 import {Speaker} from './speaker.mjs';
 import {mountVoiceInput} from './capture.mjs';
 import {SpokenTurn,SpeechPulse} from './speech-performance.mjs';
@@ -31,12 +34,57 @@ export function liveGesture(text,mood){
   return 'none';
 }
 
+// A caption bubble is visual grouping, not an acting boundary. Prefer the
+// last complete clause and let ambiguous fragments keep the current pose.
+export function spokenCue(text,input=false,style='natural'){
+  const recent=text.slice(-160).trim();
+  const clean=recent.replace(/[“「『"][^”」』"]*(?:[”」』"]|$)/gu,'');
+  const line=clean.replace(/[，,。！!…；;\s]+$/u,'').split(/[。！？!，,；;]|不过|但是|然而|其实|可是/u).filter(Boolean).at(-1)?.trim()||'';
+  if(!line||/反话|开玩笑|才怪|算了|别做|先停|不用安慰|不必安慰|安静一会/.test(recent.slice(-16)))
+    return {mood:'neutral',gesture:'none',level:.25};
+  let mood=liveExpression(line,input);
+  if(/^(?:哇|咦|诶|天哪|真的啊|真的假的)$/.test(line))mood='surprised';
+  if(/^(?:好哇|太好啦|真好啊|真替你高兴|好耶)/.test(line))mood='happy';
+  if(/不是.{0,4}(?:高兴|开心|好消息)|没有.{0,4}(?:高兴|开心|好消息)/.test(line)&&mood==='happy')mood='neutral';
+  if(/[?？]$/.test(clean)&&mood==='neutral'&&!input)mood='curious';
+  if(/没(?:有)?通过|没能|好难受|委屈|压力|焦虑|有点慌|太累|辛苦了|不顺利|失落|遗憾/.test(line))mood='caring';
+  else if(/不再紧张|没那么紧张|放松下来|松了口气|松下来|好多了|放心了|没事了/.test(line))
+    return {mood:'caring',gesture:'none',level:.28};
+  else if(mood==='neutral'&&/紧张|忐忑|难熬/.test(line))mood='caring';
+  else if(mood==='neutral'&&/通过啦|终于过了|替你开心|太妙了|真不错|值得庆祝|真厉害|祝贺|真棒/.test(line)&&
+          !/没|不(?!错)|别|未/.test(line))mood='happy';
+  let gesture=liveGesture(line,mood);
+  if(mood==='happy')gesture=/祝贺|恭喜|庆祝|太棒了|真厉害/.test(line)?'open_arms':'hand_to_heart';
+  if(mood==='neutral'&&gesture==='none'&&/^(?:好[的啊呀]?|嗯[嗯]?|行啊|明白了|知道了|说得对)$/.test(line))gesture='nod';
+  if(input)gesture='none';
+  if(mood==='neutral'&&gesture==='none')return null;
+  const gain=style==='quiet'?.68:style==='lively'?1.15:1;
+  const level=Math.min(.83,(mood==='happy'?.72:mood==='caring'?.57:.51)*gain);
+  return {mood,gesture,level};
+}
+
 export function mountDailyVoice({director,config,state,showState,say,stop}){
   let speaking=false,preview=false,previewId=0,liveTail=0,pulse=null,liveStart=0;
   let listeningMood='neutral',spokenMood='neutral',expires=0;
-  let gesture='none',acted=false,lastOutput=-Infinity;
+  let direction=null,acted=false,headBeat=false;
+  const affect=new Affect();
+  let listenSince=0,listenerBeat=false,settle=0;
+  function settleFace(now){
+    const prior=affect.listen(now);
+    listeningMood=prior.mood;
+    state('listening',prior.mood,prior.level);
+    settle=now+750;
+  }
+  const isHead=name=>name==='nod'||name==='tilt';
+  function queueGesture(name,now){
+    if(!name||name==='none'||acted||headBeat&&isHead(name))return;
+    if(pending&&!isHead(pending.name)&&isHead(name))return;
+    pending={name,at:now,voiced:0};
+  }
+  let pending=null,previous='',lastFace=-Infinity,targetLevel=.42,lastOutput=-Infinity;
   function clearTurn(){
-    listeningMood=spokenMood='neutral';expires=0;gesture='none';acted=false;lastOutput=-Infinity;
+    acted=headBeat=false;direction=null;
+    listeningMood=spokenMood='neutral';expires=0;pending=null;previous='';lastOutput=lastFace=-Infinity;targetLevel=.42;
   }
   const note=text=>{$('daily-voice-note').textContent=text;};
   const error=text=>{$('chat-error').textContent=text;};
@@ -50,51 +98,101 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
     capture(phase){
       state(phase,'neutral',.35);
     },
+    interrupt(){
+      if(pulse)pulse.ended=true;
+      speaking=false;liveTail=0;pulse=null;playback(false);
+      if(director.rig.stage?.action?.source==='conversation')director.rig.stage.stopGesture();
+      clearTurn();listenSince=performance.now();listenerBeat=false;settleFace(listenSince);
+    },
+    hint(cue){
+      if(!voice.live||!EMOTIONS.includes(cue.emotion))return;
+      const now=performance.now();
+      if(!speaking&&now-lastOutput>1800&&Number.isFinite(lastOutput))return;
+      const level=Math.min(.85,cue.intensity*(callState().voiceStyle==='quiet'?.8:1));
+      direction={mood:cue.emotion,gesture:cue.gesture,level};
+      spokenMood=cue.emotion;targetLevel=level;
+      queueGesture(cue.gesture,now);
+    },
+    isSpeaking(){return speaking;},
     transcript(text,input,fresh){
       const now=performance.now();
-      if(now>expires||(input&&fresh&&!speaking&&now-lastOutput>760))clearTurn();
-      if(!input&&fresh){spokenMood='neutral';acted=false;}
-      const cue=liveExpression(text,input);
-      if(input){
-        if(!speaking&&(fresh||listeningMood!==cue))state('listening',cue,.34);
-        listeningMood=cue;
-      }else{
-        spokenMood=cue;gesture=liveGesture(text,cue);lastOutput=now;
-      }
+      if(now>expires)clearTurn();
       expires=now+12000;
+      const cue=spokenCue(text,input,callState().voiceStyle);
+      if(input){
+        if(fresh||now-lastOutput>480){
+          pending=null;previous='';spokenMood='neutral';direction=null;acted=headBeat=false;lastOutput=-Infinity;
+        }
+        if(!listenSince){listenSince=now;listenerBeat=false;}
+        const mood=cue?.mood??(fresh?affect.listen(now).mood:listeningMood);
+        if(!speaking&&(fresh||listeningMood!==mood))state('listening',mood,Math.min(.54,cue?.level||.34));
+        listeningMood=mood;
+        if(cue?.mood)affect.remember(mood,cue.level,now);
+        // One quiet acknowledgement during an extended utterance. Avoid
+        // nodding along constantly, or competing with an explicit gesture.
+        if(!speaking&&!listenerBeat&&now-listenSince>3800&&!director.rig.contact&&
+          !director.rig.stage?.action&&!director.rig.stage?.quiet&&callState().voiceStyle!=='quiet'){
+          listenerBeat=director.gesture({gesture:'nod',intensity:.28,duration:1.25,live:true});
+        }
+        return;
+      }
+      lastOutput=now;listenSince=0;settle=0;
+      if(fresh){
+        previous='';spokenMood=direction?.mood||'neutral';targetLevel=direction?.level??.48;
+        queueGesture(direction?.gesture,now);
+      }
+      if(!cue)return;
+      spokenMood=cue.mood;targetLevel=cue.level;
+      if(previous!==cue.gesture&&!acted){
+        if(cue.mood==='neutral'&&cue.gesture==='none')pending=null;
+        else queueGesture(cue.gesture,now);
+        previous=cue.gesture;
+      }
     },
     endCall(){
       if(pulse)pulse.ended=true;
-      clearTurn();liveTail=0;pulse=null;playback(false);
+      clearTurn();affect.reset();listenSince=settle=0;liveTail=0;pulse=null;playback(false);
       if(director.rig.stage?.action?.source==='conversation')director.rig.stage.stopGesture();
       if(speaking||director.state==='listening'){
         speaking=false;state('idle');
       }
     },
-    setMouth(level,shape){
+    setMouth(level,shape,pitch=0){
       if(!voice.live)return;
       const now=performance.now();
       if(level>.054){
         if(!speaking&&now>expires)clearTurn();
-        // Allow a delayed transcript to refine a neutral onset once.
-        // Mid-phrase fragment boundaries must not keep restarting the face.
-        const mood=spokenMood!=='neutral'?spokenMood:listeningMood;
-        if(!speaking){
-          pulse=new SpeechPulse();liveStart=now;
+        const mood=spokenMood==='neutral'&&!previous?listeningMood:spokenMood;
+        if(!speaking){pulse=new SpeechPulse();liveStart=now;listenSince=settle=0;}
+        const changed=director.emotion!==mood||Math.abs(director.intensity-targetLevel)>.18;
+        if(!speaking||(changed&&(director.emotion==='neutral'||now-lastFace>=245))){
+          state('speaking',mood,targetLevel);speaking=true;lastFace=now;
+          if(spokenMood!=='neutral')affect.remember(mood,targetLevel,now);
         }
-        if(!speaking||(director.emotion==='neutral'&&mood!=='neutral')){
-          state('speaking',mood,mood==='neutral'?.36:.52);speaking=true;
+        // Fallback for unscripted speech. Use voiced emphasis, not a list of
+        // trigger phrases. No large movement in quiet mode or over a user pose.
+        if(!acted&&!pending&&!previous&&!direction&&callState().voiceStyle!=='quiet'&&
+           pulse.time>.32&&pulse.time<2.5&&pulse.beat>.22){
+          const name=director.lastGestureName==='present'?'nod':'present';
+          queueGesture(name,now);
         }
-        // An early caption waits for speech. A late one may cue one gesture
-        // near the onset, but never replay it after a breath or hang-up.
-        if(!acted&&gesture!=='none'&&now-lastOutput<1450&&now-liveStart<900){
-          acted=true;
-          director.gesture({gesture,intensity:.52,duration:1.19,clock:pulse});
+        // A slow first audio packet must not consume the gesture's lifetime.
+        if(pending&&!pending.voiced)pending.voiced=now;
+        if(pending&&now-pending.voiced>2300)pending=null;
+        if(pending&&now-pending.at>=110&&!director.rig.stage?.quiet){
+          const source=pulse,offset=source.time;
+          const clock={get time(){return source.time-offset},get ended(){return source.ended}};
+          if(director.gesture({gesture:pending.name,intensity:targetLevel,duration:1.14,clock,live:true})){
+            if(isHead(director.lastGestureName))headBeat=true;
+            else acted=true;
+            pending=null;
+          }
         }
-        liveTail=now+345;
+        liveTail=now+480;
       }
       if(pulse&&speaking){
         pulse.step((now-liveStart)/1000,level);
+        pulse.pitch=pitch;
         director.mouth(level,shape,pulse);
         playback(level>.01,pulse.time);
       }
@@ -121,10 +219,17 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
   }
   function tick(){
     voice.tick();
+    if(voice.live&&!speaking&&settle&&performance.now()>=settle&&director.state==='listening'){
+      const now=performance.now(),face=affect.listen(now);
+      if(face.mood!==director.emotion||Math.abs(face.level-director.intensity)>.09)
+        state('listening',face.mood,face.level);
+      settle=face.mood==='neutral'?0:now+750;
+      listeningMood=face.mood;
+    }
     if(speaking&&(!voice.live||performance.now()>liveTail)){
       if(pulse)pulse.ended=true;
       speaking=false;pulse=null;playback(false);
-      if(voice.live)state('listening',director.emotion,.23);
+      if(voice.live)settleFace(performance.now());
       else state('idle');
     }
   }
@@ -132,34 +237,60 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
     $('ptt').disabled=false;$('call').disabled=false;
     if(!mic.calling&&!mic.recording)note('');
   }
-  async function speak(segments,signal,turn,stream,replay=false){
+  const timingPanel=$('reply-timing');
+  function clearTiming(){
+    timingPanel.hidden=true;timingPanel.open=false;
+    for(const field of timingPanel.querySelectorAll('dd,span'))field.textContent='';
+  }
+  function showTiming({sent,received,firstPacket,firstSpeech,gaps,gapMs,longest},buffering){
+    const ms=n=>Number.isFinite(n)?Math.round(n)+' ms':'未测得';
+    $('reply-mode').textContent=({fast:'快速',smooth:'平稳'})[buffering]||'均衡';
+    $('reply-text').textContent=ms(received-sent);
+    $('reply-pcm').textContent=ms(firstPacket-received);
+    $('reply-onset').textContent=ms(firstSpeech-firstPacket);
+    $('reply-gaps').textContent=gaps?gaps+' 次 · '+ms(gapMs)+(longest?' · 最长 '+ms(longest):''):'无';
+    timingPanel.hidden=false;
+  }
+  async function speak(segments,signal,turn,stream,{replay=false,sent,received}={}){
     if(signal.aborted)return;
     const abort=()=>voice.stop();
     signal.addEventListener('abort',abort,{once:true});
     try{
       if(!replay)$('voice-detail').textContent='正在准备 GPT 配音…';
+      const buffering=replay?'fast':config()?.buffering;
+      const timing=replay?null:{sent,received};
       let audible=false,quietSince=0;
       const recording=await voice.speak(segments,config()?.voiceId,tick=>{
         if(signal.aborted)return;
         turn.frame(tick);
         const on=tick.active&&turn.started;
+        if(on&&timing)timing.firstSpeech??=performance.now();
         playback(on,tick.t);
-        if(on)quietSince=0;
+        if(tick.active)quietSince=0;
         else if(!quietSince)quietSince=performance.now();
         // Avoid flashing "buffering" between healthy adjacent sentences.
-        if(!replay&&on!==audible&&(on||performance.now()-quietSince>240)){
-          audible=on;
-          $('voice-detail').textContent=on?'GPT · AI 合成语音':'正在缓冲配音…';
+        if(!replay&&timing.firstSpeech!=null){
+          const ready=tick.active||performance.now()-quietSince<=240;
+          if(ready!==audible){
+            audible=ready;
+            $('voice-detail').textContent=ready?'GPT · AI 合成语音':'正在缓冲配音…';
+          }
         }
-      },stream,{buffering:replay?'fast':config()?.buffering});
-      if(!signal.aborted&&!replay)$('voice-detail').textContent='GPT · AI 合成语音';
+      },stream,{buffering,timing});
+      if(!signal.aborted&&!replay){
+        $('voice-detail').textContent='GPT · AI 合成语音';
+        showTiming(timing,buffering);
+      }
       return recording;
     }finally{
       signal.removeEventListener('abort',abort);
       if(!signal.aborted)playback(false);
     }
   }
-  $('open-settings').addEventListener('click',()=>{suspend();stop();showPreview();});
+  $('open-settings').addEventListener('click',()=>{
+    if(!mic.calling&&(voice.busy||preview))stop();
+    showPreview();
+  });
   for(const key of ['speech-provider','model-provider','model-base','paid-speech','voice-id','narration','pace','tts-model','buffering','preview-line']){
     $(key).addEventListener('change',()=>{endPreview();showPreview();});
   }
@@ -171,6 +302,7 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
   listen.onclick=()=>audition(null);
   for(const button of pairs)button.onclick=()=>audition(button);
   async function audition(button){
+    if(mic.calling){$('settings-error').textContent='请先挂断再试听朗读。';return;}
     if(preview){
       const same=!button||button.getAttribute('aria-pressed')==='true';
       endPreview();if(same)return;
@@ -208,6 +340,10 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
     }
   };
   window.addEventListener('pagehide',()=>voice.destroy());
-  return {update,tick,suspend,speak,get calling(){return mic.calling;},
+  function manual(){
+    mic.manual();settle=0;pending=null;acted=headBeat=true;direction=null;
+    if(director.rig.stage?.action?.source==='conversation')director.rig.stage.stopGesture();
+  }
+  return {update,tick,suspend,speak,clearTiming,manual,resetDraft:mic.resetDraft,get calling(){return mic.calling;},
     get capturing(){return mic.calling||mic.recording;},prepare:()=>voice.ready().catch(()=>{})};
 }
