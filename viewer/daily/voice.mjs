@@ -132,27 +132,50 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
     $('ptt').disabled=false;$('call').disabled=false;
     if(!mic.calling&&!mic.recording)note('');
   }
-  async function speak(segments,signal,turn,stream,replay=false){
+  const timingPanel=$('reply-timing');
+  function clearTiming(){
+    timingPanel.hidden=true;timingPanel.open=false;
+    for(const field of timingPanel.querySelectorAll('dd,span'))field.textContent='';
+  }
+  function showTiming({sent,received,firstPacket,firstSpeech,gaps,gapMs},buffering){
+    const ms=n=>Number.isFinite(n)?Math.round(n)+' ms':'未测得';
+    $('reply-mode').textContent=({fast:'快速',smooth:'平稳'})[buffering]||'均衡';
+    $('reply-text').textContent=ms(received-sent);
+    $('reply-pcm').textContent=ms(firstPacket-received);
+    $('reply-onset').textContent=ms(firstSpeech-firstPacket);
+    $('reply-gaps').textContent=gaps?gaps+' 次 · '+ms(gapMs):'无';
+    timingPanel.hidden=false;
+  }
+  async function speak(segments,signal,turn,stream,{replay=false,sent,received}={}){
     if(signal.aborted)return;
     const abort=()=>voice.stop();
     signal.addEventListener('abort',abort,{once:true});
     try{
       if(!replay)$('voice-detail').textContent='正在准备 GPT 配音…';
+      const buffering=replay?'fast':config()?.buffering;
+      const timing=replay?null:{sent,received};
       let audible=false,quietSince=0;
       const recording=await voice.speak(segments,config()?.voiceId,tick=>{
         if(signal.aborted)return;
         turn.frame(tick);
         const on=tick.active&&turn.started;
+        if(on&&timing)timing.firstSpeech??=performance.now();
         playback(on,tick.t);
-        if(on)quietSince=0;
+        if(tick.active)quietSince=0;
         else if(!quietSince)quietSince=performance.now();
         // Avoid flashing "buffering" between healthy adjacent sentences.
-        if(!replay&&on!==audible&&(on||performance.now()-quietSince>240)){
-          audible=on;
-          $('voice-detail').textContent=on?'GPT · AI 合成语音':'正在缓冲配音…';
+        if(!replay&&timing.firstSpeech!=null){
+          const ready=tick.active||performance.now()-quietSince<=240;
+          if(ready!==audible){
+            audible=ready;
+            $('voice-detail').textContent=ready?'GPT · AI 合成语音':'正在缓冲配音…';
+          }
         }
-      },stream,{buffering:replay?'fast':config()?.buffering});
-      if(!signal.aborted&&!replay)$('voice-detail').textContent='GPT · AI 合成语音';
+      },stream,{buffering,timing});
+      if(!signal.aborted&&!replay){
+        $('voice-detail').textContent='GPT · AI 合成语音';
+        showTiming(timing,buffering);
+      }
       return recording;
     }finally{
       signal.removeEventListener('abort',abort);
@@ -208,6 +231,6 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
     }
   };
   window.addEventListener('pagehide',()=>voice.destroy());
-  return {update,tick,suspend,speak,get calling(){return mic.calling;},
+  return {update,tick,suspend,speak,clearTiming,get calling(){return mic.calling;},
     get capturing(){return mic.calling||mic.recording;},prepare:()=>voice.ready().catch(()=>{})};
 }

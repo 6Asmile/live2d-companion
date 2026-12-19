@@ -162,7 +162,7 @@ def main():
     ap.add_argument('--out', type=Path, default=ROOT/'work'/'daily-check')
     cases = ('fitting', 'pointer', 'voice', 'layout', 'surfaces', 'continuity', 'drawer', 'recovery',
              'fabric', 'palms', 'pressure', 'lighting', 'portrait', 'profile', 'acting', 'arms',
-             'textures', 'graphics', 'sync')
+             'textures', 'graphics', 'sync', 'dialogue')
     ap.add_argument('--only', choices=(*cases, 'silhouettes', 'all'), default='all')
     args = ap.parse_args()
     os.environ['DAILY_QA_PORT'] = str(args.port)
@@ -215,6 +215,9 @@ def main():
                 elif case == 'sync':
                     import speech_sync
                     report[case] = speech_sync.check(browser, out)
+                elif case == 'dialogue':
+                    import dialogue
+                    report[case] = dialogue.check(browser)
                 elif case == 'pressure':
                     import pressure
                     report[case] = pressure.check(browser, out)

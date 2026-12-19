@@ -137,10 +137,14 @@ export function mountSettings(request,onChange){
     }
   }
   $('open-settings').onclick=show;
+  const timing=$('reply-timing');
+  timing.addEventListener('toggle',()=>{
+    if(timing.open&&dialog.open)timing.scrollIntoView({block:'nearest'});
+  });
   $('voice-detail').onclick=()=>{
     if($('open-settings').disabled)return;
     $('open-settings').click();
-    const section=$('asr-prefs').hidden?source:$('asr-prefs');
+    const section=timing.hidden?($('asr-prefs').hidden?source:$('asr-prefs')):$('buffering');
     section.scrollIntoView({block:'start'});
   };
   $('close-settings').onclick=()=>dialog.close();

@@ -230,7 +230,7 @@ async function replaySpeech(){
     }else{
       // A missing take must never fall through to a paid speech endpoint.
       if(!take.packets)throw Error('暂无可重播的语音。');
-      await dailyVoice.speak(take.segments,signal,spoken,take.packets,true);
+      await dailyVoice.speak(take.segments,signal,spoken,take.packets,{replay:true});
     }
   }catch(e){
     if(!signal.aborted&&id===turn)$('chat-error').textContent='回放未完成。'+e.message;
@@ -255,6 +255,7 @@ async function send(text){
   busy=true;$('stop-reply').disabled=false;$('chat-error').textContent='';$('chat-input').value='';state('thinking');
   root.dataset.turn=String(id);
   const payload={text,history:history.slice(-12)};
+  const sent=performance.now();
   const stream=voiceEnabled&&config?.speechProvider==='realtime'&&config.spokenReply
     ?voicePackets('/api/studio/dialogue',{...payload,confirm:true},signal):null;
   try{
@@ -263,8 +264,13 @@ async function send(text){
     const segments=normalizeSegments(answer?.segments);if(!segments.length)throw Error('没有收到回复，请重试。');
     if(voiceEnabled)replay.last=null;
     if(answer.mode==='model')connectionState?.('answered');
-    history.push({role:'user',content:text});activeReply=message('assistant','');
+    const received=performance.now();
+    activeReply=message('assistant','');
     const lines=segments.map(s=>{const p=document.createElement('p');p.textContent=s.text;activeReply.append(p);return p;});
+    // The full text is already visible. Stopping narration must not leave
+    // the next request with an unanswered user message.
+    history.push({role:'user',content:text},{role:'assistant',content:segments.map(s=>s.text).join('')});
+    history=history.slice(-12);
     $('chat-messages').scrollTop=$('chat-messages').scrollHeight;
     window.avatar.refocus();
     segments[0].requested=answer.mode==='demo'&&answer.requested===true;
@@ -278,7 +284,7 @@ async function send(text){
     if(signal.aborted||id!==turn)return;
     if(voiceEnabled&&config?.speechProvider==='realtime'){
       try{
-        const packets=await dailyVoice.speak(segments,signal,spoken,stream);
+        const packets=await dailyVoice.speak(segments,signal,spoken,stream,{sent,received});
         if(!signal.aborted&&id===turn)replay.last=packets?{segments,lines,packets}:null;
       }catch(e){
         if(signal.aborted||e.name==='AbortError')throw e;
@@ -312,7 +318,7 @@ async function send(text){
     }
     if(id!==turn)return;
     spoken.close();performanceTurn=null;
-    lines.forEach(line=>line.classList.remove('current-sentence'));history.push({role:'assistant',content:segments.map(s=>s.text).join('')});history=history.slice(-16);
+    lines.forEach(line=>line.classList.remove('current-sentence'));
     window.avatar.performancePlayer?.afterSpeech();director.finish();root.dataset.state='idle';$('conversation-status').textContent=labels.idle;
   }catch(error){
     if(error.name!=='AbortError'&&id===turn){
@@ -363,6 +369,7 @@ function init(){
   $('voice-toggle').textContent=voiceEnabled?'声音：开':'声音：关';$('voice-toggle').setAttribute('aria-pressed',String(voiceEnabled));
   $('voice-toggle').addEventListener('click',()=>{voiceEnabled=!voiceEnabled;localStorage.setItem('companion-voice',voiceEnabled?'on':'off');$('voice-toggle').textContent=voiceEnabled?'声音：开':'声音：关';$('voice-toggle').setAttribute('aria-pressed',String(voiceEnabled));if(busy)stop();$('voice-detail').textContent=voiceEnabled?'回复时朗读':'静音 · 保留表情与动作';});
   $('clear-chat').addEventListener('click',()=>{stop();history=[];replay.last=null;refreshReplay();
+    dailyVoice.clearTiming();
     if(failedDraft?.text===$('chat-input').value.trim())$('chat-input').value='';
     failedDraft=null;updateRecovery();delete $('chat-error').dataset.kind;
     root.classList.remove('has-conversation');$('chat-messages').replaceChildren();$('chat-error').textContent='';});

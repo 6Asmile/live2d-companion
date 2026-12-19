@@ -83,6 +83,14 @@ dialog p{font-size:12px;color:var(--text-dim);line-height:1.8;margin-bottom:18px
 .chat-tools button#voice-detail{flex:0 1 auto;white-space:normal;text-align:left;font-size:11px;padding:4px 0}
 .chat-tools #voice-detail:after{content:' ›';color:#ffc1ac}
 #settings-dialog .playback-settings{border-top:1px solid #ffffff16;padding-top:14px;margin-top:14px}
+#reply-timing{margin-top:14px;border:1px solid #ffffff18;border-radius:12px;font-size:12px;background:#ffffff04}
+#reply-timing summary{padding:12px;cursor:pointer;color:#f6dfe7}
+#reply-mode{float:right;color:#ffc1ac}
+#reply-timing dl{margin:0 12px;font-variant-numeric:tabular-nums}
+#reply-timing dl div{display:flex;align-items:baseline;flex-wrap:wrap;justify-content:space-between;gap:4px;padding:6px 0;border-top:1px solid #ffffff12}
+#reply-timing dt{color:#d4c2da}
+#reply-timing dd{margin:0}
+#reply-timing p{margin:4px 12px 12px;line-height:1.6}
 #settings-dialog #asr-prefs label:first-child{flex:1.5}
 #settings-dialog .settings-field :is(input,select){box-sizing:border-box;min-width:0}
 @media(max-width:420px){#settings-dialog{padding:16px}#settings-dialog .speech-grid select{padding-inline:6px}}

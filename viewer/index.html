@@ -473,6 +473,16 @@
         <label class="settings-field">语音缓冲<select id="buffering"><option value="balanced">均衡 · 170 ms</option><option value="smooth">平稳 · 340 ms</option><option value="fast">快速 · 75 ms</option></select></label>
         <label class="settings-field">角色画质<select id="render-scale"><option value="auto">原画质</option><option value="light">流畅优先</option></select></label>
       </div>
+      <details id="reply-timing" hidden>
+        <summary>上次 GPT 朗读耗时 <span id="reply-mode"></span></summary>
+        <dl>
+          <div><dt>等待文字回复</dt><dd id="reply-text"></dd></div>
+          <div><dt>收到文字到语音传来</dt><dd id="reply-pcm"></dd></div>
+          <div><dt>语音传来到角色开口</dt><dd id="reply-onset"></dd></div>
+          <div><dt>播放中断合计</dt><dd id="reply-gaps"></dd></div>
+        </dl>
+        <p>开口前的等待包含缓冲和开头的静音。只有声音没接上才算中断，正常停顿不计入。</p>
+      </details>
       <p id="settings-error" class="settings-error" role="alert"></p><button type="submit" class="chat-submit settings-save" id="save-settings">保存设置</button>
     </form></dialog>
     <!-- 互动反馈提示条 -->
