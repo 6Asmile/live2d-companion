@@ -1,4 +1,6 @@
-import {mountRoom} from './daily/room.mjs';
+import {mountDiagnostics,trace,resetTrace} from './daily/diagnostics.mjs';
+import {bindSettings} from './daily/call-controls.mjs';
+import {mountRoom,cancelPerformance} from './daily/room.mjs';
 import {piReply,piPackets} from './daily/agent.mjs';
 import {liveExpression,mountDailyVoice} from './daily/voice.mjs';
 import {SpeechTrack} from './daily/speech-track.mjs';
@@ -43,7 +45,8 @@ function message(role,text){
   block.append(name,content);$('chat-messages').append(block);$('chat-messages').scrollTop=$('chat-messages').scrollHeight;
   return content;
 }
-function stop({manual=false,annotate=true}={}){
+function stop({manual=false,annotate=true,preserveStage=false}={}){
+  if(!preserveStage)cancelPerformance();
   dailyVoice?.suspend();
   if(busy&&!replay.playing&&config?.speechProvider==='realtime')
     $('voice-detail').textContent='在线 AI 合成语音';
@@ -246,7 +249,8 @@ async function replaySpeech(){
 }
 async function send(text){
   text=text.trim();if(!text)return;
-  stop();const id=turn;controller=new AbortController();const signal=controller.signal;
+  if(dailyVoice?.calling){$('chat-error').textContent='通话中，挂断后可发送文字。草稿已保留。';return;}
+  stop({preserveStage:true});const id=turn;controller=new AbortController();const signal=controller.signal;
   if(voiceEnabled&&config?.speechProvider==='realtime')dailyVoice?.prepare();
   // Reuse the bubble when retrying the exact unanswered line. Only
   // acknowledged turns enter model history. No automatic, billable retry.
@@ -348,7 +352,7 @@ async function send(text){
   }
 }
 function init(){
-  mountRoom();
+  mountRoom();mountDiagnostics();bindSettings(()=>config);
   director=new ConversationDirector(window.avatar);
   dailyVoice=mountDailyVoice({director,config:()=>config,state,showState,say:message,stop:()=>stop()});
   // Sample before the rig sub-steps, in the same frame as drawing the lips.
@@ -376,13 +380,22 @@ function init(){
   }
   $('chat-input').addEventListener('input',onDraft);
   $('chat-input').addEventListener('compositionend',onDraft);
-  $('stop-reply').addEventListener('click',()=>stop());
+  $('stop-reply').addEventListener('click',()=>{
+    if(!dailyVoice.calling){stop();return;}
+    cancelPerformance();dailyVoice.manual();
+  });
   $('speech-replay').addEventListener('click',replaySpeech);
-  window.addEventListener('avatar-manual-control',()=>stop({manual:true}));
+  window.addEventListener('avatar-manual-control',()=>{
+    if(dailyVoice.calling){
+      trace({phase:'manual',status:'interrupted'});
+      cancelPerformance();
+      dailyVoice.manual();
+    }else stop({manual:true});
+  });
   $('voice-toggle').textContent=voiceEnabled?'声音：开':'声音：关';$('voice-toggle').setAttribute('aria-pressed',String(voiceEnabled));
   $('voice-toggle').addEventListener('click',()=>{voiceEnabled=!voiceEnabled;localStorage.setItem('companion-voice',voiceEnabled?'on':'off');$('voice-toggle').textContent=voiceEnabled?'声音：开':'声音：关';$('voice-toggle').setAttribute('aria-pressed',String(voiceEnabled));if(busy)stop();$('voice-detail').textContent=voiceEnabled?'回复时朗读':'静音 · 保留表情与动作';});
   $('clear-chat').addEventListener('click',()=>{stop();history=[];replay.last=null;refreshReplay();
-    dailyVoice.clearTiming();dailyVoice.resetDraft(false);
+    resetTrace();dailyVoice.clearTiming();dailyVoice.resetDraft(false);
     if(failedDraft?.text===$('chat-input').value.trim())$('chat-input').value='';
     failedDraft=null;updateRecovery();delete $('chat-error').dataset.kind;
     root.classList.remove('has-conversation');$('chat-messages').replaceChildren();$('chat-error').textContent='';});
@@ -392,7 +405,7 @@ function init(){
     const changed=config&&(data.scope!==config.scope||data.provider!==config.provider||data.baseUrl!==config.baseUrl);
     if(!first&&(changed||!dailyVoice.calling))stop();
     if(changed){
-      history=[];failedDraft=null;replay.last=null;dailyVoice.clearTiming();dailyVoice.resetDraft(true);
+      resetTrace();history=[];failedDraft=null;replay.last=null;dailyVoice.clearTiming();dailyVoice.resetDraft(true);
       $('chat-messages').replaceChildren();root.classList.remove('has-conversation');
       $('chat-error').textContent='已切换服务，从新对话开始。';refreshReplay();updateRecovery();
     }

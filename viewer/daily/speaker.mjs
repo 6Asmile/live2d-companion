@@ -18,10 +18,16 @@ function recoveryLead(lead,duration,previous){
   return lead===smoothLead?lead:Math.min(lead,Math.max(base,previous+.048));
 }
 export async function api(path,data,signal){
-  const res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',...scopeHeader()},body:JSON.stringify(data),signal});
+  let res;
+  try{
+    res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',...scopeHeader()},body:JSON.stringify(data),signal});
+  }catch(error){
+    if(signal?.aborted)throw aborted();
+    throw Object.assign(Error('连不上本机的日常版服务，请检查服务窗口。'),{kind:'local'});
+  }
   let json;
-  try{json=await res.json()}catch{throw Error('本机服务没有返回有效数据')}
-  if(!res.ok||json.error)throw Error(json.error||'请求失败');
+  try{json=await res.json()}catch{throw Object.assign(Error('本机服务没有返回有效数据'),{kind:'protocol',http:res.status})}
+  if(!res.ok||json.error)throw Object.assign(Error(json.error||'请求失败'),{kind:json.kind,http:res.status,upstreamStatus:json.upstreamStatus});
   return json;
 }
 
@@ -38,7 +44,7 @@ export async function* voicePackets(path,body,signal){
   }
   if(!res.ok){
     const error=await res.json().catch(()=>({}));
-    throw Object.assign(Error(error.error||'语音请求失败。'),{kind:error.kind||'service'});
+    throw Object.assign(Error(error.error||'语音请求失败。'),{kind:error.kind||'service',http:res.status,upstreamStatus:error.upstreamStatus});
   }
   if(!res.body)throw Error('没有收到语音数据。');
   const reader=res.body.getReader(),decoder=new TextDecoder();
@@ -54,7 +60,7 @@ export async function* voicePackets(path,body,signal){
         if(!row.trim())continue;
         let packet;
         try{packet=JSON.parse(row);}catch{throw Error('语音响应不完整。');}
-        if(packet?.error)throw Object.assign(Error(packet.error),{kind:packet.kind||'service'});
+        if(packet?.error)throw Object.assign(Error(packet.error),{kind:packet.kind||'service',http:packet.status||res.status,upstreamStatus:packet.upstreamStatus});
         yield packet;
       }
       if(done)return;

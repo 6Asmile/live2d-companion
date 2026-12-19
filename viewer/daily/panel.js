@@ -77,13 +77,15 @@
     Object.assign(p,DailyScenes.resolve(p,id,p.autoLight));
     sync(true);
   }
-  $('match-scene').onchange=e=>{roomRevision++;
+  function matchScene(enabled){
+    roomRevision++;
     const p=active();if(!p)return;
-    prefs.autoLight=e.target.checked;
+    prefs.autoLight=enabled;
     if(!prefs.autoLight)prefs.light=p.light;
     Object.assign(p,DailyScenes.resolve(p,p.scene,prefs.autoLight));
     sync(true);
-  };
+  }
+  $('match-scene').onchange=e=>matchScene(e.target.checked);
   let choice='',preview=null,ownsSpeech=null,first=true,next=0,tipTimer=0,shownFacing=null;
   function mark(group,value){
     for(const b of all('[data-'+group+']'))b.setAttribute('aria-pressed',String(b.dataset[group]===value));
@@ -434,6 +436,6 @@
     }
   }
   const keys=['hair','posture','volume','turn','speech','jewels','light','pivot'];
-  root.DailyPanel={trace,endMap,finished,backdrop,selectScene,lamp,
+  root.DailyPanel={trace,endMap,finished,backdrop,selectScene,lamp,facing,matchScene,
     get roomRevision(){return roomRevision;}};
 })(globalThis);

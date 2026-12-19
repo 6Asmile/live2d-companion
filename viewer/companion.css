@@ -141,3 +141,19 @@ dialog p{font-size:12px;color:var(--text-dim);line-height:1.8;margin-bottom:18px
 @media(max-width:365px){
   #settings-dialog #live-prefs .settings-field{grid-column:1/-1}
 }
+
+#link-log{margin-top:12px;border-top:1px solid #ffffff14;font-size:12px;color:#d7c4d9}
+#link-log summary{padding:13px 0 5px;cursor:pointer;color:#efcfdd}
+#link-count{font-variant-numeric:tabular-nums;color:#cfadbf}
+.link-tools,#pending-end:not([hidden]){display:flex;align-items:center;gap:8px;margin:6px 0}
+.link-tools label{margin-right:auto}
+#link-log input{vertical-align:middle;accent-color:#e38aa7}
+.link-tools button,#pending-end button{border:1px solid #ffffff17;border-radius:9px;padding:6px 10px;background:#ffffff0b;color:#ffded6;cursor:pointer;font-size:12px}
+.link-tools button:disabled{opacity:.48;cursor:default}
+#link-events{list-style:none;max-height:160px;overflow-y:auto;margin:6px 0 0;padding:4px 10px;background:#15101b;border-radius:10px}
+#link-events li{display:grid;grid-template-columns:6.8em 1fr;gap:6px;padding:7px 0;overflow-wrap:anywhere}
+#link-events li+li{border-top:1px solid #ffffff0d}
+#link-events li span:first-child{font-variant-numeric:tabular-nums;color:#b3a4be}
+#pending-end,#show-progress{font-size:12px;color:#ffdcd5;padding:5px 0}
+#pending-end button{margin-left:auto}
+#pending-end[hidden],#show-progress[hidden]{display:none}

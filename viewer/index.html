@@ -103,6 +103,7 @@
               <label class="daily-range">速度<input type="range" id="daily-tempo" min="50" max="145" value="100" step="5"><output>1.0×</output></label>
               <div class="daily-row"><label class="daily-check"><input type="checkbox" id="daily-hold">保持姿势</label>
               <button class="daily-text" id="stop-gesture" type="button">收回动作</button></div>
+              <label class="daily-check" title="保留当前镜头，仍可手动切换视角"><input type="checkbox" id="daily-viewLocked">锁定取景</label>
               <button type="button" class="drawer-link" data-detail="basics" aria-controls="detail-basics" aria-expanded="false">基础动作<span>点头、歪头、微风…</span></button>
               <div class="daily-guidance" id="daily-guidance">轻点手掌挥手，长按松手拉钩</div>
             </section>
@@ -416,6 +417,8 @@
         </button>
       </div>
       <output id="daily-voice-note" role="status"></output>
+      <output hidden id="show-progress" role="status"></output>
+      <div id="pending-end" role="status" hidden>即将结束通话<button id="keep-talking" type="button">继续聊</button></div>
       <div id="draft-remainder" hidden><textarea id="draft-extra" readonly rows="2" aria-label="保留的文字"></textarea>
         <button id="draft-insert">插入</button><button id="draft-copy">复制</button><button id="draft-discard">丢弃</button>
       </div>
@@ -468,7 +471,17 @@
         <p id="engine-hint"></p>
         <label class="key-clear"><input type="checkbox" id="keep-reply">本页临时回听最后 30 秒的对方声音和字幕</label>
         <div id="review-card" hidden><p id="review-words"></p><button type="button" id="review-play">回听回复</button><button type="button" id="review-remove">删除</button></div>
-        <p>下次通话生效。</p>
+        <p>保存后下次通话生效。</p>
+        <details id="link-log">
+          <summary>联动记录 <span id="link-count"></span></summary>
+          <div class="link-tools">
+            <label><input id="link-enable" type="checkbox" checked> 本页记录</label>
+            <button id="link-export" type="button">导出</button>
+            <button id="link-clear" type="button">清空</button>
+          </div>
+          <ul id="link-events" aria-label="最近的联动事件"></ul>
+          <p>最近 120 条，仅保存在内存里。记录耗时和状态，不含对话、录音或密钥。</p>
+        </details>
       </section>
       </div>
       <div id="settings-speech">

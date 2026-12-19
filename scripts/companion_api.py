@@ -50,7 +50,7 @@ GESTURES = set(GESTURE_NAMES.split('|'))
 EMOTIONS = {'neutral', 'happy', 'caring', 'sad', 'curious', 'surprised', 'shy'}
 SYSTEM = '''用自然的中文跟眼前的人聊天。从对方刚说的具体细节接话，听清转折、玩笑和改口。允许只回半句，别总是重复对方、讲道理或在结尾提问。
 不要用客服口吻，不做固定自我介绍，不编造亲身经历或声称看到了用户。被问到身份时如实说明。
-通常回复 1-3 句，除非用户要求详细；沿用对话上下文。每句话的情绪来自当前回复的含义。
+沿用上下文，尊重对方选用的语言。倾诉时先接住一个具体细节，一两句后留出回应空间。别急着概括整段、解释对方的感受或提建议。对方想要具体办法时再展开。语气和肢体随对方的情绪变化，别在难过时突然兴奋。没有执行结果，不能承诺已操作或记住偏好。
 只输出 JSON：{"segments":[{"text":"自然的口语句子","emotion":"neutral|happy|caring|sad|curious|surprised|shy","gesture":"''' + GESTURE_NAMES + '''","intensity":0.5}]}。
 最多 6 段。在最有交流感的一处重音配一个自然手势，情绪转折处分段、改变强度，留出安静的段落；赞许可 nod，好奇可 tilt。问候可 wave，解释可 present，道谢可 hand_to_heart，庆祝可 open_arms。不要每句话都做动作。如果对方明确请你演示动作，在第一段用相应的动作。比心 heart、比耶 peace、点赞 thumb、拢头发 braid、整理袖口 sleeve、原地走 walk、踮脚 heel、屈膝抬脚 knee、侧迈 step。
 安慰时用 caring，不能兴高采烈；意外才用 surprised。不要把这些字段或动作指令念出来。'''
@@ -137,6 +137,28 @@ def _save_config(data):
             and previous.get('apiKey')):
         disk['linkedKey'] = True
         disk['apiKey'] = ''
+    _write_config(disk)
+    if disk.get('linkedKey'):
+        config['linkedKey'] = True
+    return config
+
+
+def save_voice_style(data, expected):
+    if set(data) != {'liveStyle'} or data['liveStyle'] not in ('quiet', 'natural', 'lively'):
+        raise ValueError('请只选择一项可用的通话风格。')
+    with CONFIG_LOCK:
+        current = load_config()
+        if not expected or expected != service_scope(current):
+            raise ValueError('连接已变更，请刷新后重新确认。')
+        # A linked profile may supply a credential in memory only.
+        disk = dict(current, liveStyle=data['liveStyle'])
+        if current.get('linkedKey'):
+            disk['apiKey'] = ''
+        _write_config(disk)
+    return {'ok': True, 'liveStyle': data['liveStyle']}
+
+
+def _write_config(disk):
     with CONFIG_LOCK:
         CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         fd, tmp = tempfile.mkstemp(dir=CONFIG_PATH.parent)
@@ -156,9 +178,6 @@ def _save_config(data):
         finally:
             if os.path.exists(tmp):
                 os.unlink(tmp)
-    if disk.get('linkedKey'):
-        config['linkedKey'] = True
-    return config
 
 
 def public_config(config):
@@ -230,7 +249,7 @@ def normalize_reply(value):
             intensity = float(segment.get('intensity', .5))
             if not math.isfinite(intensity):
                 intensity = .5
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
             intensity = .5
         gesture = segment.get('gesture', 'none')
         full.append(text)
@@ -429,9 +448,24 @@ class CompanionAPI:
             if not isinstance(data, dict):
                 raise ValueError('请求格式不正确。')
             handler_scope = self.headers.get('X-Daily-Scope')
+            if self.path == '/api/voice-style':
+                try:
+                    result = save_voice_style(data, handler_scope)
+                except OSError:
+                    self.api_json({'error':'通话风格未能保存，请检查本机设置目录。','kind':'save_failed'},500)
+                    return
+                self.api_json(result)
+                return
             if self.path == '/api/scene-receipt':
-                accepted = pi_bridge.receive(data, service_scope(scoped_config(self)))
-                self.api_json({'ok':accepted}, 200 if accepted else 409);return
+                try:
+                    accepted = pi_bridge.receive(data, service_scope(scoped_config(self)))
+                except ValueError:
+                    accepted = False
+                if not accepted:
+                    self.api_json({'ok':False,'kind':'stale','error':'本次操作的回执已失效。'},409)
+                else:
+                    self.api_json({'ok':True})
+                return
             if self.path == '/api/config':
                 self.api_json(public_config(save_config(data, handler_scope)));return
             if self.path == '/api/model-check':

@@ -32,23 +32,28 @@ export class TurnGate {
     this.noise+=(rms-this.noise)*Math.min(1,n/(this.rate*tau));
     const active=rms>Math.max(.007,this.noise*3);
     this.attack=Math.max(0,Math.min(this.rate*.085,this.attack+(active?n:-n*.55)));
-    if(active&&this.attack>=this.rate*.032){
+    const voiced=active&&this.attack>=this.rate*.032;
+    if(voiced){
       if(!this.listening||this.quiet>this.rate*.22){
         this.notify('hold');
         this.listening=true;
-        this.read=this.size=0;
+      }else if(this.size){
+        // A very short breath can already contain a remote onset. Its
+        // captions must be discarded with the audio even within one hold.
+        this.notify('discard');
       }
+      this.read=this.size=0;
       this.quiet=0;
     }else this.quiet+=n;
     if(peak>.004)this.lastRemote=this.time;
-    if(this.listening&&this.quiet<this.rate*.09){
-      // When the caller resumes, an interrupted answer must not replay.
-      this.size=this.read=0;
-      this.tail=this.lastRemote>this.time-this.rate*.09?this.rate*.13:0;
+    if(voiced){
+      // Suppress only audio that was already playing over the caller.
+      // Do not classify a new onset in the first quiet blocks as a tail.
+      this.tail=this.lastRemote>this.time-this.rate*.045?this.rate*.045:0;
       out.fill(0);return;
     }
     if(this.tail>0){
-      this.tail=peak>.004?this.rate*.13:this.tail-n;
+      this.tail=peak>.004?this.rate*.045:this.tail-n;
       if(this.quiet<this.wait){out.fill(0);return;}
       this.tail=0;
     }

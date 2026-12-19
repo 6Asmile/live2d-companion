@@ -1,3 +1,5 @@
+import {Affect} from './affect.mjs';
+import {callState} from './call-controls.mjs';
 import {EMOTIONS} from '../conversation-director.mjs';
 import {Speaker} from './speaker.mjs';
 import {mountVoiceInput} from './capture.mjs';
@@ -65,11 +67,19 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
   let speaking=false,preview=false,previewId=0,liveTail=0,pulse=null,liveStart=0;
   let listeningMood='neutral',spokenMood='neutral',expires=0;
   let direction=null,acted=false,headBeat=false;
+  const affect=new Affect();
+  let listenSince=0,listenerBeat=false,settle=0;
+  function settleFace(now){
+    const prior=affect.listen(now);
+    listeningMood=prior.mood;
+    state('listening',prior.mood,prior.level);
+    settle=now+750;
+  }
   const isHead=name=>name==='nod'||name==='tilt';
   function queueGesture(name,now){
     if(!name||name==='none'||acted||headBeat&&isHead(name))return;
     if(pending&&!isHead(pending.name)&&isHead(name))return;
-    pending={name,at:now};
+    pending={name,at:now,voiced:0};
   }
   let pending=null,previous='',lastFace=-Infinity,targetLevel=.42,lastOutput=-Infinity;
   function clearTurn(){
@@ -92,31 +102,41 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
       if(pulse)pulse.ended=true;
       speaking=false;liveTail=0;pulse=null;playback(false);
       if(director.rig.stage?.action?.source==='conversation')director.rig.stage.stopGesture();
-      clearTurn();state('listening','neutral',.38);
+      clearTurn();listenSince=performance.now();listenerBeat=false;settleFace(listenSince);
     },
     hint(cue){
       if(!voice.live||!EMOTIONS.includes(cue.emotion))return;
       const now=performance.now();
       if(!speaking&&now-lastOutput>1800&&Number.isFinite(lastOutput))return;
-      direction={mood:cue.emotion,gesture:cue.gesture,level:cue.intensity};
-      spokenMood=cue.emotion;targetLevel=cue.intensity;
+      const level=Math.min(.85,cue.intensity*(callState().voiceStyle==='quiet'?.8:1));
+      direction={mood:cue.emotion,gesture:cue.gesture,level};
+      spokenMood=cue.emotion;targetLevel=level;
       queueGesture(cue.gesture,now);
     },
+    isSpeaking(){return speaking;},
     transcript(text,input,fresh){
       const now=performance.now();
       if(now>expires)clearTurn();
       expires=now+12000;
-      const cue=spokenCue(text,input,config()?.liveStyle);
+      const cue=spokenCue(text,input,callState().voiceStyle);
       if(input){
         if(fresh||now-lastOutput>480){
           pending=null;previous='';spokenMood='neutral';direction=null;acted=headBeat=false;lastOutput=-Infinity;
         }
-        const mood=cue?.mood??(fresh?'neutral':listeningMood);
-        if(!speaking&&(fresh||listeningMood!==mood))state('listening',mood,.42);
+        if(!listenSince){listenSince=now;listenerBeat=false;}
+        const mood=cue?.mood??(fresh?affect.listen(now).mood:listeningMood);
+        if(!speaking&&(fresh||listeningMood!==mood))state('listening',mood,Math.min(.54,cue?.level||.34));
         listeningMood=mood;
+        if(cue?.mood)affect.remember(mood,cue.level,now);
+        // One quiet acknowledgement during an extended utterance. Avoid
+        // nodding along constantly, or competing with an explicit gesture.
+        if(!speaking&&!listenerBeat&&now-listenSince>3800&&!director.rig.contact&&
+          !director.rig.stage?.action&&!director.rig.stage?.quiet&&callState().voiceStyle!=='quiet'){
+          listenerBeat=director.gesture({gesture:'nod',intensity:.28,duration:1.25,live:true});
+        }
         return;
       }
-      lastOutput=now;
+      lastOutput=now;listenSince=0;settle=0;
       if(fresh){
         previous='';spokenMood=direction?.mood||'neutral';targetLevel=direction?.level??.48;
         queueGesture(direction?.gesture,now);
@@ -131,7 +151,7 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
     },
     endCall(){
       if(pulse)pulse.ended=true;
-      clearTurn();liveTail=0;pulse=null;playback(false);
+      clearTurn();affect.reset();listenSince=settle=0;liveTail=0;pulse=null;playback(false);
       if(director.rig.stage?.action?.source==='conversation')director.rig.stage.stopGesture();
       if(speaking||director.state==='listening'){
         speaking=false;state('idle');
@@ -143,19 +163,22 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
       if(level>.054){
         if(!speaking&&now>expires)clearTurn();
         const mood=spokenMood==='neutral'&&!previous?listeningMood:spokenMood;
-        if(!speaking){pulse=new SpeechPulse();liveStart=now;}
+        if(!speaking){pulse=new SpeechPulse();liveStart=now;listenSince=settle=0;}
         const changed=director.emotion!==mood||Math.abs(director.intensity-targetLevel)>.18;
         if(!speaking||(changed&&(director.emotion==='neutral'||now-lastFace>=245))){
           state('speaking',mood,targetLevel);speaking=true;lastFace=now;
+          if(spokenMood!=='neutral')affect.remember(mood,targetLevel,now);
         }
         // Fallback for unscripted speech. Use voiced emphasis, not a list of
         // trigger phrases. No large movement in quiet mode or over a user pose.
-        if(!acted&&!pending&&!previous&&!direction&&config()?.liveStyle!=='quiet'&&
+        if(!acted&&!pending&&!previous&&!direction&&callState().voiceStyle!=='quiet'&&
            pulse.time>.32&&pulse.time<2.5&&pulse.beat>.22){
           const name=director.lastGestureName==='present'?'nod':'present';
           queueGesture(name,now);
         }
-        if(pending&&now-pending.at>1800)pending=null;
+        // A slow first audio packet must not consume the gesture's lifetime.
+        if(pending&&!pending.voiced)pending.voiced=now;
+        if(pending&&now-pending.voiced>2300)pending=null;
         if(pending&&now-pending.at>=110&&!director.rig.stage?.quiet){
           const source=pulse,offset=source.time;
           const clock={get time(){return source.time-offset},get ended(){return source.ended}};
@@ -196,10 +219,17 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
   }
   function tick(){
     voice.tick();
+    if(voice.live&&!speaking&&settle&&performance.now()>=settle&&director.state==='listening'){
+      const now=performance.now(),face=affect.listen(now);
+      if(face.mood!==director.emotion||Math.abs(face.level-director.intensity)>.09)
+        state('listening',face.mood,face.level);
+      settle=face.mood==='neutral'?0:now+750;
+      listeningMood=face.mood;
+    }
     if(speaking&&(!voice.live||performance.now()>liveTail)){
       if(pulse)pulse.ended=true;
       speaking=false;pulse=null;playback(false);
-      if(voice.live)state('listening',listeningMood!=='neutral'?listeningMood:director.emotion,.3);
+      if(voice.live)settleFace(performance.now());
       else state('idle');
     }
   }
@@ -258,7 +288,7 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
     }
   }
   $('open-settings').addEventListener('click',()=>{
-    if(!mic.calling)stop();
+    if(!mic.calling&&(voice.busy||preview))stop();
     showPreview();
   });
   for(const key of ['speech-provider','model-provider','model-base','paid-speech','voice-id','narration','pace','tts-model','buffering','preview-line']){
@@ -310,6 +340,10 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
     }
   };
   window.addEventListener('pagehide',()=>voice.destroy());
-  return {update,tick,suspend,speak,clearTiming,resetDraft:mic.resetDraft,get calling(){return mic.calling;},
+  function manual(){
+    mic.manual();settle=0;pending=null;acted=headBeat=true;direction=null;
+    if(director.rig.stage?.action?.source==='conversation')director.rig.stage.stopGesture();
+  }
+  return {update,tick,suspend,speak,clearTiming,manual,resetDraft:mic.resetDraft,get calling(){return mic.calling;},
     get capturing(){return mic.calling||mic.recording;},prepare:()=>voice.ready().catch(()=>{})};
 }

@@ -15,7 +15,7 @@
     b.setAttribute('aria-pressed',String(b.dataset[key]===value)));
   const store='companion.daily.control.v1';
   const allowed={tempo:[.5,1.45],drag:[.65,1.45],softness:[.6,1.5],pressure:[0,1.35]};
-  const defaults={tempo:1,drag:1,softness:1,pressure:1,hold:false,planted:false,palm:'hang',side:'L',idle:true};
+  const defaults={tempo:1,drag:1,softness:1,pressure:1,hold:false,viewLocked:false,planted:false,palm:'hang',side:'L',idle:true};
   const initial=()=>{
     try{
       const x=JSON.parse(localStorage.getItem(store)||'{}');
@@ -45,13 +45,13 @@
       r.nextElementSibling.textContent=id==='tempo'?String(Number(v.toFixed(2)))+'×':r.value+'%';
       r.style.setProperty('--pct',100*(r.value-r.min)/(r.max-r.min)+'%');
     }
-    for(const id of ['hold','idle','planted'])$('daily-'+id).checked=prefs[id];
+    for(const id of ['hold','idle','planted','viewLocked'])$('daily-'+id).checked=prefs[id];
     if(save)try{localStorage.setItem(store,JSON.stringify(prefs));}catch{}
   };
   for(const id of Object.keys(allowed)){
     $('daily-'+id).oninput=e=>{prefs[id]=Number(e.target.value)/100;sync();};
   }
-  for(const id of ['hold','idle','planted'])$('daily-'+id).onchange=e=>{prefs[id]=e.target.checked;sync();};
+  for(const id of ['hold','idle','planted','viewLocked'])$('daily-'+id).onchange=e=>{prefs[id]=e.target.checked;sync();};
   all('[data-side]').forEach(b=>b.onclick=()=>{
     const s=stage(),a=s?.action;
     const sample=previewSide&&a?.source==='sample'&&!s.performance?.cue;
@@ -128,13 +128,7 @@
     const s=stage();
     if(s?.daily){
       s.idleWait=0;
-      // A foot action should always be visible after inspecting the face.
-      const lower=catalog[b.dataset.gesture]?.group==='feet',mode=s.viewer.cameraMode;
-      if(lower&&['bust','portrait','hands','fabric'].includes(mode))s.viewer.applyCameraMode('full');
-      if(!lower&&mode==='feet')s.viewer.applyCameraMode('full');
-      // Show the reach of an explicit gesture after a face inspection.
-      // Keep the hand / garment cameras for people checking a sleeve.
-      if(!lower&&mode==='portrait')s.viewer.applyCameraMode('bust');
+      s.viewer.frameStageGesture(b.dataset.gesture);
     }
   });
   setGroup('hand');sync(false);

@@ -1140,6 +1140,18 @@
       }
     }
 
+    frameStageGesture(name) {
+      if(!this.stage?.daily)return true;
+      const feet=DailyMotion.catalog[name]?.group==='feet',mode=this.cameraMode;
+      const target=feet&&!['feet','full'].includes(mode)||!feet&&mode==='feet'?'full':
+        !feet&&mode==='portrait'?'bust':mode;
+      if(target!==mode){
+        if(this.stage.settings?.viewLocked)return false;
+        this.applyCameraMode(target);
+      }
+      return true;
+    }
+
     applyCameraMode(mode, instant = false) {
       this.cameraMode = mode;
       this.autoHand = mode==='hands';
@@ -1314,18 +1326,45 @@
       });
     }
 
+    // A directed expression temporarily owns the face, never the audio or
+    // the conversational phase. Continue receiving poses for a smooth release.
+    showStageExpression(name,hold=false) {
+      if(!this.stage?.daily||!Object.hasOwn(EXPRESSIONS,name))return false;
+      const prior=this.stageExpression?.prior||this.activeExpr;
+      this.stageExpression={name,hold,prior};
+      for(const k of Object.keys(EXPRESSIONS[name]))if(k!=='mouth')this.manualOverride.delete(k);
+      this.applyStageExpression(name);
+      return true;
+    }
+
+    applyStageExpression(name) {
+      this.activeExpr=name;
+      this.exprTarget={...EXPRESSIONS[name]};
+      this.presence.transition({state:this.conversation?.state||'idle',pose:DailyActing.detail[name]});
+      this.markExpression(name);
+    }
+
+    releaseStageExpression() {
+      if(!this.stageExpression)return;
+      const {prior}=this.stageExpression;
+      this.stageExpression=null;
+      if(!this.conversation&&Object.hasOwn(EXPRESSIONS,prior))this.applyStageExpression(prior);
+      else this.applyConversationFace(this.conversationFace);
+    }
+
     selectExpression(key) {
       if (!Object.hasOwn(EXPRESSIONS,key))return;
       // Releasing a conversation clears its pose. Keep the actual brow
       // and mouth offsets as the starting key of a manual cross-fade.
       const from=this.stage?.daily?{...this.presence.details}:null;
       window.dispatchEvent(new Event('avatar-manual-control'));
+      this.stageExpression=null;
       this.activeExpr=key;
       this.exprTarget={...EXPRESSIONS[key]};
       this.manualOverride.clear();
       const pose=this.stage?.daily?DailyActing.detail[key]:null;
       if(from)Object.assign(this.presence.details,from);
-      this.presence.transition({state:'idle',pose});
+      this.presence.transition({state:this.conversation?.state||'idle',pose});
       this.markExpression(key);
     }
 
@@ -1382,11 +1421,21 @@
       });
     }
 
+    applyConversationFace(value) {
+      this.presence.transition(value||{state:'idle'});
+      this.activeExpr=value?'conversation':'normal';
+      this.exprTarget={...EXPRESSIONS.normal};
+      if(value?.pose)for(const key of Object.keys(this.exprTarget)){
+        const n=value.pose[key];if(Number.isFinite(n))this.exprTarget[key]=clamp(n,key.startsWith('face')?-8:key==='brow'?-1:0,key.startsWith('face')?8:1);
+      }
+      this.markExpression(!value||value.state==='idle'&&value.emotion==='neutral'?'normal':null);
+    }
+
     setConversation(value) {
-      this.presence.transition(value);
-      if(!value)this.conversationGesture=null;
-      else if(this.conversationGesture && value.state!=='speaking'){
-        this.conversationGesture.fade=.16;
+      this.conversationFace=value;
+      if(this.conversationGesture?.source!=='command'){
+        if(!value)this.conversationGesture=null;
+        else if(this.conversationGesture&&value.state!=='speaking')this.conversationGesture.fade=.16;
       }
       this.motion.name=null;
       if(this.voice){this.voice.pause();this.voice.currentTime=0;}
@@ -1395,12 +1444,8 @@
       this.conversation=value?{...(keep?this.conversation:{mouth:0,shape:0}),
         state:value.state,emotion:value.emotion}:null;
       if(value?.state!=='speaking')this.articulation.reset();
-      this.activeExpr=value?'conversation':'normal';
-      this.exprTarget={...EXPRESSIONS.normal};
-      if(value?.pose)for(const key of Object.keys(this.exprTarget)) {
-        const n=value.pose[key];if(Number.isFinite(n))this.exprTarget[key]=clamp(n,key.startsWith('face')?-8:key==='brow'?-1:0,key.startsWith('face')?8:1);
-      }
-      this.markExpression(!value||value.state==='idle'&&value.emotion==='neutral'?'normal':null);
+      if(this.stageExpression)this.applyStageExpression(this.stageExpression.name);
+      else this.applyConversationFace(value);
       document.querySelectorAll('#motion-list .preset-btn').forEach(b=>b.classList.remove('active'));
     }
 
@@ -1415,16 +1460,18 @@
       this.conversation.prosody=prosody;
     }
 
-    playConversationGesture(name,intensity=.5,duration=1.4,delay=0,clock=null) {
+    playConversationGesture(name,intensity=.5,duration=1.4,delay=0,clock=null,command=null) {
+      if(!command&&(this.conversationGesture?.source==='command'||this.stage?.action?.source==='command'))return false;
+      const source=command?'command':'conversation';
       const headBeat=['nod','tilt'].includes(name);
       if(this.pointer.headDrag||this.contact&&(!headBeat||['cheek','head','crown'].includes(this.contact.part)))return false;
       const speechDelay=clamp(delay,0,.7);
-      if(this.stage?.gesture(name,this.stage.settings?.side||'R','conversation',speechDelay)){
-        Object.assign(this.stage.action,{speechClock:clock,speechDelay});
+      if(this.stage?.gesture(name,command?.side||this.stage.settings?.side||'R',source,speechDelay)){
+        Object.assign(this.stage.action,{speechClock:clock,speechDelay,hold:!!command?.hold});
         return true;
       }
       if(!['nod','tilt'].includes(name))return false;
-      this.conversationGesture={name,t:-speechDelay,
+      this.conversationGesture={name,t:-speechDelay,source,hold:!!command?.hold,
         clock,speechDelay,duration:clamp(duration,.66,1.4),intensity:clamp(intensity,.15,.85)};
       return true;
     }
@@ -2212,6 +2259,7 @@
         const g=this.conversationGesture;
         if(g.clock&&!g.clock.ended)g.t+=clamp(g.clock.time-g.speechDelay-g.t,0,1.55*dt);
         else g.t+=dt;
+        if(g.hold)g.t=Math.min(g.t,g.duration*.5);
         if(g.fade!=null)g.fade=Math.max(0,g.fade-dt);
         const env=AvatarMotion.accent(Math.min(1,g.t/g.duration))*(g.fade==null?1:g.fade/.16);
         if(g.name==='nod')targetFaceY-=(5+g.intensity*4)*env;
