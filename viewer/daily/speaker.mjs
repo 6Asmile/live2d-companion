@@ -1,3 +1,4 @@
+import {PitchContour} from './speech-performance.mjs';
 import {SpeechTrack,spectrum} from './speech-track.mjs';
 
 const clamp=x=>Math.max(0,Math.min(1,x));
@@ -104,6 +105,7 @@ export class Playback{
 export class Speaker{
   constructor(host){
     this.host=host;this.nodes=new Map();this.serial=0;
+    this.reserve=0;
   }
   async ready(){
     if(!this.ctx||this.ctx.state==='closed'){
@@ -126,7 +128,9 @@ export class Speaker{
       for(const v of wave)total+=v*v;
       const level=clamp((Math.sqrt(total/wave.length)-.006)*7.55);
       const {shape,air}=spectrum(bins,ctx.sampleRate/wave.length);
-      this.host.setMouth(level**.8*(1-.38*air),level?shape:0);
+      this.contour??=new PitchContour();
+      const pitch=this.contour.sample(wave,ctx.sampleRate,ctx.currentTime);
+      this.host.setMouth(level**.8*(1-.38*air),level?shape:0,pitch);
     }else if(this.busy&&this.playback){
       const tick=this.playback.at(audibleTime(this.ctx));
       if(tick){
@@ -136,7 +140,7 @@ export class Speaker{
     }
   }
   stop(){
-    this.serial++;this.controller?.abort();this.controller=null;
+    this.contour=null;this.serial++;this.controller?.abort();this.controller=null;
     for(const n of this.nodes.keys()){try{n.stop();n.disconnect()}catch{}}
     this.nodes.clear();
     this.endWait?.();this.endWait=null;this.busy=false;
@@ -154,10 +158,16 @@ export class Speaker{
     };
     const now=ctx.currentTime;
     if(!this.next){
-      this.next=now+this.lead;
+      // Learn from recent completed streams only. Increase the start buffer
+      // before playback; never stretch speech or remove samples mid-word.
+      const extra=this.lead===smoothLead?Math.min(.36,this.reserve+(pcm.duration<.16?.14:0)):0;
+      this.next=now+this.lead+extra;
     }else if(this.next<now+.003){
       const recent=this.next-this.lastRecovery<2;
-      const wait=recoveryLead(this.lead,pcm.duration,recent?this.lastWait:null);
+      const cushion=recoveryLead(this.lead,pcm.duration,recent?this.lastWait:null);
+      // When startup has already been extended, bound the extra wait at
+      // each underrun rather than charging the full startup delay twice.
+      const wait=this.lead===smoothLead&&this.reserve>0?Math.min(.18,cushion):cushion;
       const start=now+wait;
       if(this.timing){
         this.timing.gaps++;
@@ -270,6 +280,9 @@ export class Speaker{
         throw error;
       }
       await this.drain(serial);
+      if(timing&&this.lead===smoothLead){
+        this.reserve=timing.gaps?Math.min(.36,this.reserve+.14):Math.max(0,this.reserve-.08);
+      }
       return recording;
     }finally{
       if(serial===this.serial)this.stop();

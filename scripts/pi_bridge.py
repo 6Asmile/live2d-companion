@@ -65,7 +65,7 @@ def send(proc, data):
 
 
 def events(config, data, scope, connected):
-    from companion_api import SYSTEM, mark_request, normalize_reply
+    from companion_api import SYSTEM, EMOTIONS, GESTURES, mark_request, normalize_reply
     node = runtime()
     if (config.get('chatEngine') != 'pi' or config.get('provider') != 'openai'
             or config.get('baseUrl') != OPENAI or not config.get('apiKey')):
@@ -97,7 +97,7 @@ def events(config, data, scope, connected):
                 output.put(None)
         threading.Thread(target=read_lines,daemon=True).start()
         send(proc,dict(text=text,history=context,model=config['model'],token=config['apiKey'],
-                       instructions=SYSTEM,room=snapshot,delegated=data.get('delegated') is True))
+                       instructions=SYSTEM,room=snapshot,gestures=sorted(GESTURES-{'none'}),delegated=data.get('delegated') is True))
         deadline=time.monotonic()+48
         http=0
         while connected():
@@ -115,7 +115,8 @@ def events(config, data, scope, connected):
                 continue
             if 'tool' in event:
                 name,target=event['tool'],event['target']
-                if ticket or target not in TOOLS.get(name,()):
+                choices = GESTURES-{'none'} if name=='play_gesture' else TOOLS.get(name,())
+                if ticket or not isinstance(target,str) or target not in choices:
                     raise ServiceError('场景指令不可用。','agent')
                 ticket=secrets.token_urlsafe(24)
                 result=queue.Queue()
@@ -134,6 +135,16 @@ def events(config, data, scope, connected):
                 send(proc,receipt)
             elif event.get('completed') and ticket and data.get('delegated') is True:
                 yield {'completed':True}
+                return
+            elif 'reply' in event and data.get('delegated') is True:
+                try:
+                    hint = json.loads(event['reply'])
+                    if not isinstance(hint,dict) or hint.get('emotion') not in EMOTIONS or hint.get('gesture') not in GESTURES:
+                        raise ValueError()
+                    strength = min(.85,max(.15,float(hint.get('intensity',.55))))
+                except (ValueError,TypeError,OverflowError) as exc:
+                    raise ServiceError('无法读取本轮表情。','agent') from exc
+                yield {'hint':dict(emotion=hint['emotion'],gesture=hint['gesture'],intensity=strength)}
                 return
             elif 'reply' in event:
                 try:

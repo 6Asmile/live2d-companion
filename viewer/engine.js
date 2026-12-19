@@ -2201,7 +2201,10 @@
           const gentle=['caring','sad'].includes(this.conversation.emotion);
           targetFaceY+=beat*(curious?1.4:gentle?-1.25:-2.45);
           targetFaceZ+=beat*(curious?-1.38:gentle?.75:-.51);
-          targetBodyX+=phrase*(gentle?-.56:.68);
+          const inflection=(pulse.pitch||0)*gain;
+          targetFaceY+=inflection*1.7;
+          targetBodyZ+=inflection*.85+beat*(gentle?-.45:.8);
+          targetBodyX+=phrase*(gentle?-1.15:1.3);
           targetGazeY+=.042*beat*(curious?1:-1);
         }
       }

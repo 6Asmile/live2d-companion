@@ -7,6 +7,18 @@ export function mountSettings(request,onChange){
   const key=$('model-key'),clear=$('clear-key'),voice=$('voice-id'),source=$('speech-provider');
   const check=$('check-model'),test=$('test-model'),suggest=$('suggest-model');
   const result=$('check-result'),error=$('settings-error');
+  const tabs=[...dialog.querySelectorAll('[data-settings]')];
+  function section(name){
+    if(name==='live'&&$('live-prefs').hidden)name='service';
+    for(const tab of tabs){
+      const active=tab.dataset.settings===name;
+      tab.setAttribute('aria-pressed',String(active));
+      $('settings-'+tab.dataset.settings).hidden=!active;
+    }
+    dialog.scrollTop=0;
+  }
+  for(const tab of tabs)tab.onclick=()=>section(tab.dataset.settings);
+  form.addEventListener('invalid',()=>section('service'),true);
   let saved, pending=null, status='saved', checked='', suggestion='';
   const current=()=>({provider:provider.value,baseUrl:base.value.trim().replace(/\/+$/,''),model:name.value.trim(),
     liveModel:$('live-model').value,liveVoice:$('live-voice').value,liveStyle:$('live-style').value,
@@ -70,7 +82,12 @@ export function mountSettings(request,onChange){
     endAudition();
     const s=source.value,opts=saved.voices?.[s]||[];
     listen.hidden=s!=='system'||!saved.systemSpeech;
-    voice.replaceChildren(...opts.map(v=>new Option(v.replace(/^Microsoft /,''),v)));
+    const label=v=>{
+      if(s==='system')return saved.voices.systemLabels?.[v]||'中性';
+      if(v==='alloy')return '中性';
+      return ['marin','sage','coral','shimmer'].includes(v)?'女声':'男声';
+    };
+    voice.replaceChildren(...opts.map(v=>new Option(v.replace(/^Microsoft /,'').replace(/^./,c=>c.toUpperCase())+' · '+label(v),v)));
     if(opts.includes(select))voice.value=select;
     $('voice-id-row').hidden=!opts.length;
     $('paid-row').hidden=s!=='realtime';
@@ -86,12 +103,11 @@ export function mountSettings(request,onChange){
     $('base-row').hidden=['demo','gemini'].includes(p);$('model-row').hidden=p==='demo';
     $('key-row').hidden=['demo','ollama'].includes(p);$('model-actions').hidden=p==='demo';
     check.hidden=!isOfficial;
-    $('asr-prefs').hidden=!isOfficial;
-    $('live-prefs').hidden=!isOfficial;
+    $('asr-prefs').hidden=$('speech-models').hidden=!isOfficial;
+    $('live-prefs').hidden=!isOfficial;tabs[0].disabled=!isOfficial;
     $('chat-engine').querySelector('[value=pi]').disabled=!saved.piAvailable;
-    $('engine-hint').textContent=saved.piAvailable?
-      'Pi 处理文字和场景请求。实时聊天直接出声，场景操作会额外使用模型额度。':
-      'Pi 未安装，仍可直接聊天和手动切景。';
+    $('engine-hint').textContent=!saved.piAvailable?'Pi 未安装，仍可直接聊天和手动切景。':
+      $('chat-engine').value==='pi'?'每轮用文字模型理解动作、场景和情绪，额外计费。':'通话中可用侧栏切换场景和动作。';
     $('online-option').disabled=!isOfficial;
     if(!isOfficial&&source.value==='realtime'){source.value='system';showVoices();}
     tip();
@@ -107,9 +123,12 @@ export function mountSettings(request,onChange){
   function show(){
     cancel();provider.value=saved.provider;base.value=saved.baseUrl||'';name.value=saved.model||'';
     key.value='';clear.checked=false;source.value=saved.speechProvider||'system';
+    $('speech-models').open=false;
+    const names=saved.voices?.live;
+    if(names)$('live-voice').replaceChildren(...Object.entries(names).map(([id,label])=>new Option(label,id)));
     $('live-model').value=saved.liveModel||'gpt-live-1.2';
     $('live-voice').value=saved.liveVoice||'bailin';
-    $('live-timing').value=saved.liveTiming||'medium';
+    $('live-timing').value=saved.liveTiming||'low';
     $('live-style').value=saved.liveStyle||'natural';
     $('chat-engine').value=saved.chatEngine||'direct';
     $('asr-model').value=saved.asrModel||'gpt-transcribe';
@@ -119,7 +138,9 @@ export function mountSettings(request,onChange){
     $('pace').value=saved.pace||'normal';
     $('buffering').value=saved.buffering||'balanced';
     $('render-scale').value=saved.renderScale||'auto';
-    $('paid-speech').checked=source.value==='realtime';showVoices(saved.voiceId);fields();dialog.showModal();
+    $('paid-speech').checked=source.value==='realtime';showVoices(saved.voiceId);fields();
+    section(saved.hasKey?'live':'service');
+    dialog.showModal();dialog.scrollTop=0;
   }
   async function probe(paid){
     cancel();
@@ -156,8 +177,9 @@ export function mountSettings(request,onChange){
   $('voice-detail').onclick=()=>{
     if($('open-settings').disabled)return;
     $('open-settings').click();
-    const section=timing.hidden?($('asr-prefs').hidden?source:$('asr-prefs')):$('buffering');
-    section.scrollIntoView({block:'start'});
+    section('speech');
+    const focusField=timing.hidden?($('asr-prefs').hidden?source:$('asr-prefs')):$('buffering');
+    focusField.scrollIntoView({block:'nearest'});
   };
   $('close-settings').onclick=()=>dialog.close();
   dialog.addEventListener('close',()=>{if($('review-play').textContent==='停止回听')$('review-play').click();endAudition();cancel();key.value='';});
@@ -167,11 +189,12 @@ export function mountSettings(request,onChange){
     name.value='';key.value='';clear.checked=false;fields();
   });
   source.addEventListener('change',()=>showVoices(source.value===saved.speechProvider?saved.voiceId:null));
+  $('chat-engine').onchange=fields;
   check.onclick=()=>probe(false);test.onclick=()=>probe(true);
   suggest.onclick=()=>{name.value=suggestion;cancel();probe(false);};
   form.onsubmit=async e=>{
     e.preventDefault();endAudition();
-    if(source.value==='realtime'&&!$('paid-speech').checked){error.textContent='请确认语音费用或选择本机朗读。';return;}
+    if(source.value==='realtime'&&!$('paid-speech').checked){section('speech');error.textContent='请确认语音费用或选择本机朗读。';return;}
     const data=current(),old=sameModel(),review=checked;
     cancel();
     const save=$('save-settings');save.disabled=true;

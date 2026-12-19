@@ -363,6 +363,7 @@ function init(){
   };
   $('chat-diagnose').onclick=()=>{
     $('open-settings').click();
+    document.querySelector('[data-settings=service]').click();
     if($('settings-dialog').open&&!$('check-model').hidden)$('check-model').click();
   };
   function onDraft(event){

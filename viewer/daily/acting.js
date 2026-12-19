@@ -109,7 +109,8 @@
       const pause=clamp(this.phrase-this.syllable)*.53;
       const beat=(viewer.conversation?.prosody?.beat||0)*(viewer.stage?.quiet?.15:1);
       const tone=viewer.conversation?.emotion;
-      const lift=beat*(tone==='curious'?.19:tone==='surprised'?.15:.084);
+      const pitch=(viewer.conversation?.prosody?.pitch||0)*(viewer.stage?.quiet?.15:1);
+      const lift=beat*(tone==='curious'?.19:tone==='surprised'?.15:.084)+pitch*.22;
       if(!manual?.has('brow')){
         st.browLiftL=clamp((st.browLiftL||0)+a.liftL+rise+lift,-1,1);
         st.browLiftR=clamp((st.browLiftR||0)+a.liftR+rise*.58+lift*.42,-1,1);

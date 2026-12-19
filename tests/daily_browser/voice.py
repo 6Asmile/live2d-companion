@@ -101,6 +101,8 @@ def test(web):
  p.locator('#stop-reply').click()
  assert p.evaluate("!avatar.conversation||avatar.conversation.mouth<.01")
  p.locator('#open-settings').click()
+ p.locator('[data-settings=speech]').click()
+ assert p.locator('#voice-id option').all_text_contents()==['Marin · 女声','Coral · 女声']
  p.locator('#gpt-test').click()
  p.wait_for_function("document.getElementById('gpt-test').textContent.includes('停止') && avatar.conversation?.mouth>.08")
  p.locator('#close-settings').click();p.wait_for_timeout(290)

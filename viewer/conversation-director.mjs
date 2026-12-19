@@ -73,7 +73,9 @@ export class ConversationDirector {
     const now=this.clock(), same=segment.gesture===this.lastGestureName;
     const answerBeat=segment.clock&&!same&&['nod','tilt'].includes(segment.gesture)
       &&!['nod','tilt'].includes(this.lastGestureName);
-    const ready=now-this.lastGesture>=(answerBeat?1450:4500)&&(!same||now-this.lastSame>=8000);
+    const afterHead=segment.live&&!same&&['nod','tilt'].includes(this.lastGestureName)
+      &&!['nod','tilt'].includes(segment.gesture);
+    const ready=now-this.lastGesture>=(afterHead?730:answerBeat?1450:4500)&&(!same||now-this.lastSame>=8000);
     if(GESTURES.includes(segment.gesture)&&(segment.requested||ready)) {
       const seconds=segment.duration??Math.max(.9,(segment.text?.length||18)*.06);
       if(this.rig.playConversationGesture(segment.gesture,segment.intensity,clamp(seconds*.88,.66,1.4),

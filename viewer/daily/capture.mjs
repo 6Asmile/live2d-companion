@@ -39,6 +39,28 @@ export function appendCaption(session,msg,say){
   session.lastRole=role;
   return {input,fresh,text};
 }
+const modules=new WeakMap();
+async function installGate(session,ctx,onEvent){
+  if(!ctx.audioWorklet)return;
+  if(!modules.has(ctx))modules.set(ctx,ctx.audioWorklet.addModule(new URL('./turn-worklet.mjs',import.meta.url)));
+  await modules.get(ctx);
+  if(session.cleaned||session.closing)return;
+  const gate=session.gate=new AudioWorkletNode(ctx,'daily-turn-gate',{
+    numberOfInputs:2,numberOfOutputs:1,outputChannelCount:[1],processorOptions:{waitMs:1800}
+  });
+  session.micNode=ctx.createMediaStreamSource(session.stream);
+  session.micNode.connect(gate,0,1);
+  gate.port.onmessage=({data})=>onEvent(data);
+}
+function closeGate(s){
+  s.clearCaptions?.();
+  s.micNode?.disconnect();
+  if(s.gate){
+    s.gate.port.onmessage=null;
+    s.gate.port.postMessage('stop');
+    s.gate.port.close();s.gate.disconnect();s.gate=null;
+  }
+}
 export function mountVoiceInput({host,voice,status,err,stop,config,say}){
   const review=new ReplyReview();
   const key=$('ptt'),call=$('call'),text=$('chat-input');
@@ -178,7 +200,7 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
     if(session.cleaned)return;
     session.cleaned=true;clearTimeout(session.timer);clearTimeout(session.endTimer);
     session.tasks?.cancel();session.controller.abort();
-    stopTracks(session.stream);
+    closeGate(session);stopTracks(session.stream);
     review.close();session.remote?.disconnect();session.monitor?.pause();
     if(session.monitor)session.monitor.srcObject=null;
     session.dc?.close();session.pc?.close();
@@ -197,7 +219,7 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
     if(!s.closing&&canClose){
       s.closing=true;s.tasks?.cancel();
       for(const t of s.stream?.getTracks()||[])t.enabled=false;
-      s.remote?.disconnect();voice.live=false;host.setMouth(0);host.endCall();
+      closeGate(s);s.remote?.disconnect();voice.live=false;host.setMouth(0);host.endCall();
       status('正在挂断…');call.disabled=true;
       try{s.dc.send(JSON.stringify({type:'session.close'}))}catch{}
       s.endTimer=setTimeout(()=>clean(s,'已挂断，最终用量未确认'),2200);
@@ -218,6 +240,44 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
       const stream=await navigator.mediaDevices.getUserMedia(micSettings);
       if(s!==live){stopTracks(stream);return}
       s.stream=stream;
+      const queue=[],timers=new Set();
+      let lag=0;
+      s.clearCaptions=()=>{
+        queue.length=0;
+        for(const t of timers)clearTimeout(t);
+        timers.clear();
+      };
+      function display(msg){
+        if(s!==live||s.closing)return;
+        const caption=appendCaption(s,msg,say);
+        if(!caption)return;
+        if(!caption.input){review.caption(msg.delta);s.tasks?.output(msg.delta);}
+        host.transcript(caption.text,caption.input,caption.fresh);
+        const list=$('chat-messages');list.scrollTop=list.scrollHeight;
+      }
+      function schedule(msg,at){
+        const delay=at+lag-performance.now();
+        if(delay<=8)return display(msg);
+        const t=setTimeout(()=>{timers.delete(t);display(msg);},delay);
+        timers.add(t);
+      }
+      function gateEvent({type,delay}){
+        if(s!==live||s.closing)return;
+        if(type==='hold'){
+          s.holding=true;s.clearCaptions();lag=0;
+          s.tasks?.hold();host.interrupt?.();
+        }else if(type==='release'){
+          s.holding=false;lag=delay*1000;
+          for(const item of queue)schedule(item.msg,item.at);
+          queue.length=0;
+          s.tasks?.release();
+        }else if(type==='drained')lag=0;
+      }
+      if(settings.liveTiming==='low'){
+        try{await installGate(s,voice.ctx,gateEvent);}
+        catch{closeGate(s);modules.delete(voice.ctx);}
+        if(s!==live||s.closing)return;
+      }
       const pc=s.pc=new RTCPeerConnection();
       const dc=s.dc=pc.createDataChannel('oai-events');
       const monitor=s.monitor=new Audio();
@@ -227,20 +287,28 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
         const media=e.streams[0]||new MediaStream([e.track]);
         monitor.srcObject=media;monitor.play().catch(()=>{});
         s.remote=voice.ctx.createMediaStreamSource(media);
-        s.remote.connect(voice.amp);voice.live=true;
-        review.start(s.remote,voice.ctx);
+        if(e.receiver&&'jitterBufferTarget' in e.receiver){
+          try{e.receiver.jitterBufferTarget=({smooth:140,balanced:95,fast:50})[settings.buffering]??95;}catch{}
+        }
+        if(s.gate)s.remote.connect(s.gate,0,0);
+        const audible=s.gate||s.remote;
+        audible.connect(voice.amp);voice.live=true;
+        review.start(audible,voice.ctx);
       };
       pc.onconnectionstatechange=()=>{
         if(s===live&&!s.closing&&['closed','failed'].includes(pc.connectionState))clean(s,'通话连接中断');
       };
-      s.tasks=liveTasks(s);
+      s.tasks=liveTasks(s,{enabled:settings.chatEngine==='pi',timing:settings.liveTiming,
+        hint:cue=>host.hint?.(cue),feedback:detail=>status(s.label+' · '+detail)});
       dc.onmessage=e=>{
         if(s!==live)return;
         let msg;try{msg=JSON.parse(e.data)}catch{return}
         if(s.closing&&msg.type!=='session.closed'&&msg.type!=='error')return;
         if(msg.type==='session.started'){s.started=true;clearTimeout(s.timer);const version=msg.session?.model||settings.liveModel||'gpt-live-1.2';
           const activeVoice=msg.session?.audio?.output?.voice||settings.liveVoice;
-          status('通话中 · '+version.replace('gpt-live-','Live ')+' · '+(activeVoice||'Bailin'))}
+          s.label='通话中 · '+version.replace('gpt-live-','Live ')+' · '+(activeVoice||'Bailin');
+          if(settings.liveTiming==='low'&&!s.gate)s.label+=' · 仅云端判停';
+          status(s.label)}
         if(msg.type==='session.delegation.created'){
           s.tasks.delegate(msg,settings?.chatEngine==='pi');return;
         }
@@ -252,12 +320,10 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
           err('通话服务返回错误，请检查所选通话模型和音色。');clean(s);return;
         }
         if(['session.input_transcript.delta','session.output_transcript.delta'].includes(msg.type)&&typeof msg.delta==='string'){
-          if(msg.type==='session.input_transcript.delta')s.tasks.input(msg);
-          else review.caption(msg.delta);
-          const caption=appendCaption(s,msg,say);
-          if(!caption)return;
-          host.transcript(caption.text,caption.input,caption.fresh);
-          $('chat-messages').scrollTop=$('chat-messages').scrollHeight;
+          if(msg.type==='session.input_transcript.delta'){
+            s.tasks.input(msg);display(msg);
+          }else if(s.holding)queue.push({msg,at:performance.now()});
+          else schedule(msg,performance.now());
         }
       };
       dc.onclose=()=>{if(s===live)clean(s,'通话已断开')};
@@ -281,7 +347,7 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
     if(!allowed()||current||finishing||pending)return;
     const cfg=config(),version=(cfg.liveModel||'gpt-live-1.2').replace('gpt-live-','GPT-Live ');
     ask(version+' · '+(cfg.liveVoice||'bailin'),'麦克风音频将发送给 OpenAI，回复为合成语音。通话按 API 用量计费。'+
-      (cfg.chatEngine==='pi'?'委托 Pi 操作场景会使用额外模型额度。':'')+'通话中可以直接插话。','开始通话',connect);
+      (cfg.chatEngine==='pi'?'已开启动作与场景联动。每轮转写和最近几句会交给 Pi 使用当前文字模型判断，额外计费。可在通话设置中选手动控制。':'')+'通话中可以直接插话。','开始通话',connect);
   };
   function suspend(){
     finish(true);

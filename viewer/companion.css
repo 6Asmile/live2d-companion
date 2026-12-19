@@ -120,3 +120,24 @@ dialog p{font-size:12px;color:var(--text-dim);line-height:1.8;margin-bottom:18px
 #review-card{margin:10px 0;background:#181420;border-radius:10px;padding:10px}
 #review-card #review-words{max-height:90px;overflow:auto;margin:0 0 8px;user-select:text}
 #review-card button{color:#ffd4c8;padding:6px 10px;border-radius:8px;background:#ffffff0c}
+
+#settings-sections{display:flex;background:#160f1c;border-radius:12px;padding:4px;gap:3px;margin:12px 0 18px}
+#settings-sections button{flex:1;border:none;border-radius:9px;padding:10px 2px;font:inherit;font-size:13px;color:#c9bbd0;background:transparent;cursor:pointer}
+#settings-sections button[aria-pressed=true]{background:#543949;color:#ffded6;box-shadow:0 2px 6px #0002}
+#settings-sections button:disabled{cursor:default}
+#settings-dialog #live-prefs{margin:0;padding:0;border:0;background:none}
+#settings-dialog #live-prefs select{font-size:13px}
+#settings-dialog #live-prefs #engine-hint{margin:10px 0 14px}
+#settings-dialog .settings-save{position:sticky;bottom:0;z-index:1}
+#settings-dialog #asr-prefs{border:0;margin:0}
+@media(max-width:430px){
+  #settings-sections button{font-size:12px}
+  #settings-dialog #live-prefs .settings-field:nth-child(-n+2){grid-column:1/-1}
+  #settings-dialog #live-prefs select{font-size:12px}
+}
+#speech-models summary{color:#e8c7d6;font-size:13px;cursor:pointer;padding:12px 0}
+#speech-models label{margin-bottom:10px}
+#settings-sections button:disabled{opacity:.52}
+@media(max-width:365px){
+  #settings-dialog #live-prefs .settings-field{grid-column:1/-1}
+}

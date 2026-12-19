@@ -1,3 +1,4 @@
+import {GESTURES} from '../conversation-director.mjs';
 // Anchors are in the unprojected room illustration, never the avatar atlas.
 const spots={
   atelier:{window:[.136,.338,.08,.238],telescope:[.278,.625,.057,.061],book:[.23,.709,.066,.026]},
@@ -79,6 +80,13 @@ export async function applyTool({tool,target:name},snapshot,signal){
   const current=()=>!signal.aborted&&roomState().revision===snapshot.revision&&scene()===snapshot.scene;
   const result=ok=>({ok,...roomState()});
   if(!current())return result(false);
+  if(tool==='play_gesture'){
+    const v=rig(),stage=v?.stage;
+    if(!GESTURES.includes(name)||!stage?.daily||stage.quiet||v.contact||v.pointer?.leftDown||
+       stage.motion?.active||stage.action&&!['idle','conversation'].includes(stage.action.source))return result(false);
+    if(stage.action?.source==='conversation')stage.stopGesture();
+    return result(v.playConversationGesture(name,.76,1.25)===true);
+  }
   if(tool==='read_scene')return result(true);
   if(tool==='set_light'&&['moon','dusk','candle','original'].includes(name)){
     window.DailyPanel.lamp(name);
@@ -94,7 +102,8 @@ export async function applyTool({tool,target:name},snapshot,signal){
   const epoch=roomState().revision,start=performance.now();
   while(!signal.aborted&&roomState().revision===epoch&&performance.now()-start<3200){
     if(scene()===name&&rig().stage.performance.scene===name&&$('daily-environment').lastElementChild?.naturalWidth>0){
-      if(name==='observatory')focus('moon');
+      const first=roomState().objects[0];
+      if(first)focus(first);
       return result(true);
     }
     await new Promise(resolve=>setTimeout(resolve,32));

@@ -5,7 +5,9 @@ from voice import loopback, sync_playwright
 
 def check(url,out):
     cfg=dict(provider='openai',model='test',baseUrl='https://api.openai.com/v1',hasKey=True,scope='local-control',
-             speechProvider='browser',voices={},piAvailable=True,liveVoice='bailin',liveModel='gpt-live-1.2')
+             speechProvider='browser',voices={},piAvailable=True,liveTiming='low',liveVoice='bailin',liveModel='gpt-live-1.2')
+    catalog=json.loads((Path(__file__).resolve().parents[2]/'scripts/live-voices.json').read_text('utf8'))
+    cfg['voices']['live']=catalog
     result={}
     errors=[]
     def stub(r):
@@ -26,12 +28,38 @@ def check(url,out):
         page=browser.new_page(viewport=dict(width=1420,height=938))
         page.set_default_timeout(14000)
         page.route('**/*',stub)
-        page.add_init_script(loopback)
+        # Local WebRTC loopback, with a separately controllable first mic.
+        # Keep the normal emulated device for the later push-to-talk test.
+        fixture=loopback.replace("delta:'你好'","delta:'你也在这里？'")
+        fixture=fixture.replace('const s=await capture(a);','''
+ let s;
+ if(!window.micGain){
+   const ctx=new AudioContext();await ctx.resume();
+   const dest=ctx.createMediaStreamDestination(),tone=ctx.createOscillator();
+   const gain=window.micGain=ctx.createGain();gain.gain.value=0;
+   tone.connect(gain);gain.connect(dest);tone.start();s=dest.stream;
+ }else s=await capture(a);''')
+        page.add_init_script(fixture)
         page.on('pageerror',lambda e:errors.append(str(e)))
         page.goto(url+'?scene=atelier&look=celeste&view=bust&focus=0')
         page.wait_for_function("avatar?.stage?.drawList&&!document.querySelector('#open-settings').disabled")
         page.click('#open-settings')
         assert page.input_value('#live-model')=='gpt-live-1.2'
+        assert page.locator('#settings-live').is_visible()
+        labels=page.locator('#live-voice option').all_text_contents()
+        assert len(labels)==40 and all('男声' in x or '女声' in x for x in labels)
+        page.select_option('#live-voice','willow')
+        assert page.input_value('#live-voice')=='willow'
+        result['taggedVoices']=len(labels)
+        assert not page.locator('#model-key').is_visible()
+        page.click('[data-settings=speech]')
+        assert not page.locator('#tts-model').is_visible()
+        page.click('#speech-models summary')
+        assert page.locator('#tts-model').is_visible() and page.locator('#asr-model').is_visible()
+        page.click('[data-settings=service]')
+        assert page.locator('#model-key').is_visible()
+        page.click('[data-settings=live]')
+        assert page.input_value('#live-timing')=='low'
         page.check('#keep-reply')
         for width in [320,390,1420]:
             page.set_viewport_size({'width':width,'height':844 if width<400 else 938})
@@ -42,18 +70,32 @@ def check(url,out):
         page.click('#close-settings')
         page.click('#call');page.click('#agree')
         page.wait_for_function("avatar.conversation?.mouth>.08 && window.testChannel?.readyState==='open'")
-        page.wait_for_timeout(450)
+        page.wait_for_function("avatar.conversationGesture?.name==='tilt'")
         def caption(start,text):
             page.evaluate("""([start,delta])=>testChannel.send(JSON.stringify({type:'session.output_transcript.delta',start_ms:start,end_ms:start+185,delta}))""",[start,text])
         caption(380,'，太好了！')
         page.wait_for_function("avatar.conversation?.emotion==='happy'")
+        page.wait_for_function("avatar.stage.action?.source==='conversation'&&avatar.stage.action.name==='hand_to_heart'")
+        result['motion']='tilt → hand_to_heart'
         caption(660,'不过，别担心，我在听。')
         page.wait_for_function("avatar.conversation?.emotion==='caring'&&avatar.conversation.mouth>.06")
         result['continuous']='happy → caring'
+        page.evaluate('micGain.gain.value=.1')
+        page.wait_for_function("avatar.conversation?.state==='listening'&&avatar.conversation.mouth===0")
+        page.evaluate('micGain.gain.value=0')
+        page.wait_for_timeout(1060)
+        assert page.evaluate('avatar.conversation?.mouth===0')
+        page.evaluate('micGain.gain.value=.1')
+        page.wait_for_timeout(320)
+        page.evaluate('micGain.gain.value=0')
+        page.wait_for_timeout(1120)
+        assert page.evaluate('avatar.conversation?.mouth===0')
+        page.wait_for_function("avatar.conversation?.mouth>.08", timeout=4200)
+        result['pause']='remote audio held across a breath and then resumed'
         page.click('#open-settings')
         page.select_option('#live-model','gpt-live-1.1')
         page.select_option('#live-voice','tanyang')
-        page.select_option('#live-timing','low')
+        page.select_option('#live-timing','medium')
         page.select_option('#live-style','quiet')
         page.click('#save-settings')
         page.wait_for_function("!document.querySelector('#settings-dialog').open")
@@ -62,6 +104,7 @@ def check(url,out):
         page.wait_for_function("window.testClose&&testTracks.every(t=>t.readyState==='ended')")
         page.click('#open-settings')
         assert page.input_value('#live-model')=='gpt-live-1.1' and page.input_value('#live-voice')=='tanyang'
+        assert page.input_value('#live-timing')=='medium'
         assert '别担心' in page.inner_text('#review-words')
         page.click('#review-play')
         page.wait_for_function("document.querySelector('#review-play').textContent==='停止回听'")

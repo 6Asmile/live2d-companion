@@ -10,6 +10,25 @@ import studio_voice as voice
 import companion_voice as prefs
 
 class Daily018(unittest.TestCase):
+    def test_wait_for_speaker_by_default_but_keep_explicit_choices(self):
+        sdp='v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'
+        for config, expected in [({},'low'),({'liveTiming':'medium'},'medium'),({'liveTiming':'high'},'high')]:
+            with self.subTest(expected=expected), patch.object(voice,'upstream',return_value={'transport':{'type':'webrtc','sdp':sdp}}) as post:
+                voice.create_call(config,sdp)
+                self.assertEqual(json.loads(post.call_args.args[2])['session']['speech_eagerness'],expected)
+                self.assertEqual(prefs.speech_preferences({},config)['liveTiming'],expected)
+                self.assertEqual('换气' in json.loads(post.call_args.args[2])['session']['instructions'],expected=='low')
+
+    def test_live_and_speech_have_independent_tagged_catalogs(self):
+        voices = prefs.voice_options()
+        self.assertEqual(len(voices['live']),40)
+        self.assertEqual(len(voices['realtime']),10)
+        for key, label in voices['live'].items():
+            self.assertRegex(label,r' · (男|女)声')
+            self.assertEqual(prefs.speech_preferences({'liveVoice':key})['liveVoice'],key)
+        self.assertEqual(prefs.validate_voice({'voiceId':'willow','speechProvider':'realtime',
+            'apiKey':'test','allowPaidSpeech':True},{},'openai',voice.OPENAI)['voiceId'],'')
+
     def test_new_session_selectors(self):
         sdp='v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'
         for name in ['gpt-live-1.1','gpt-live-1.2']:

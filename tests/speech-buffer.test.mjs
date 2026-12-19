@@ -53,6 +53,22 @@ for(const lead of [75,170,340]){
   });
 }
 
+test('smooth streaming trades a bounded startup wait for fewer underruns',()=>{
+  const {voice,put,timing}=setup(.340);
+  voice.reserve=.32;
+  assert.equal(put(0,110),700);
+  assert.equal(put(620,200),810);
+  assert.equal(timing.gaps,0);
+  assert.equal(put(1130,35),1310);
+  assert.equal(timing.gaps,1);
+  assert.equal(voice.playback.tracks[0].count,345*24);
+  for(const lead of [75,170]){
+    const fast=setup(lead/1000);
+    fast.voice.reserve=.36;
+    assert.equal(fast.put(0,110),lead);
+  }
+});
+
 test('dense stalls favour stability, restore short recovery after uninterrupted audio',()=>{
   for(const lead of [75,170,340]){
     const {put,timing}=setup(lead/1000);
