@@ -1,6 +1,9 @@
 import {SpeechTrack,spectrum} from './speech-track.mjs';
 
 const clamp=x=>Math.max(0,Math.min(1,x));
+let serviceScope='';
+export function bindScope(config){serviceScope=config?.scope||'';}
+export function scopeHeader(){return serviceScope?{'X-Daily-Scope':serviceScope}:{};}
 const aborted=()=>new DOMException('已取消','AbortError');
 const yieldToPage=()=>globalThis.scheduler?.yield?.()??new Promise(resolve=>setTimeout(resolve,0));
 
@@ -14,7 +17,7 @@ function recoveryLead(lead,duration,previous){
   return lead===smoothLead?lead:Math.min(lead,Math.max(base,previous+.048));
 }
 export async function api(path,data,signal){
-  const res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal});
+  const res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',...scopeHeader()},body:JSON.stringify(data),signal});
   let json;
   try{json=await res.json()}catch{throw Error('本机服务没有返回有效数据')}
   if(!res.ok||json.error)throw Error(json.error||'请求失败');
@@ -26,7 +29,7 @@ export async function api(path,data,signal){
 export async function* voicePackets(path,body,signal){
   let res;
   try{
-    res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},
+    res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',...scopeHeader()},
                           body:JSON.stringify(body),signal});
   }catch(e){
     if(signal.aborted)throw aborted();
@@ -92,7 +95,9 @@ export class Playback{
     time=this.time=Math.max(time,this.time);
     while(this.cursor+1<spans.length&&spans[this.cursor+1].when<=time)this.cursor++;
     const {index,when,end,offset}=spans[this.cursor];
-    return {index,t:offset+Math.min(end,time)-when,active:time<end,track:this.tracks[index]};
+    const t=offset+Math.min(end,time)-when,track=this.tracks[index];
+    track.played=Math.max(track.played||0,t);
+    return {index,t,active:time<end,track};
   }
 }
 
@@ -157,6 +162,7 @@ export class Speaker{
       if(this.timing){
         this.timing.gaps++;
         this.timing.gapMs+=(start-this.next)*1000;
+        this.timing.longest=Math.max(this.timing.longest||0,(start-this.next)*1000);
       }
       this.lastWait=wait;this.lastRecovery=this.next=start;
     }

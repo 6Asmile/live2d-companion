@@ -18,12 +18,13 @@ import time
 import urllib.error
 import urllib.request
 
-from companion_api import load_config, model_reply, system_speech
+import pi_bridge
+from companion_api import service_scope, scoped_config, mark_request, model_reply, system_speech
 from companion_voice import CLOUD_VOICES, REMOTE, synthesize, speech_preferences
 from model_health import OPENAI, ServiceError, classify, http_failure, open_service, transport_failure
 
 ASR = speech_preferences({})['asrModel']
-LIVE = 'gpt-live-1.1'
+LIVE = speech_preferences({})['liveModel']
 MAX_AUDIO = 8 * 1024 * 1024
 LIMIT = threading.BoundedSemaphore(3)
 MIME = {
@@ -93,16 +94,33 @@ def transcribe(config, data, mime):
     content = reply.get('text')
     if not isinstance(content, str) or not content.strip():
         raise ValueError('没听清，请重试。')
-    return {'text': content.strip()[:2000]}
+    if len(content) > 32000:
+        raise ValueError('转写结果过长，请分段录制。')
+    return {'text': content.strip()}
 
 
 def create_call(config, sdp):
     if (not isinstance(sdp, str) or len(sdp) > 62000 or not sdp.startswith('v=0')
             or '\nm=audio ' not in sdp or '\nm=video ' in sdp):
         raise ValueError('无法协商通话音轨，请重试。')
+    prefs = speech_preferences(config)
+    tone = {
+        'quiet': '留出安静的空隙，声音柔和，少用感叹词。对方需要安静时尊重他。',
+        'natural': '像熟人面对面聊天，语速有快有慢，句尾放松。偶尔有一点笑意，别刻意表演。',
+        'lively': '活泼、有好奇心。听到好消息可以短暂惊喜，再笑着接话。遇到难过的事收住兴奋。',
+    }[prefs['liveStyle']]
+    instructions = (
+        '用自然的普通话聊天。不用自我介绍，不要播报或复述规则。听完转折和改口，接住对方最后说的具体细节。'
+        '平常一两句就好，别每次都追问。对方紧张时先慢下来，听到好消息再让声音亮起来，突出真正重要的词。'
+        '不要把对方的玩笑当成求助。被打断就停下听。你看不到用户，不虚构共同经历，问到身份时如实回答。'
+        + tone)
+    if prefs['chatEngine'] == 'pi':
+        instructions += ('只有对方明确要求切换场景、调灯、看向场景物件或查询当前场景时才委托后台。'
+                         '普通聊天直接回应。等后台确认再说结果，不能编造动作。不朗读工具名。')
     body = {
-        'session': {'model': LIVE, 'instructions': '你是用户的日常 AI 伙伴。自然地用普通话简短回答，'
-                    '说话清楚、有停顿。耐心听用户，允许随时插话。不能看到用户，请勿声称看见用户。'},
+        'session': {'model': prefs['liveModel'], 'instructions': instructions,
+                    'audio': {'output': {'voice': prefs['liveVoice']}},
+                    'speech_eagerness': prefs['liveTiming']},
         'transport': {'type': 'webrtc', 'sdp': sdp},
     }
     result = upstream(config, '/live/sessions', json.dumps(body).encode(), 'application/json', 17)
@@ -277,15 +295,28 @@ def spoken_reply(config, data, connected):
     if config.get('speechProvider') != 'realtime' or data.get('confirm') is not True:
         raise ValueError('请先启用在线朗读。')
     credential(config)
+    def packets():
+        yield {'answer': mark_request(model_reply(config, history, text.strip()), text)}
+    yield from with_voice(config, packets(), connected)
+
+
+def with_voice(config, packets, connected):
+    # A tool may take several seconds. Only start synthesis after its
+    # receipt and the final answer, but open the audio connection early.
     pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='daily-voice')
     job = pool.submit(prepare_voice, config, config.get('voiceId'))
     try:
-        answer = model_reply(config, history, text.strip())
-        lines = speech_lines(answer['segments'])
-        yield {'answer': answer}
-        if connected():
-            yield from speak_lines(job.result(), lines, True, connected, config)
+        for event in packets:
+            if 'answer' not in event:
+                yield event
+                continue
+            lines = speech_lines(event['answer']['segments'])
+            yield event
+            if connected():
+                yield from speak_lines(job.result(), lines, True, connected, config)
+            return
     finally:
+        packets.close()
         job.add_done_callback(release_prepared)
         pool.shutdown(wait=False, cancel_futures=True)
 
@@ -340,7 +371,7 @@ def handle_studio_voice(handler):
         if is_recording:
             if handler.headers.get('X-Studio-Voice') != 'confirmed':
                 raise ValueError('需要先启用语音转写。')
-            handler.api_json(transcribe(load_config(),handler.rfile.read(size),mime))
+            handler.api_json(transcribe(scoped_config(handler),handler.rfile.read(size),mime))
             return
         if mime!='application/json':
             handler.api_json({'error':'需要 JSON 请求。'},415)
@@ -351,15 +382,27 @@ def handle_studio_voice(handler):
         local = handler.path == '/api/studio/local-speech'
         if not local and data.get('confirm') is not True:
             raise ValueError('需要先启用在线语音。')
+        if handler.path == '/api/studio/agent':
+            cfg = scoped_config(handler)
+            def connected():
+                return still_listening(handler.connection)
+            events = pi_bridge.events(cfg, data, service_scope(cfg), connected)
+            if data.get('spoken') is True:
+                if cfg.get('chatEngine') != 'pi' or cfg.get('speechProvider') != 'realtime' or data.get('delegated'):
+                    raise ValueError('请先启用 Pi 和在线朗读。')
+                credential(cfg)
+                events = with_voice(cfg, events, connected)
+            stream_reply(handler, events)
+            return
         if handler.path == '/api/studio/live':
-            handler.api_json(create_call(load_config(),data.get('sdp')))
+            handler.api_json(create_call(scoped_config(handler),data.get('sdp')))
             return
         if handler.path == '/api/studio/dialogue':
-            stream_reply(handler, spoken_reply(load_config(), data, lambda: still_listening(handler.connection)))
+            stream_reply(handler, spoken_reply(scoped_config(handler), data, lambda: still_listening(handler.connection)))
             return
         if handler.path == '/api/studio/speech':
             lines = data.get('segments', data.get('text'))
-            cfg = load_config()
+            cfg = scoped_config(handler)
             cfg.update(speech_preferences(data, cfg))
             stream_reply(handler, pcm_chunks(cfg, lines, data.get('voiceId'),
                                              lambda: still_listening(handler.connection)))

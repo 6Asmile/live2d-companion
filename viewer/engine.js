@@ -1416,7 +1416,8 @@
     }
 
     playConversationGesture(name,intensity=.5,duration=1.4,delay=0,clock=null) {
-      if(this.pointer.headDrag||this.contact)return false;
+      const headBeat=['nod','tilt'].includes(name);
+      if(this.pointer.headDrag||this.contact&&(!headBeat||['cheek','head','crown'].includes(this.contact.part)))return false;
       const speechDelay=clamp(delay,0,.7);
       if(this.stage?.gesture(name,this.stage.settings?.side||'R','conversation',speechDelay)){
         Object.assign(this.stage.action,{speechClock:clock,speechDelay});
@@ -2167,13 +2168,31 @@
           targetFaceY += focus.gazeY * 3*(1-hover);
         }
       }
+      const interest=this.roomInterest;
+      if(interest&&!this.pointer.leftDown&&!this.contact&&!this.stage?.quiet){
+        const age=(performance.now()-interest.start)/1000;
+        if(age>=2.6)this.roomInterest=null;
+        else{
+          const envelope=clamp((2.6-age)/.7,0,1),head=clamp((age-.10)/.42,0,1)*envelope;
+          targetGazeX=lerp(targetGazeX,interest.x*.87,envelope);
+          targetGazeY=lerp(targetGazeY,interest.y*.66,envelope);
+          targetFaceX+=interest.x*17*head;targetFaceY+=interest.y*9*head;
+          targetBodyX+=interest.x*6*head*head;
+        }
+      }
+      if (focus.phase === 'listening'&&dynamic&&!this.contact&&!this.stage?.quiet){
+        const attentive=this.conversation?.emotion==='caring';
+        targetFaceZ+=attentive?2.3:.5;
+        targetFaceY-=attentive?1.6:.45;
+        targetBodyZ+=attentive?.85:.24;
+      }
       if (focus.phase === 'speaking') {
         // Let the existing audio envelope subtly accent a phrase. Muted
         // replies keep the emotional expression and a closed mouth.
         targetFaceY -= focus.energy * 1.25;
         targetBodyZ += focus.energy * .42;
         const pulse=this.conversation?.prosody;
-        if(pulse&&!this.contact&&!this.pointer.leftDown&&!this.conversationGesture){
+        if(pulse&&!this.pointer.headDrag&&!this.conversationGesture){
           // Narrow the accents when a pose or the user leads. The envelope
           // gives the torso a slower follow-through than the eyes.
           const gain=this.stage?.quiet?.16:this.stage?.action?.32:1;

@@ -9,6 +9,8 @@ export function mountSettings(request,onChange){
   const result=$('check-result'),error=$('settings-error');
   let saved, pending=null, status='saved', checked='', suggestion='';
   const current=()=>({provider:provider.value,baseUrl:base.value.trim().replace(/\/+$/,''),model:name.value.trim(),
+    liveModel:$('live-model').value,liveVoice:$('live-voice').value,liveStyle:$('live-style').value,
+    liveTiming:$('live-timing').value,chatEngine:$('chat-engine').value,
     apiKey:key.value,clearKey:clear.checked,speechProvider:source.value,voiceId:voice.value,
     asrModel:$('asr-model').value.trim()||'gpt-transcribe',asrLanguage:$('asr-language').value,
     ttsModel:$('tts-model').value.trim()||'gpt-realtime-2.1-mini',narration:$('narration').value,pace:$('pace').value,
@@ -85,13 +87,18 @@ export function mountSettings(request,onChange){
     $('key-row').hidden=['demo','ollama'].includes(p);$('model-actions').hidden=p==='demo';
     check.hidden=!isOfficial;
     $('asr-prefs').hidden=!isOfficial;
+    $('live-prefs').hidden=!isOfficial;
+    $('chat-engine').querySelector('[value=pi]').disabled=!saved.piAvailable;
+    $('engine-hint').textContent=saved.piAvailable?
+      'Pi 处理文字和场景请求。实时聊天直接出声，场景操作会额外使用模型额度。':
+      'Pi 未安装，仍可直接聊天和手动切景。';
     $('online-option').disabled=!isOfficial;
     if(!isOfficial&&source.value==='realtime'){source.value='system';showVoices();}
     tip();
   }
   function label(){
     const demo=saved.provider==='demo',description={saved:'已保存',visible:'模型可见',answered:'对话正常',failed:'连接异常'};
-    $('model-status').textContent=demo?'本机示例':saved.model+' · '+(saved.linkedKey&&status==='saved'?'已关联原版':description[status]);
+    $('model-status').textContent=demo?'本机示例':(saved.chatEngine==='pi'?'Pi · ':'')+saved.model+' · '+(saved.linkedKey&&status==='saved'?'已关联原版':description[status]);
     $('model-status').dataset.mode=demo?'demo':'model';
     $('mode-note').textContent=demo?'先试试表情与动作。接入模型后，就能聊更多。':'对话会发送到你设置的模型服务。';
     $('voice-detail').textContent=$('voice-toggle').getAttribute('aria-pressed')==='false'?'静音 · 保留表情与动作':
@@ -100,6 +107,11 @@ export function mountSettings(request,onChange){
   function show(){
     cancel();provider.value=saved.provider;base.value=saved.baseUrl||'';name.value=saved.model||'';
     key.value='';clear.checked=false;source.value=saved.speechProvider||'system';
+    $('live-model').value=saved.liveModel||'gpt-live-1.2';
+    $('live-voice').value=saved.liveVoice||'bailin';
+    $('live-timing').value=saved.liveTiming||'medium';
+    $('live-style').value=saved.liveStyle||'natural';
+    $('chat-engine').value=saved.chatEngine||'direct';
     $('asr-model').value=saved.asrModel||'gpt-transcribe';
     $('asr-language').value=saved.asrLanguage||'';
     $('tts-model').value=saved.ttsModel||'gpt-realtime-2.1-mini';
@@ -148,7 +160,7 @@ export function mountSettings(request,onChange){
     section.scrollIntoView({block:'start'});
   };
   $('close-settings').onclick=()=>dialog.close();
-  dialog.addEventListener('close',()=>{endAudition();cancel();key.value='';});
+  dialog.addEventListener('close',()=>{if($('review-play').textContent==='停止回听')$('review-play').click();endAudition();cancel();key.value='';});
   for(const field of [provider,name,base,key,clear])field.addEventListener('input',()=>{cancel();fields();});
   provider.addEventListener('change',()=>{
     base.value=provider.value==='ollama'?'http://127.0.0.1:11434/v1':provider.value==='gemini'?'https://generativelanguage.googleapis.com/v1beta':official;

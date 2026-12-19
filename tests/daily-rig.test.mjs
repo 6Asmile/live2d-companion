@@ -118,7 +118,12 @@ test('arm animation keeps custom hold until released, yields to hand drag and pr
   s.settings.hold=false;tick(s,1/30,68);assert.equal(s.action,null);
   s.gesture('shift','L','idle');assert.ok(s.gesture('thumb','L','conversation'));
   const c=press(s,'wrist','R');c.dx=.32;c.dy=-.57;tick(s,1/60,60,c);
-  assert.equal(s.action,null);s.release(c,false);tick(s,1/60,60);
+  assert.equal(s.action.name,'thumb');assert.equal(s.arms.L.shape,'thumb');
+  s.release(c,false);tick(s,1/60,100);
+  assert.equal(s.action,null);
+  assert.ok(s.gesture('thumb','R','conversation'));
+  const same=press(s,'wrist','R');same.dx=.32;same.dy=-.57;tick(s,1/60,60,same);
+  assert.equal(s.action,null);s.release(same,false);tick(s,1/60,60);
   assert.equal(s.arms.R.drag,0);
 });
 test('leg drags keep the support foot planted and let go without a floor jump',()=>{

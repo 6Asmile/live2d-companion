@@ -1,4 +1,6 @@
-import {api} from './speaker.mjs';
+import {ReplyReview} from './review.mjs';
+import {liveTasks} from './agent.mjs';
+import {api,scopeHeader} from './speaker.mjs';
 const $=id=>document.getElementById(id);
 const stopTracks=stream=>stream?.getTracks().forEach(t=>t.stop());
 const micSettings={audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}};
@@ -38,6 +40,7 @@ export function appendCaption(session,msg,say){
   return {input,fresh,text};
 }
 export function mountVoiceInput({host,voice,status,err,stop,config,say}){
+  const review=new ReplyReview();
   const key=$('ptt'),call=$('call'),text=$('chat-input');
   let consent=false,current=null,pending=null,live=null,finishing=null;
   function allowed(){
@@ -53,20 +56,51 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
     key.querySelector('span').textContent=v?'松开转写':'按住说话';
     key.setAttribute('aria-pressed',String(v));
   };
-  async function transcribe(blob){
+  let revision=0,composing=false;
+  const extra=$('draft-extra'),tray=$('draft-remainder');
+  text.addEventListener('input',()=>revision++);
+  text.addEventListener('compositionstart',()=>{composing=true;revision++;});
+  text.addEventListener('compositionend',()=>{composing=false;revision++;});
+  function hold(value){
+    extra.value=value;tray.hidden=!value;
+  }
+  function resetDraft(changed){
+    revision++;review.clear();
+    hold(changed?[extra.value,text.value].filter(Boolean).join('\n'):'');
+    text.value='';
+  }
+  function insert(value,start=text.selectionStart,end=text.selectionEnd){
+    if(composing||text.value.length+value.length-(end-start)>2000)return false;
+    text.setRangeText(value,start,end,'end');text.dispatchEvent(new Event('input',{bubbles:true}));
+    text.focus();return true;
+  }
+  $('draft-insert').onclick=()=>{
+    if(insert(extra.value)){hold('');status('可修改后发送');}
+    else status('输入框空间不足，可复制保留的文字');
+  };
+  $('draft-discard').onclick=()=>{hold('');status('');};
+  $('draft-copy').onclick=async()=>{
+    try{await navigator.clipboard.writeText(extra.value);status('已复制');}
+    catch{extra.focus();extra.select();status('请手动复制选中文字');}
+  };
+  async function transcribe(blob,draft){
     const c=pending=new AbortController();
     const timer=setTimeout(()=>c.abort(),41000);
     key.disabled=true;$('stop-reply').disabled=false;status('识别中…');host.capture('thinking');
     try{
       const response=await fetch('/api/studio/transcribe',{method:'POST',body:blob,
-        headers:{'X-Studio-Voice':'confirmed'},signal:c.signal});
+        headers:{'X-Studio-Voice':'confirmed',...scopeHeader()},signal:c.signal});
       const data=await response.json();
       if(!response.ok||data.error)throw Error(data.error||'转写失败');
       if(pending!==c)return;
       if(!data.text?.trim())throw Error('没听清，请重试或直接输入。');
-      text.value=(text.value+(text.value?' ':'')+data.text.trim()).slice(0,2000);
-      text.dispatchEvent(new Event('input',{bubbles:true}));
-      text.focus();status('可修改后发送');
+      const value=data.text.trim(),addSpace=draft.start===draft.value.length&&draft.start>0;
+      if(revision===draft.revision&&draft.value===text.value&&!draft.composing&&
+         insert((addSpace?' ':'')+value,draft.start,draft.end))status('可修改后发送');
+      else {
+        hold([extra.value,value].filter(Boolean).join('\n'));host.capture('idle');
+        status('转写已保留，可复制或插入');
+      }
     }catch(e){
       if(pending===c){status('');host.capture('idle');}
       if(pending===c)err(e.name==='AbortError'?'转写超时，请重试。':issue(e));
@@ -99,7 +133,7 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
     if(!window.MediaRecorder){err('浏览器不支持录音');return}
     if(e.pointerId!=null)try{key.setPointerCapture(e.pointerId)}catch{}
     stop();err('');
-    const r=current={id:e.pointerId,y:e.clientY,chunks:[],cancelled:false};
+    const r=current={draft:{value:text.value,start:text.selectionStart,end:text.selectionEnd,revision,composing},id:e.pointerId,y:e.clientY,chunks:[],cancelled:false};
     status('正在打开麦克风…');pressed(true);
     try{
       const stream=await navigator.mediaDevices.getUserMedia(micSettings);
@@ -117,7 +151,7 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
         if(r.cancelled)return;
         const audio=new Blob(r.chunks,{type});
         if(!audio.size||r.length<260){status('录音太短，请重试');host.capture('idle');return}
-        transcribe(audio);
+        transcribe(audio,r.draft);
       };
       r.start=performance.now();rec.start();status('录音中 · 上滑取消');host.capture('listening');
       r.timer=setTimeout(()=>{if(r===current)finish(!!r.discard)},60000);
@@ -143,9 +177,9 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
   function clean(session,reason='通话已结束'){
     if(session.cleaned)return;
     session.cleaned=true;clearTimeout(session.timer);clearTimeout(session.endTimer);
-    session.controller.abort();
+    session.tasks?.cancel();session.controller.abort();
     stopTracks(session.stream);
-    session.remote?.disconnect();session.monitor?.pause();
+    review.close();session.remote?.disconnect();session.monitor?.pause();
     if(session.monitor)session.monitor.srcObject=null;
     session.dc?.close();session.pc?.close();
     if(live===session){
@@ -161,7 +195,7 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
     const s=live;if(!s)return;
     const canClose=s.dc?.readyState==='open'&&s.started;
     if(!s.closing&&canClose){
-      s.closing=true;
+      s.closing=true;s.tasks?.cancel();
       for(const t of s.stream?.getTracks()||[])t.enabled=false;
       s.remote?.disconnect();voice.live=false;host.setMouth(0);host.endCall();
       status('正在挂断…');call.disabled=true;
@@ -173,6 +207,8 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
   async function connect(){
     if(!allowed()||live)return;
     stop();err('');
+    review.clear();
+    const settings=config();
     const s=live={controller:new AbortController(),started:false,closing:false,cleaned:false};
     call.classList.add('on');call.querySelector('span').textContent='挂断';
     key.disabled=true;$('stop-reply').disabled=false;status('连接通话中…');
@@ -192,18 +228,32 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
         monitor.srcObject=media;monitor.play().catch(()=>{});
         s.remote=voice.ctx.createMediaStreamSource(media);
         s.remote.connect(voice.amp);voice.live=true;
+        review.start(s.remote,voice.ctx);
       };
       pc.onconnectionstatechange=()=>{
         if(s===live&&!s.closing&&['closed','failed'].includes(pc.connectionState))clean(s,'通话连接中断');
       };
+      s.tasks=liveTasks(s);
       dc.onmessage=e=>{
         if(s!==live)return;
         let msg;try{msg=JSON.parse(e.data)}catch{return}
         if(s.closing&&msg.type!=='session.closed'&&msg.type!=='error')return;
-        if(msg.type==='session.started'){s.started=true;clearTimeout(s.timer);status('通话中 · GPT 合成语音')}
+        if(msg.type==='session.started'){s.started=true;clearTimeout(s.timer);const version=msg.session?.model||settings.liveModel||'gpt-live-1.2';
+          const activeVoice=msg.session?.audio?.output?.voice||settings.liveVoice;
+          status('通话中 · '+version.replace('gpt-live-','Live ')+' · '+(activeVoice||'Bailin'))}
+        if(msg.type==='session.delegation.created'){
+          s.tasks.delegate(msg,settings?.chatEngine==='pi');return;
+        }
         if(msg.type==='session.closed'){clean(s);return}
-        if(msg.type==='error'){err('通话服务返回错误，请稍后重试。');clean(s);return}
+        if(msg.type==='error'){
+          if(String(msg.error?.event_id||msg.client_event_id||'').startsWith('daily_')){
+            status('场景操作未确认，通话继续');return;
+          }
+          err('通话服务返回错误，请检查所选通话模型和音色。');clean(s);return;
+        }
         if(['session.input_transcript.delta','session.output_transcript.delta'].includes(msg.type)&&typeof msg.delta==='string'){
+          if(msg.type==='session.input_transcript.delta')s.tasks.input(msg);
+          else review.caption(msg.delta);
           const caption=appendCaption(s,msg,say);
           if(!caption)return;
           host.transcript(caption.text,caption.input,caption.fresh);
@@ -229,7 +279,9 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
   call.onclick=()=>{
     if(live){hangup();return}
     if(!allowed()||current||finishing||pending)return;
-    ask('开始 GPT 实时通话','麦克风音频将实时发送给 OpenAI，回复为 AI 合成语音。建立连接会使用 API 额度，初始化会计入前 15 秒。通话中可直接插话。','开始通话',connect);
+    const cfg=config(),version=(cfg.liveModel||'gpt-live-1.2').replace('gpt-live-','GPT-Live ');
+    ask(version+' · '+(cfg.liveVoice||'bailin'),'麦克风音频将发送给 OpenAI，回复为合成语音。通话按 API 用量计费。'+
+      (cfg.chatEngine==='pi'?'委托 Pi 操作场景会使用额外模型额度。':'')+'通话中可以直接插话。','开始通话',connect);
   };
   function suspend(){
     finish(true);
@@ -239,8 +291,9 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
       status('已取消识别');host.capture('idle');
     }
     if(live)hangup(true);
+    if(review.player)review.player.stop();
   }
   document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend()});
   window.addEventListener('pagehide',()=>{suspend();hangup(true)});
-  return {suspend,get recording(){return !!(current||finishing||pending)},get calling(){return !!live}};
+  return {suspend,resetDraft,get recording(){return !!(current||finishing||pending)},get calling(){return !!live}};
 }

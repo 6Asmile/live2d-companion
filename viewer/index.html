@@ -164,7 +164,7 @@
             </section>
             <section id="daily-lighting" class="daily-panel" hidden>
               <div class="daily-row"><span>场景</span><label class="daily-check"><input type="checkbox" id="match-scene" checked>随景调光</label></div>
-              <div id="scene-list" role="group" aria-label="场景背景"></div>
+              <div id="scene-list" role="group" aria-label="场景背景"></div><div id="room-objects" role="group" aria-label="看向场景物件"></div>
               <p id="scene-message" role="status" hidden></p>
               <div class="facing-options daily-switch" role="group" aria-label="朝向"></div>
               <div class="daily-row"><span id="light-caption">人物光照</span><button class="daily-text" id="light-reset">恢复原画</button></div>
@@ -400,8 +400,8 @@
     </nav>
 
     <div class="companion-presence"><span class="presence-light"></span><span id="conversation-status">在这里陪你</span><span id="emotion-label">平静</span></div>
-    <section class="companion-chat" id="companion-chat" aria-label="伙伴对话" data-state="idle">
-      <header class="chat-header"><div><h1>和我聊聊</h1><span id="model-status">正在准备</span></div><button id="open-settings" disabled>连接模型</button></header>
+    <section class="companion-chat" id="companion-chat" aria-label="日常对话" data-state="idle">
+      <header class="chat-header"><div><h1>和我聊聊</h1><span id="model-status">正在准备</span></div><button id="open-settings" disabled>模型与语音</button></header>
       <div class="chat-intro"><h2>今天过得怎么样？</h2><p id="mode-note">文字、声音，也有回应你的表情。</p></div>
       <div class="chat-suggestions" aria-label="开始聊天"><button data-prompt="今天的任务终于完成了！">分享一件开心的事</button><button data-prompt="今天有点累，想歇一会儿。">今天有点累</button><button data-prompt="你今天真可爱。">夸夸你</button></div>
       <div id="chat-messages" class="chat-messages" role="log" aria-label="聊天记录" aria-live="polite" aria-relevant="additions text"></div>
@@ -416,6 +416,9 @@
         </button>
       </div>
       <output id="daily-voice-note" role="status"></output>
+      <div id="draft-remainder" hidden><textarea id="draft-extra" readonly rows="2" aria-label="保留的文字"></textarea>
+        <button id="draft-insert">插入</button><button id="draft-copy">复制</button><button id="draft-discard">丢弃</button>
+      </div>
       <form id="chat-form" class="chat-form"><textarea id="chat-input" aria-label="输入消息" maxlength="2000" placeholder="说说你的想法…" rows="2"></textarea><div class="chat-toolbar"><button type="button" id="voice-toggle" aria-pressed="true">声音：开</button><div><button type="button" id="stop-reply" disabled>停止</button><button class="chat-submit" type="submit">发送</button></div></div></form>
       <div class="chat-tools">
         <button type="button" id="voice-detail" title="调整转写、音色和播放缓冲">回复时朗读</button>
@@ -444,6 +447,20 @@
         <div id="check-result" role="status"></div>
         <button class="pill-btn" type="button" id="suggest-model" hidden></button>
       </div>
+      <section id="live-prefs" hidden aria-labelledby="live-title">
+        <h3 id="live-title">实时通话</h3>
+        <div class="speech-grid">
+          <label class="settings-field">通话模型<select id="live-model"><option value="gpt-live-1.2">GPT-Live 1.2</option><option value="gpt-live-1.1">GPT-Live 1.1</option></select></label>
+          <label class="settings-field">通话音色<select id="live-voice"><option value="bailin">Bailin · 普通话女声</option><option value="tanyang">Tanyang · 普通话男声</option><option value="marin">Marin</option><option value="cedar">Cedar</option><option value="meridian">Meridian</option><option value="willow">Willow</option></select></label>
+          <label class="settings-field">说话风格<select id="live-style"><option value="quiet">舒缓</option><option value="natural">自然</option><option value="lively">活泼</option></select></label>
+          <label class="settings-field">接话时机<select id="live-timing"><option value="low">多等一会</option><option value="medium">适中</option><option value="high">尽快接话</option></select></label>
+          <label class="settings-field wide">聊天与场景操作<select id="chat-engine"><option value="direct">直接对话</option><option value="pi">Pi Agent · 可操作场景</option></select></label>
+        </div>
+        <p id="engine-hint"></p>
+        <label class="key-clear"><input type="checkbox" id="keep-reply">本页临时回听最后 30 秒的对方声音和字幕</label>
+        <div id="review-card" hidden><p id="review-words"></p><button type="button" id="review-play">回听回复</button><button type="button" id="review-remove">删除</button></div>
+        <p>保存后下次通话生效，和文字朗读分开设置。</p>
+      </section>
       <div id="asr-prefs" class="voice-prefs" hidden>
         <label class="settings-field">转写模型 · ASR<input id="asr-model" list="asr-ids" maxlength="96" autocomplete="off" spellcheck="false"></label>
         <datalist id="asr-ids"><option value="gpt-transcribe"></option></datalist>

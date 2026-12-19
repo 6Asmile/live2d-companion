@@ -38,7 +38,7 @@ export const GESTURES=Object.freeze(['nod','tilt','wave','peace','heart','thumb'
 export function normalizeSegments(input) {
   if(!Array.isArray(input))return [];
   return input.slice(0,6).filter(s=>s&&typeof s.text==='string'&&s.text.trim()).map(s=>({
-    text:s.text.trim().slice(0,350),emotion:EMOTIONS.includes(s.emotion)?s.emotion:'neutral',
+    text:Array.from(s.text).slice(0,350).join(''),emotion:EMOTIONS.includes(s.emotion)?s.emotion:'neutral',
     gesture:GESTURES.includes(s.gesture)?s.gesture:'none',intensity:clamp(Number(s.intensity??.5),.15,.85),
   }));
 }
@@ -59,6 +59,17 @@ export class ConversationDirector {
     this.gesture(segment);
   }
   gesture(segment){
+    const rig=this.rig;
+    let name=segment.gesture;
+    if(!segment.requested&&rig.stage?.daily){
+      if(rig.stage.quiet)return false;
+      // Conversational beats should fit the current lens without a dolly.
+      if(rig.cameraMode==='portrait'&&!['none','tilt','nod'].includes(name))name='nod';
+      else if(rig.cameraMode==='bust'&&['open_arms','stretch','cheer','point','step','walk'].includes(name)){
+        name=this.lastGestureName==='hand_to_heart'?'nod':'hand_to_heart';
+      }
+    }
+    segment={...segment,gesture:name};
     const now=this.clock(), same=segment.gesture===this.lastGestureName;
     const answerBeat=segment.clock&&!same&&['nod','tilt'].includes(segment.gesture)
       &&!['nod','tilt'].includes(this.lastGestureName);

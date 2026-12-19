@@ -22,7 +22,9 @@ POWERSHELL = (shutil.which('pwsh.exe') or shutil.which('powershell.exe')) if WIN
 REMOTE = 'gpt-realtime-2.1-mini'
 CLOUD_VOICES = ['marin', 'cedar', 'coral', 'shimmer', 'sage', 'alloy', 'ash', 'ballad', 'echo', 'verse']
 SPEECH_DEFAULTS = dict(asrModel='gpt-transcribe', asrLanguage='', ttsModel=REMOTE,
-                       narration='natural', pace='normal', buffering='balanced', renderScale='auto')
+                       narration='natural', pace='normal', buffering='balanced', renderScale='auto',
+                       liveModel='gpt-live-1.2', liveVoice='bailin', liveStyle='natural',
+                       liveTiming='medium', chatEngine='direct')
 
 
 def speech_preferences(data, previous=None):
@@ -31,7 +33,12 @@ def speech_preferences(data, previous=None):
     result = {**SPEECH_DEFAULTS}
     choices = {'narration': ('natural','soft','bright','calm'),
                'pace': ('normal','slow','quick'), 'buffering': ('balanced','fast','smooth'),
-               'renderScale': ('auto','light')}
+               'renderScale': ('auto','light'),
+               'liveModel': ('gpt-live-1.1', 'gpt-live-1.2'),
+               'liveVoice': ('bailin', 'tanyang', 'marin', 'cedar', 'meridian', 'willow'),
+               'liveStyle': ('quiet', 'natural', 'lively'),
+               'liveTiming': ('low', 'medium', 'high'),
+               'chatEngine': ('direct', 'pi')}
     for key in result:
         v = data.get(key, (previous or {}).get(key, result[key]))
         if not isinstance(v, str):

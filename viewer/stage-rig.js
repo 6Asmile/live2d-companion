@@ -298,7 +298,13 @@
         if(a.t<0){a.weight=0;}else a.weight=fade(a.t/.38)*fade((a.duration-a.t)/.48);
         if(a.t>=a.duration)this.action=null;
       }
-      if(this.daily&&this.action&&Object.values(this.arms).some(arm=>arm.grip?.contact.phase==='drag'))this.stopGesture();
+      if(this.daily&&this.action){
+        const a=this.action;
+        const otherOnly=a.source==='conversation'&&DailyMotion.catalog[a.name]&&!DailyMotion.catalog[a.name].companion;
+        for(const [side,arm] of Object.entries(this.arms)){
+          if(arm.grip?.contact.phase==='drag'&&(!otherOnly||side===a.side)){this.stopGesture();break;}
+        }
+      }
       this.locomotion?.preview(this,dt);
       if(this.daily){
         const v=this.viewer,free=!this.action&&!this.performance?.cue&&!this.quiet&&!this.speaking&&!v.contact&&!this.motion&&!v.motion?.name;

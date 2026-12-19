@@ -104,3 +104,19 @@ dialog p{font-size:12px;color:var(--text-dim);line-height:1.8;margin-bottom:18px
 #listen-local{white-space:nowrap;color:#ffc0d5}
 #listen-local[hidden]{display:none}
 #settings-dialog #listen-local{font-size:12px;padding:5px 10px}
+
+#live-prefs{background:#ffffff05;border:1px solid #ffffff15;border-radius:14px;padding:14px;margin:12px 0}
+#live-prefs h3{font-size:14px;margin:0 0 12px;color:#ffcbc0}
+#live-prefs p{font-size:12px;color:#c6b7ca;line-height:1.5;margin:8px 0 0}
+#live-prefs select{min-width:0;text-overflow:ellipsis}
+#draft-remainder{background:#302634;border-radius:10px;padding:8px;font-size:12px}
+#draft-extra{background:transparent;border:0;width:100%;color:inherit;user-select:text;resize:none}
+#draft-remainder button,#room-objects button{border-radius:8px;padding:6px 10px;background:#ffffff0c;color:#ffcdc2;font-size:12px}
+#room-objects{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#room-objects:empty{display:none}
+#room-objects button:hover,#draft-remainder button:hover{background:#ffffff20}
+.message-content p{white-space:pre-wrap}
+
+#review-card{margin:10px 0;background:#181420;border-radius:10px;padding:10px}
+#review-card #review-words{max-height:90px;overflow:auto;margin:0 0 8px;user-select:text}
+#review-card button{color:#ffd4c8;padding:6px 10px;border-radius:8px;background:#ffffff0c}

@@ -1,6 +1,8 @@
+import {mountRoom} from './daily/room.mjs';
+import {piReply,piPackets} from './daily/agent.mjs';
 import {liveExpression,mountDailyVoice} from './daily/voice.mjs';
 import {SpeechTrack} from './daily/speech-track.mjs';
-import {voicePackets} from './daily/speaker.mjs';
+import {voicePackets,bindScope,scopeHeader} from './daily/speaker.mjs';
 import {SpokenTurn} from './daily/speech-performance.mjs';
 import {Replay} from './daily/replay.mjs';
 import {mountSettings} from './model-panel.mjs';
@@ -36,7 +38,7 @@ function showState(name,emotion='neutral'){
 function message(role,text){
   root.classList.add('has-conversation');
   const block=document.createElement('div');block.className='chat-message '+role;
-  const name=document.createElement('span');name.className='message-author';name.textContent=role==='user'?'你':'伙伴';
+  const name=document.createElement('span');name.className='message-author';name.textContent=role==='user'?'你':(window.avatar?.currentChar?.name||'亚丝娜');
   const content=document.createElement('div');content.className='message-content';content.textContent=text;
   block.append(name,content);$('chat-messages').append(block);$('chat-messages').scrollTop=$('chat-messages').scrollHeight;
   return content;
@@ -64,7 +66,7 @@ function stop({manual=false,annotate=true}={}){
 async function request(path,data,signal){
   let response,result;
   try{
-    response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal});
+    response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',...scopeHeader()},body:JSON.stringify(data),signal});
     result=await response.json();
   }catch(error){
     if(signal?.aborted||error.name==='AbortError')throw error;
@@ -256,10 +258,13 @@ async function send(text){
   root.dataset.turn=String(id);
   const payload={text,history:history.slice(-12)};
   const sent=performance.now();
-  const stream=voiceEnabled&&config?.speechProvider==='realtime'&&config.spokenReply
-    ?voicePackets('/api/studio/dialogue',{...payload,confirm:true},signal):null;
+  const usePi=config?.chatEngine==='pi'&&config.provider==='openai';
+  const narrated=voiceEnabled&&config?.speechProvider==='realtime'&&config.spokenReply;
+  const stream=!narrated?null:usePi?piPackets(payload,signal,{spoken:true}):
+    voicePackets('/api/studio/dialogue',{...payload,confirm:true},signal);
   try{
-    const answer=stream?(await stream.next()).value?.answer:await request('/api/chat',payload,signal);
+    const answer=stream?(await stream.next()).value?.answer:
+      usePi?await piReply(payload,signal):await request('/api/chat',payload,signal);
     if(id!==turn)return;
     const segments=normalizeSegments(answer?.segments);if(!segments.length)throw Error('没有收到回复，请重试。');
     if(voiceEnabled)replay.last=null;
@@ -269,11 +274,17 @@ async function send(text){
     const lines=segments.map(s=>{const p=document.createElement('p');p.textContent=s.text;activeReply.append(p);return p;});
     // The full text is already visible. Stopping narration must not leave
     // the next request with an unanswered user message.
-    history.push({role:'user',content:text},{role:'assistant',content:segments.map(s=>s.text).join('')});
+    const spokenText=segments.map(s=>s.text).join('');
+    const full=answer.text?.startsWith(spokenText)?answer.text:spokenText;
+    if(full.length>spokenText.length){
+      const rest=document.createElement('p');rest.textContent=full.slice(spokenText.length);activeReply.append(rest);
+      if(voiceEnabled){const note=document.createElement('small');note.textContent='长回复仅朗读前一部分';activeReply.append(note);}
+    }
+    history.push({role:'user',content:text},{role:'assistant',content:Array.from(full).slice(0,2000).join('')});
     history=history.slice(-12);
     $('chat-messages').scrollTop=$('chat-messages').scrollHeight;
     window.avatar.refocus();
-    segments[0].requested=answer.mode==='demo'&&answer.requested===true;
+    segments[0].requested=answer.requested===true;
     const show=(i,s)=>{
       lines.forEach((line,j)=>line.classList.toggle('current-sentence',j===i));
       root.dataset.segment=String(i);
@@ -337,6 +348,7 @@ async function send(text){
   }
 }
 function init(){
+  mountRoom();
   director=new ConversationDirector(window.avatar);
   dailyVoice=mountDailyVoice({director,config:()=>config,state,showState,say:message,stop:()=>stop()});
   // Sample before the rig sub-steps, in the same frame as drawing the lips.
@@ -369,15 +381,21 @@ function init(){
   $('voice-toggle').textContent=voiceEnabled?'声音：开':'声音：关';$('voice-toggle').setAttribute('aria-pressed',String(voiceEnabled));
   $('voice-toggle').addEventListener('click',()=>{voiceEnabled=!voiceEnabled;localStorage.setItem('companion-voice',voiceEnabled?'on':'off');$('voice-toggle').textContent=voiceEnabled?'声音：开':'声音：关';$('voice-toggle').setAttribute('aria-pressed',String(voiceEnabled));if(busy)stop();$('voice-detail').textContent=voiceEnabled?'回复时朗读':'静音 · 保留表情与动作';});
   $('clear-chat').addEventListener('click',()=>{stop();history=[];replay.last=null;refreshReplay();
-    dailyVoice.clearTiming();
+    dailyVoice.clearTiming();dailyVoice.resetDraft(false);
     if(failedDraft?.text===$('chat-input').value.trim())$('chat-input').value='';
     failedDraft=null;updateRecovery();delete $('chat-error').dataset.kind;
     root.classList.remove('has-conversation');$('chat-messages').replaceChildren();$('chat-error').textContent='';});
   window.addEventListener('resize',()=>requestAnimationFrame(()=>{$('chat-messages').scrollTop=$('chat-messages').scrollHeight;}));
   document.querySelectorAll('[data-prompt]').forEach(button=>button.addEventListener('click',()=>send(button.dataset.prompt)));
   connectionState=mountSettings(request,(data,first)=>{
-    if(!first)stop();
-    config=data;dailyVoice.update();
+    const changed=config&&(data.scope!==config.scope||data.provider!==config.provider||data.baseUrl!==config.baseUrl);
+    if(!first&&(changed||!dailyVoice.calling))stop();
+    if(changed){
+      history=[];failedDraft=null;replay.last=null;dailyVoice.clearTiming();dailyVoice.resetDraft(true);
+      $('chat-messages').replaceChildren();root.classList.remove('has-conversation');
+      $('chat-error').textContent='已切换服务，从新对话开始。';refreshReplay();updateRecovery();
+    }
+    config=data;bindScope(data);dailyVoice.update();
     const v=window.avatar,light=data.renderScale==='light';
     if(!!v.lightSurface!==light){v.lightSurface=light;v.sizeSurface();}
   });

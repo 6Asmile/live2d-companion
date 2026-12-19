@@ -1,5 +1,8 @@
 """Local conversation and speech endpoints. Credentials never enter the viewer."""
 import array
+import secrets
+import pi_bridge
+import hmac
 import base64
 import http.client
 import json
@@ -22,14 +25,31 @@ from companion_voice import capability, synthesize, voice_options, validate_voic
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_PATH = Path(os.environ.get('COMPANION_CONFIG', ROOT/'.local/config.json'))
-CONFIG_LOCK = threading.Lock()
+CONFIG_LOCK = threading.RLock()
+_SCOPE_SECRET = secrets.token_bytes(32)
+
+
+def service_scope(cfg):
+    identity = [cfg.get(k, '') for k in ('provider', 'baseUrl', 'apiKey', 'linkedKey')]
+    return hmac.digest(_SCOPE_SECRET, json.dumps(identity).encode(), 'sha256').hex()
+
+
+def scoped_config(handler):
+    cfg = load_config()
+    supplied = handler.headers.get('X-Daily-Scope')
+    if supplied is not None or handler.headers.get('Origin') or handler.headers.get('Sec-Fetch-Site'):
+        if not supplied or supplied != service_scope(cfg):
+            raise ValueError('服务或密钥已更改，未发送内容。请保留草稿，刷新后重新确认。')
+    return cfg
+
 # Optional read-only full-body profile. Never write to the sibling deployment.
 LINKED_PROFILE = None
 TTS_LIMIT = threading.BoundedSemaphore(2)
 GESTURE_NAMES = 'none|nod|tilt|wave|peace|heart|thumb|ok|point|present|promise|salute|cheer|hand_to_heart|open_arms|thinking|braid|smile|stretch|bow|sleeve|breath|hip|shift|step|tap|forward|heel|knee|walk|backstep|ankle|shoe'
 GESTURES = set(GESTURE_NAMES.split('|'))
 EMOTIONS = {'neutral', 'happy', 'caring', 'sad', 'curious', 'surprised', 'shy'}
-SYSTEM = '''你是一个温柔、自然、有边界的中文数字人伙伴。先认真回应用户，避免机械附和，不自称真人。
+SYSTEM = '''用自然的中文跟眼前的人聊天。从对方刚说的具体细节接话，听清转折、玩笑和改口。允许只回半句，别总是重复对方、讲道理或在结尾提问。
+不要用客服口吻，不做固定自我介绍，不编造亲身经历或声称看到了用户。被问到身份时如实说明。
 通常回复 1-3 句，除非用户要求详细；沿用对话上下文。每句话的情绪来自当前回复的含义。
 只输出 JSON：{"segments":[{"text":"自然的口语句子","emotion":"neutral|happy|caring|sad|curious|surprised|shy","gesture":"''' + GESTURE_NAMES + '''","intensity":0.5}]}。
 最多 6 段。多数段落 gesture 为 none；赞许可 nod，好奇可 tilt。问候可 wave，解释可 present，道谢可 hand_to_heart，庆祝可 open_arms。不要每句话都做动作。如果对方明确请你演示动作，在第一段用相应的动作。比心 heart、比耶 peace、点赞 thumb、拢头发 braid、整理袖口 sleeve、原地走 walk、踮脚 heel、屈膝抬脚 knee、侧迈 step。
@@ -93,11 +113,22 @@ def validate_config(data, previous):
         raise ValueError('密钥过长。')
     if provider == 'gemini' and not key:
         raise ValueError('请填写 Gemini API Key。')
+    if data.get('chatEngine') == 'pi' and provider == 'openai' and base == OPENAI and not pi_bridge.runtime():
+        raise ValueError('Pi 需要 Node 22.19 以上和本地依赖，请先选择直接对话。')
+    if provider != 'openai' or base != OPENAI:
+        data = {**data, 'chatEngine':'direct'}
     return {'provider': provider, 'baseUrl': base, 'model': model, 'apiKey': key,
             **validate_voice(data, previous if same else {}, provider, base)}
 
 
-def save_config(data):
+def save_config(data, expected=None):
+    with CONFIG_LOCK:
+        if expected is not None and service_scope(load_config()) != expected:
+            raise ValueError('设置已在其他窗口更改，请刷新后再保存。')
+        return _save_config(data)
+
+
+def _save_config(data):
     previous = load_config()
     config = validate_config(data, previous)
     disk = dict(config)
@@ -132,7 +163,7 @@ def save_config(data):
 
 def public_config(config):
     return {k: config.get(k, '') for k in ('provider', 'baseUrl', 'model')} | {
-        'hasKey': bool(config.get('apiKey')), 'configured': config.get('provider') != 'demo',
+        'scope': service_scope(config), 'piAvailable': bool(pi_bridge.runtime()), 'hasKey': bool(config.get('apiKey')), 'configured': config.get('provider') != 'demo',
         'systemSpeech': capability(), 'voices': voice_options(),
         **speech_preferences(config),
         'speechProvider': config.get('speechProvider', 'system'),
@@ -167,21 +198,29 @@ def infer_emotion(text):
 def normalize_reply(value):
     if isinstance(value, str):
         raw = re.sub(r'^```(?:json)?\s*|\s*```$', '', value.strip())
+        # Some providers send conversational prose before the envelope.
+        # Never pass the envelope itself to speech synthesis.
+        marker = re.search(r'\{\s*"segments"\s*:', raw)
+        if marker and not raw.startswith(('{','[')):
+            raw = raw[marker.start():]
         try:
             value = json.loads(raw)
         except json.JSONDecodeError:
             # Preserve a plain-language provider reply; never read broken JSON aloud.
-            if raw.startswith(('{', '[')):
+            if raw.startswith(('{', '[')) or re.search(r'"(?:segments|gesture|intensity)"\s*:',raw):
                 raise ValueError('模型返回的动作数据不完整，请重试。')
-            value = {'segments': [{'text': t} for t in re.findall(r'[^。！？!?\n]+[。！？!?]?', raw) if t.strip()]}
+            value = {'segments': [{'text': raw}]}
     if not isinstance(value, dict) or not isinstance(value.get('segments'), list):
         raise ValueError('模型回复格式不正确，请重试。')
     result = []
+    full = []
     budget = 1800
-    for segment in value['segments'][:6]:
+    if len(value['segments']) > 512:
+        raise ValueError('回复分段过多，请缩短问题。')
+    for segment in value['segments']:
         if not isinstance(segment, dict) or not isinstance(segment.get('text'), str):
             continue
-        text = segment['text'].strip()[:min(350, budget)]
+        text = segment['text'].strip()
         if not text:
             continue
         emotion = segment.get('emotion')
@@ -194,13 +233,31 @@ def normalize_reply(value):
         except (ValueError, TypeError):
             intensity = .5
         gesture = segment.get('gesture', 'none')
-        result.append({'text': text, 'emotion': emotion, 'gesture': gesture if isinstance(gesture, str) and gesture in GESTURES else 'none', 'intensity': max(.15, min(.85, intensity))})
-        budget -= len(text)
-        if budget <= 0:
-            break
+        full.append(text)
+        gesture = gesture if isinstance(gesture, str) and gesture in GESTURES else 'none'
+        strength = max(.15, min(.85, intensity))
+        if (result and gesture == 'none' and result[-1]['gesture'] == 'none'
+                and result[-1]['emotion'] == emotion and len(result[-1]['text'])+len(text) <= 350
+                and len(text) <= budget and result[-1]['intensity'] == strength):
+            result[-1]['text'] += text
+            budget -= len(text)
+            continue
+        while text and budget and len(result) < 6:
+            n = min(350, budget, len(text))
+            if n < len(text):
+                boundary = max(text.rfind(c, n//2, n) for c in '。！？；，、.?! ')
+                if boundary >= 0:
+                    n = boundary+1
+            result.append({'text': text[:n], 'emotion': emotion, 'gesture': gesture, 'intensity': strength})
+            text = text[n:]
+            gesture = 'none'
+            budget -= n
     if not result:
         raise ValueError('模型没有返回可显示的内容。')
-    return {'segments': result, 'text': ''.join(s['text'] for s in result)}
+    body = ''.join(full)
+    if len(body) > 32000:
+        raise ValueError('回复超过显示上限，请缩短问题。')
+    return {'segments': result, 'text': body}
 
 
 # Short direct requests work offline. Never interpret code or URLs as poses.
@@ -209,7 +266,7 @@ EXAMPLES = (
     (r'点个?赞|竖起?大拇指', 'thumb', '给你一个大大的赞！'),
     (r'比个?[耶叶Vv]|剪刀手', 'peace', '三、二、一，耶！'),
     (r'拉[钩勾]', 'promise', '来，拉钩，说好了。'),
-    (r'挥挥?手|招招?手|打个?招呼', 'wave', '嗨，在这里！'),
+    (r'挥(?:挥|一?次|一下)?手|招招?手|打个?招呼', 'wave', '嗨，在这里！'),
     (r'敬个?礼', 'salute', '收到！'),
     (r'加加?油|打打?气', 'cheer', '加油，我给你鼓劲。'),
     (r'整理袖[口子]|捋袖[口子]', 'sleeve', '袖口有点歪，我理一下。'),
@@ -263,6 +320,15 @@ def demo_reply(message):
         rows = [('你好，很高兴见到你。', 'happy', 'wave'), ('想聊聊今天发生的事吗？', 'curious', 'tilt')]
     reply = normalize_reply({'segments': [{'text': t, 'emotion': e, 'gesture': g, 'intensity': .6} for t, e, g in rows]})
     return reply | {'mode': 'demo'}
+
+
+def mark_request(reply, text):
+    if len(text) <= 48 and not re.search(r'不要|不必|不想|不用|禁止|别|停止|不许|没有|不需要|怎么', text):
+        for pattern, gesture, _ in EXAMPLES:
+            if re.search(pattern, text) and reply['segments'][0]['gesture'] == gesture:
+                reply['requested'] = True
+                break
+    return reply
 
 
 def model_reply(config, history, message):
@@ -362,8 +428,12 @@ class CompanionAPI:
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
                 raise ValueError('请求格式不正确。')
+            handler_scope = self.headers.get('X-Daily-Scope')
+            if self.path == '/api/scene-receipt':
+                accepted = pi_bridge.receive(data, service_scope(scoped_config(self)))
+                self.api_json({'ok':accepted}, 200 if accepted else 409);return
             if self.path == '/api/config':
-                self.api_json(public_config(save_config(data)));return
+                self.api_json(public_config(save_config(data, handler_scope)));return
             if self.path == '/api/model-check':
                 self.api_json(check_visible(validate_config(data, load_config())));return
             if self.path == '/api/model-test':
@@ -393,11 +463,12 @@ class CompanionAPI:
                 history = data.get('history', [])
                 if not isinstance(history, list):
                     raise ValueError('对话记录格式不正确。')
-                self.api_json(model_reply(load_config(), history, text.strip()));return
+                reply = model_reply(scoped_config(self), history, text.strip())
+                self.api_json(mark_request(reply, text));return
             if self.path == '/api/tts':
                 if len(text) > 350:
                     raise ValueError('每段语音最多 350 字。')
-                self.api_json(synthesize(text, load_config(), system_speech));return
+                self.api_json(synthesize(text, scoped_config(self), system_speech));return
             self.api_json({'error': '接口不存在。'}, 404)
         except ServiceError as error:
             self.api_json(error.response(), 400)

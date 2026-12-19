@@ -94,7 +94,10 @@
       try{await img.decode();}
       catch{
         if(ticket!==request)return;
-        current='';root.DailyGround?.clear();bg.replaceChildren();delete $('app').dataset.environment;
+        const previous=$('app').dataset.environment;
+        current='';
+        if(previous&&previous!==next)select(previous);
+        else if(!previous){root.DailyGround?.clear();bg.replaceChildren();}
         status.textContent='背景载入失败，点击场景重试。';status.hidden=false;
         return;
       }
