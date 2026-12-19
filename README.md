@@ -2,17 +2,17 @@
   <img src="docs/assets/companion.svg" width="32" height="32" alt=""> Live2D Companion
 </h1>
 
-<p align="center"><strong>和亚丝娜聊聊天，牵起她的手，去观星台看月亮。</strong></p>
+<p align="center"><strong>在浏览器里和亚丝娜面对面聊天</strong></p>
 
 <p align="center">
-  <a href="#-快速开始"><img src="https://img.shields.io/badge/Python-3.10%2B-3974A5?logo=python&amp;logoColor=white" alt="Python 3.10+"></a>
+  <a href="#-快速开始"><img src="https://img.shields.io/badge/Python-3.10%2B-3974A5" alt="Python 3.10+"></a>
   <a href="docs/development.md"><img src="https://img.shields.io/badge/WebGL-2-914B60" alt="WebGL 2"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-42826E" alt="代码许可 MIT"></a>
 </p>
 
 <h4 align="center">
   <a href="#-快速开始">快速开始</a> ·
-  <a href="docs/models.md">模型与语音</a> ·
+  <a href="docs/models.md">语音</a> ·
   <a href="#-技术文档">文档</a> ·
   <a href="docs/roadmap.md">路线图</a>
 </h4>
@@ -26,7 +26,7 @@
 <details>
 <summary><b>📕 目录</b></summary>
 
-- [💡 Live2D Companion 是什么？](#-live2d-companion-是什么)
+- [💡 项目简介](#-项目简介)
 - [🎮 快速开始](#-快速开始)
 - [🔥 近期更新](#-近期更新)
 - [🌟 主要功能](#-主要功能)
@@ -38,9 +38,9 @@
 
 </details>
 
-## 💡 Live2D Companion 是什么？
+## 💡 项目简介
 
-Live2D Companion 是一个在浏览器里运行的 **2.5D 互动角色项目**。你可以打字、按住说话，或和亚丝娜实时通话。她会跟着声音开口，在你停下来想事情时安静听一会儿。
+Live2D Companion 是一个在浏览器里运行的 **2.5D 互动角色项目**。你可以打字、按住说话，或和亚丝娜实时通话。说到开心的事，她会笑着点头。想慢慢说时，可以把接话时机设成「多等一会」。
 
 对话和动作共用同一个画面。试着在她挥手时牵住手腕，或者在她说话时换个表情。你可以随时接手，通话会继续。
 
@@ -60,9 +60,9 @@ Live2D Companion 是一个在浏览器里运行的 **2.5D 互动角色项目**�
 
 ## 🔥 近期更新
 
-- **[0.20](https://github.com/6Asmile/live2d-companion/pull/9)**　一次说出多个动作。「把镜头拉远，再用左手打个招呼。」也可以请她保持一个表情，边笑边说。
-- **0.19**　接话时机可以自己选。习惯想一想再接着说，试试「多等一会」。
-- **0.18**　加入实时通话模型切换和 Pi 场景互动。通话和朗读可以各选一种声音。
+- **[0.20](https://github.com/6Asmile/live2d-companion/pull/9)**　「把镜头拉远，再用左手打个招呼。」开启 Pi 联动后，一句话就能安排一串动作。
+- **0.19**　通话中可以留出换气的时间。点一下窗户或望远镜，她会朝那边看过去。
+- **0.18**　通话和朗读可以各选一种声音，实时通话支持在 Live 1.1 和 1.2 之间切换。
 
 [全部更新](https://github.com/6Asmile/live2d-companion/commits/main/) · [接下来的计划](docs/roadmap.md)
 
@@ -94,10 +94,10 @@ Live2D Companion 是一个在浏览器里运行的 **2.5D 互动角色项目**�
 
 ```mermaid
 flowchart TB
-    T["文字与听写"] --> S["本机 Python 服务"]
+    T["文字与听写"] --> S["Python 服务"]
     S <--> M["对话模型"]
     V["实时通话"] <-->|WebRTC| L["OpenAI Live"]
-    S -->|回复与朗读| B["浏览器里的角色"]
+    S -->|回复与朗读| B["角色 · WebGL 2"]
     V -->|声音与字幕| B
     V -.->|转写| P["Pi Agent · 可选"]
     S -.-> P
