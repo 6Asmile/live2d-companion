@@ -14,7 +14,9 @@ export function mountSettings(request,onChange){
     for(const tab of tabs){
       const active=tab.dataset.settings===name;
       tab.setAttribute('aria-pressed',String(active));
-      $('settings-'+tab.dataset.settings).hidden=!active;
+      const panel=$('settings-'+tab.dataset.settings);
+      panel.hidden=!active;
+      if(active)panel.scrollTop=0;
     }
     dialog.scrollTop=0;
   }
@@ -81,6 +83,7 @@ export function mountSettings(request,onChange){
   voice.addEventListener('change',endAudition);
   function updateTakes(){
     $('role-takes').hidden=source.value!=='role'||!saved.voices?.auditions?.includes(voice.value);
+    $('compare-voice').hidden=!['role','realtime'].includes(source.value)||!$('role-takes').hidden;
     const vector=source.value==='role'&&voice.value==='IndexTTS2';
     for(const id of ['narration','pace'])$(id).closest('label').hidden=vector;
     if(source.value==='role'){
@@ -108,7 +111,6 @@ export function mountSettings(request,onChange){
     $('tts-prefs').hidden=!neural;
     $('tts-model').closest('label').hidden=s==='role';
     $('tts-prefs').querySelector('.voice-pairs').hidden=s==='role';
-    $('compare-voice').hidden=!neural;
     if($('gpt-test'))$('gpt-test').hidden=!neural;
     if(s!=='realtime')$('paid-speech').checked=false;
     $('voice-hint').textContent=s==='role'?'生成新台词可能需要数分钟。角色通话共用此音色。':s==='browser'?'使用浏览器的中文合成语音。':s==='realtime'?
