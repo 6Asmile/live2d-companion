@@ -101,6 +101,10 @@
     if(a.name==='cheer'||a.name==='thumb')y+=4.2*sin(PI*t*6)*f;
     if(a.name==='walk'){x+=3*sin(PI*t*8);z+=2*sin(PI*t*8+.6);}
     if(a.name==='thinking')x+=4*sin(PI*t*3);
+    if(a.pageTurn){
+      const track=fade((t-.36)/.26)*2-1;
+      x=15+a.pageTurn*track*3;y=-13+2*sin(PI*t);z=3;r=5;
+    }
     return {w:f,x:s*x,y,z:s*z,bx:s*r,bz:s*(r*.6-z*.38),gx:s*clamp(x/26,-.82,.82),gy:clamp(y/18,-.72,.56)};
   }
   // Cut only the contribution of the old gesture. Preserve live blink,
@@ -176,6 +180,14 @@
     const relaxed={a:a0,b:b0,g:b0-3.4+1.76*idle*sin(now*1.82+s*.85),z1:1+s*step*8-lead*2,z2:10+s*step*16+lead*7,
       shape:neutral,spread:.18,raise:0};
     if(!d||act.t<=0){
+      const music=stage.viewer?.playerPose;
+      if(music&&!quiet){
+        const {phase:r,level:w}=music;
+        const lift=w*(.5+.5*sin(r*.25+.75*s-.28));
+        relaxed.a+=lift*6;relaxed.b+=lift*16;
+        relaxed.g+=lift*13+w*3.2*sin(r-.44);
+        relaxed.raise+=lift*3;relaxed.spread+=lift*.12;
+      }
       // Counterbalance a lifted leg before it swings across the hand.
       // The supporting side opens slightly later and stays closer in.
       const feet=stage.locomotion?.pose;
@@ -268,6 +280,17 @@
     if(stage.viewer.cameraMode==='bust'){
       if(n==='wave'){a-=12;z1+=19;z2+=7;}
       else if(n==='open_arms'||n==='point'||n==='present'){a-=14;z1+=24;z2+=29;}
+    }
+    if(primary&&act.pageTurn){
+      // Elbow leads, index lands flat, sweeps across the crease and
+      // lifts off. Keep the wrist close to the forearm throughout.
+      const q=fade((t-.355)/.274),sweep=(2*q-1)*act.pageTurn;
+      const arc=sin(Math.PI*q);
+      a=-4+8*sweep;
+      b=83.4+4.6*arc+2.8*sweep;
+      g=b-16-5*arc;
+      z1=24;z2=49-7*sweep;raise=4;
+      shape='point';
     }
     const via=sin(v*PI);
     // Change the fingers while the forearm turns. A sign with curled

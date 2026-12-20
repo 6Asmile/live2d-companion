@@ -1,5 +1,11 @@
+import {mountPlayer} from './daily/accompaniment.mjs';
+import {setupAnswers,followLog} from './daily/answers.mjs';
 import {mountDiagnostics,trace,resetTrace} from './daily/diagnostics.mjs';
 import {bindSettings} from './daily/call-controls.mjs';
+import {mountRoomTools} from './daily/room-tools.mjs';
+import {mountReading} from './daily/reading.mjs';
+import {mountPreferences} from './daily/preferences.mjs';
+import {mountCards} from './daily/cards.mjs';
 import {mountRoom,cancelPerformance} from './daily/room.mjs';
 import {piReply,piPackets} from './daily/agent.mjs';
 import {liveExpression,mountDailyVoice} from './daily/voice.mjs';
@@ -17,6 +23,7 @@ let dailyVoice,connectionState, director,config,busy=false,turn=0,controller,act
 let failedDraft=null,performanceTurn=null,readFrame=null;
 let voiceEnabled=localStorage.getItem('companion-voice')!=='off';
 const root=$('companion-chat');
+setupAnswers();
 const replay=new Replay($('speech-replay'),$('voice-detail'),$('daily-voice-note'));
 let replayState=-1;
 
@@ -42,7 +49,7 @@ function message(role,text){
   const block=document.createElement('div');block.className='chat-message '+role;
   const name=document.createElement('span');name.className='message-author';name.textContent=role==='user'?'你':(window.avatar?.currentChar?.name||'亚丝娜');
   const content=document.createElement('div');content.className='message-content';content.textContent=text;
-  block.append(name,content);$('chat-messages').append(block);$('chat-messages').scrollTop=$('chat-messages').scrollHeight;
+  block.append(name,content);$('chat-messages').append(block);followLog();
   return content;
 }
 function stop({manual=false,annotate=true,preserveStage=false}={}){
@@ -286,7 +293,7 @@ async function send(text){
     }
     history.push({role:'user',content:text},{role:'assistant',content:Array.from(full).slice(0,2000).join('')});
     history=history.slice(-12);
-    $('chat-messages').scrollTop=$('chat-messages').scrollHeight;
+    followLog();
     window.avatar.refocus();
     segments[0].requested=answer.requested===true;
     const show=(i,s)=>{
@@ -352,11 +359,13 @@ async function send(text){
   }
 }
 function init(){
-  mountRoom();mountDiagnostics();bindSettings(()=>config);
+  mountRoom();mountRoomTools();mountReading();mountCards();mountPreferences();mountDiagnostics();bindSettings(()=>config);
+  window.dailyPlayer=mountPlayer();
   director=new ConversationDirector(window.avatar);
   dailyVoice=mountDailyVoice({director,config:()=>config,state,showState,say:message,stop:()=>stop()});
   // Sample before the rig sub-steps, in the same frame as drawing the lips.
   window.avatar.tickSpeech=()=>{
+    window.dailyPlayer.tick(window.avatar);
     dailyVoice.tick();readFrame?.();director.tick();refreshReplay();
     if(root.dataset.state==='idle'&&root.dataset.emotion!==director.emotion)showState('idle',director.emotion);
   };
@@ -385,7 +394,13 @@ function init(){
     cancelPerformance();dailyVoice.manual();
   });
   $('speech-replay').addEventListener('click',replaySpeech);
-  window.addEventListener('avatar-manual-control',()=>{
+  window.addEventListener('avatar-manual-control',event=>{
+    // The room owns manual pose channels. A local override must not abort
+    // a spoken reply, shut the microphone or reset unrelated joints.
+    if(event.detail?.scope){
+      trace({phase:'manual',status:'applied',reason:event.detail.scope});
+      return;
+    }
     if(dailyVoice.calling){
       trace({phase:'manual',status:'interrupted'});
       cancelPerformance();
@@ -399,7 +414,7 @@ function init(){
     if(failedDraft?.text===$('chat-input').value.trim())$('chat-input').value='';
     failedDraft=null;updateRecovery();delete $('chat-error').dataset.kind;
     root.classList.remove('has-conversation');$('chat-messages').replaceChildren();$('chat-error').textContent='';});
-  window.addEventListener('resize',()=>requestAnimationFrame(()=>{$('chat-messages').scrollTop=$('chat-messages').scrollHeight;}));
+  window.addEventListener('resize',()=>requestAnimationFrame(()=>{followLog();}));
   document.querySelectorAll('[data-prompt]').forEach(button=>button.addEventListener('click',()=>send(button.dataset.prompt)));
   connectionState=mountSettings(request,(data,first)=>{
     const changed=config&&(data.scope!==config.scope||data.provider!==config.provider||data.baseUrl!==config.baseUrl);
@@ -410,6 +425,10 @@ function init(){
       $('chat-error').textContent='已切换服务，从新对话开始。';refreshReplay();updateRecovery();
     }
     config=data;bindScope(data);dailyVoice.update();
+    const web=$('web-enabled');
+    web.disabled=data.chatEngine!=='pi'||data.provider!=='openai';
+    web.checked=!web.disabled&&localStorage.getItem('daily:web')!=='off';
+    web.parentElement.title=web.disabled?'请先在模型与语音中启用 OpenAI 和 Pi 自动联动':'由 Pi 判断是否联网，按 OpenAI API 用量计费';
     const v=window.avatar,light=data.renderScale==='light';
     if(!!v.lightSurface!==light){v.lightSurface=light;v.sizeSurface();}
   });

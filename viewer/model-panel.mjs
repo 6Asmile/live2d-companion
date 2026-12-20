@@ -1,3 +1,4 @@
+import {dictationMode,saveDictation} from './daily/dictation.mjs';
 const $=id=>document.getElementById(id);
 const official='https://api.openai.com/v1';
 
@@ -98,12 +99,25 @@ export function mountSettings(request,onChange){
       '试听和朗读按 API 用量计费。音色只影响聊天朗读，实时通话单独使用 Live。':
       saved.systemSpeech?'本机合成语音，按实际声音驱动口型。':'此设备将使用浏览器的合成语音。';
   }
+  const dictation=$('asr-provider'),localState=$('local-asr-state');
+  async function checkLocal(){
+    if(dictation.value!=='local')return;
+    localState.textContent='正在检查本机模型…';
+    try{
+      const r=await fetch('/api/local-asr');
+      if(!r.ok)throw Error();
+      localState.textContent=(await r.json()).message+' 实时通话仍使用云端。';
+    }catch{localState.textContent='无法检查本机模型，请检查本地服务。';}
+  }
+  dictation.onchange=()=>{fields();checkLocal();};
   function fields(){
     const p=provider.value, isOfficial=p==='openai'&&base.value.trim().replace(/\/+$/,'')===official;
     $('base-row').hidden=['demo','gemini'].includes(p);$('model-row').hidden=p==='demo';
     $('key-row').hidden=['demo','ollama'].includes(p);$('model-actions').hidden=p==='demo';
     check.hidden=!isOfficial;
-    $('asr-prefs').hidden=$('speech-models').hidden=!isOfficial;
+    $('speech-models').hidden=!isOfficial;
+    localState.hidden=dictation.value!=='local';
+    $('asr-prefs').hidden=$('asr-model').closest('label').hidden=!isOfficial||!localState.hidden;
     $('live-prefs').hidden=!isOfficial;tabs[0].disabled=!isOfficial;
     $('chat-engine').querySelector('[value=pi]').disabled=!saved.piAvailable;
     $('engine-hint').textContent=!saved.piAvailable?'Pi 未安装，仍可直接聊天和手动切景。':
@@ -131,6 +145,7 @@ export function mountSettings(request,onChange){
     $('live-timing').value=saved.liveTiming||'low';
     $('live-style').value=saved.liveStyle||'natural';
     $('chat-engine').value=saved.chatEngine||'direct';
+    dictation.value=dictationMode();checkLocal();
     $('asr-model').value=saved.asrModel||'gpt-transcribe';
     $('asr-language').value=saved.asrLanguage||'';
     $('tts-model').value=saved.ttsModel||'gpt-realtime-2.1-mini';
@@ -199,7 +214,9 @@ export function mountSettings(request,onChange){
     cancel();
     const save=$('save-settings');save.disabled=true;
     try{
+      const mode=dictation.value;
       saved=await request('/api/config',data);
+      saveDictation(mode);
       status=review||(old?status:'saved');onChange(saved);label();dialog.close();key.value='';
     }catch(ex){error.textContent=ex.message;}finally{save.disabled=false;}
   };

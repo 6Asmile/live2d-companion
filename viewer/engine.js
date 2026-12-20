@@ -853,7 +853,7 @@
 
       this.vowel=document.getElementById('vowel');
       this.vowel.addEventListener('change',()=>{
-        window.dispatchEvent(new Event('avatar-manual-control'));
+        window.dispatchEvent(new CustomEvent('avatar-manual-control',{detail:{scope:'parameter',key:'mouth'}}));
         this.manualOverride.add('mouth');
         this.params.mouth=Math.max(.72,this.params.mouth);
       });
@@ -1286,7 +1286,7 @@
         const el = document.getElementById('param-' + key);
         if (!el) return;
         el.addEventListener('input', () => {
-          window.dispatchEvent(new Event('avatar-manual-control'));
+          window.dispatchEvent(new CustomEvent('avatar-manual-control',{detail:{scope:'parameter',key}}));
           this.params[key] = parseFloat(el.value);
           this.manualOverride.add(key);
           this.updateSliderLabel(key, this.params[key]);
@@ -1354,11 +1354,12 @@
 
     selectExpression(key) {
       if (!Object.hasOwn(EXPRESSIONS,key))return;
-      // Releasing a conversation clears its pose. Keep the actual brow
-      // and mouth offsets as the starting key of a manual cross-fade.
+      // A face selected during a call keeps its own brow and eyelid
+      // targets across speech transitions. Lip sync stays on the audio clock.
       const from=this.stage?.daily?{...this.presence.details}:null;
-      window.dispatchEvent(new Event('avatar-manual-control'));
-      this.stageExpression=null;
+      window.dispatchEvent(new CustomEvent('avatar-manual-control',{detail:{scope:'expression'}}));
+      const pin=this.stage?.daily&&key!=='normal'&&document.getElementById('call')?.classList.contains('on');
+      this.stageExpression=pin?{name:key,hold:true,prior:'normal',source:'manual'}:null;
       this.activeExpr=key;
       this.exprTarget={...EXPRESSIONS[key]};
       this.manualOverride.clear();
@@ -1371,7 +1372,8 @@
     triggerMotion(name, btnEl = null) {
       this.performancePlayer?.stop();
       this.stage?.stopGesture();
-      window.dispatchEvent(new Event('avatar-manual-control'));
+      window.dispatchEvent(name==='stop'?new Event('avatar-manual-control'):
+        new CustomEvent('avatar-manual-control',{detail:{scope:'gesture'}}));
       for (const key of ['faceX','faceY','faceZ','bodyX','bodyZ']) this.manualOverride.delete(key);
       if (this.voice) {this.voice.pause();this.voice.currentTime=0;}
       if (name==='stop') {
@@ -1464,9 +1466,11 @@
       if(!command&&(this.conversationGesture?.source==='command'||this.stage?.action?.source==='command'))return false;
       const source=command?'command':'conversation';
       const headBeat=['nod','tilt'].includes(name);
-      if(this.pointer.headDrag||this.contact&&(!headBeat||['cheek','head','crown'].includes(this.contact.part)))return false;
+      const side=command?.side||this.stage?.settings?.side||'R';
+      if(this.pointer.headDrag||this.contact&&(headBeat?['cheek','head','crown'].includes(this.contact.part):
+         !this.stage?.canShareContact?.(name,side,this.contact)))return false;
       const speechDelay=clamp(delay,0,.7);
-      if(this.stage?.gesture(name,command?.side||this.stage.settings?.side||'R',source,speechDelay)){
+      if(this.stage?.gesture(name,side,source,speechDelay)){
         Object.assign(this.stage.action,{speechClock:clock,speechDelay,hold:!!command?.hold});
         return true;
       }
@@ -2391,7 +2395,10 @@
       const dBodyZ = (this.params.bodyZ - this.prevState.bodyZ) / Math.max(safeDt, 1e-4);
       const dBreath = (breathVal - this.prevState.breathVal) / Math.max(safeDt, 1e-4);
 
-      const effWind = clamp(this.params.wind + motionWindBoost, 0, 2.2);
+      const freshAir=this.stage?.daily&&!this.stage.quiet&&this.roomBreeze?
+        .67+.15*Math.sin(this.time*1.1)+.09*Math.cos(this.time*2.35):0;
+      this.windowWind=lerp(this.windowWind||0,freshAir,-Math.expm1(-dt*(freshAir?3.6:2.4)));
+      const effWind = clamp(this.params.wind + motionWindBoost + this.windowWind, 0, 2.2);
       const windGust = effWind * (0.65 + 0.35 * Math.sin(this.time * 2.1) + 0.18 * Math.sin(this.time * 4.7));
       const pMaster = this.toggles.physics ? this.params.physMaster : 0;
 
@@ -2464,14 +2471,16 @@
       const audioFrame=voicePlaying?this.voiceEnvelope.frames[Math.floor(this.voice.currentTime*this.voiceEnvelope.rate)]:null;
       if(this.voice && this.motion.name==='talk')motionMouth=audioFrame?.[0] || 0;
       const narration=this.performancePlayer?.narration;
+      const player=this.playerPose?.marked&&!this.manualOverride.has('mouth')&&this.conversation?.state!=='speaking'?this.playerPose:null;
       const mouth=clamp(narration ? narration.open : voicePlaying ? (audioFrame?.[0]||0) :
-        this.conversation ? this.conversation.mouth : Math.max(this.params.mouth,motionMouth,this.react.surprise*.45),0,1);
+        this.conversation?.state==='speaking'&&!this.manualOverride.has('mouth') ? this.conversation.mouth :
+        player?player.open:Math.max(this.params.mouth,motionMouth,this.react.surprise*.45),0,1);
       const speechRig=this.currentChar?.speechRig;
       const speaking=Boolean(speechRig && this.rigOptions.speech && !this.manualOverride.has('mouth') &&
-        (narration || voicePlaying || this.conversation?.state==='speaking'));
+        (narration || player || voicePlaying || this.conversation?.state==='speaking'));
       const lips=this.articulation;
       if(speaking){
-        const shape=narration?narration.shape:voicePlaying?AvatarSpeech.cueAt(speechRig.cues,this.voice.currentTime):this.conversation.shape;
+        const shape=narration?narration.shape:voicePlaying?AvatarSpeech.cueAt(speechRig.cues,this.voice.currentTime):player?player.shape:this.conversation.shape;
         lips.update(dt,mouth,shape);
       }else if(lips.jaw||lips.aperture||lips.shape)lips.reset();
       const st={
@@ -3535,6 +3544,7 @@
       let st;
       for(let i=0;i<steps;i++)st=this.updateSimulation(dt/steps);
       this.render(st);
+      this.onRoomFrame?.();
       if(this.stage?.performance){
         DailyPanel.finished();
         if(this.stage.performance.labels)DailyPanel.trace(this,st);

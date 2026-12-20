@@ -147,6 +147,8 @@ dialog p{font-size:12px;color:var(--text-dim);line-height:1.8;margin-bottom:18px
 #link-count{font-variant-numeric:tabular-nums;color:#cfadbf}
 .link-tools,#pending-end:not([hidden]){display:flex;align-items:center;gap:8px;margin:6px 0}
 .link-tools label{margin-right:auto}
+#link-log .link-group{display:block;padding:4px 0 6px;cursor:pointer}
+#link-events .issue span:last-child{color:#ffaf99}
 #link-log input{vertical-align:middle;accent-color:#e38aa7}
 .link-tools button,#pending-end button{border:1px solid #ffffff17;border-radius:9px;padding:6px 10px;background:#ffffff0b;color:#ffded6;cursor:pointer;font-size:12px}
 .link-tools button:disabled{opacity:.48;cursor:default}
@@ -157,3 +159,6 @@ dialog p{font-size:12px;color:var(--text-dim);line-height:1.8;margin-bottom:18px
 #pending-end,#show-progress{font-size:12px;color:#ffdcd5;padding:5px 0}
 #pending-end button{margin-left:auto}
 #pending-end[hidden],#show-progress[hidden]{display:none}
+
+#rtc-quality:empty{display:none}
+#rtc-quality{display:block;margin:.65rem 0;color:#e8d6ca;font-variant-numeric:tabular-nums;line-height:1.7;font-size:12px}

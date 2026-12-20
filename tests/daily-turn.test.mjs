@@ -520,3 +520,31 @@ test('grabbing a shoe preserves a turned footprint and never bounces the opposit
     assert.deepEqual(s.locomotion.pivot.planted,{L:0,R:0});
   }
 });
+
+test('reversing during toe-off waits for support and lets the back hair settle',()=>{
+  for(const hz of [30,60,120])for(const side of ids){
+    const {s,a,tick}=controller(hz,1,side);
+    const feet=()=>s.locomotion.pose;
+    s.gesture('forward',side);
+    for(let i=0;i<2*hz&&feet()[side].lift<15;i++)tick();
+    assert.ok(feet()[side].lift>=15);
+    const hip=a.hip;
+    const dir=side==='L'?1:-1;
+    a.face(dir>0?'profile-right':'profile-left');
+    let wait=0,peak=0;
+    for(let i=0;i<hz*6;i++){
+      tick();
+      if(a.waitingForFoot){
+        wait++;
+        assert.ok(Math.abs(a.hip-hip)<.01);
+        assert.ok(Math.abs(a.yaw)<17);
+      }
+      assert.ok(Math.min(feet().L.lift,feet().R.lift)<.71);
+      peak=Math.max(peak,Math.abs(a.followHair));
+    }
+    assert.ok(wait>0&&wait<2*hz);
+    assert.ok(peak>.04&&peak<=.48);
+    assert.ok(Math.abs(a.followHair)<.01);
+    near(a.yaw,90*dir);
+  }
+});

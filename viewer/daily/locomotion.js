@@ -198,7 +198,7 @@
       const a=stage.stance,action=stage.action;
       const fixed=stage.quiet||stage.settings.planted;
       const busy=!a||a.suspended||gait.track||gait.grip||gait.carry||gait.handoff||
-        catalog[action?.name]?.group==='feet'||action?.name==='hip'||stage.viewer.contact?.phase==='drag';
+        action?.footwork||catalog[action?.name]?.group==='feet'||action?.name==='hip'||stage.viewer.contact?.phase==='drag';
       const ready=!fixed&&!busy;
       const request=ready&&abs(a.intent)>65?sign(a.intent):0;
       this.age=ready&&this.request===request?this.age+dt:0;
@@ -340,9 +340,18 @@
     }
     preview(stage,dt){
       const c=this.grip?.c;
+      // Capture the heading at toe-off. Let a change of mind reach
+      // the eyes first, and release the pelvis on the first loaded frame.
+      const floating=Math.max(this.pose.L.lift,this.pose.R.lift)>.7;
+      if(stage.stance){
+        if(floating&&!this.inFlight)this.departure={yaw:stage.stance.yaw,hip:stage.stance.hip,intent:stage.stance.intent};
+        this.inFlight=floating;
+        stage.stance.support=floating?this.departure:null;
+      }
       const torso=c?.phase==='drag'&&trunk.includes(c.part);
       if(c?.phase==='drag'&&!this.grip.live){
-        this.handoff=null;this.grip.live=true;stage.stopGesture();
+        this.handoff=null;this.grip.live=true;
+        if(stage.action&&!stage.canShareContact?.(stage.action.name,stage.action.side,c))stage.stopGesture();
       }
       if(torso){
         const dx=1024*c.dx;
@@ -394,7 +403,7 @@
         stride(p,lead,d,0,102,first);stride(p,other,d,0,74,second);
         p.x=start+d*fade((t-.124)/.718)-s*31*envelope(t,0,.11,.17,.338)+s*28*envelope(t,.49,.68,.77,.99)+this.offset;
         p.y+=13*(first.lift+second.lift);p.swing=s*(first.lift-second.lift);
-      }else if(a&&t>0)authored(p,a,t);
+      }else if(a&&t>0)authored(p,a.footwork?{...a,name:a.footwork}:a,t);
       else if(!stage.quiet&&!g&&!this.carry){
         const v=sin(st.time*.865)*.72+.28*sin(st.time*.456+1.52);
         const free=1-this.pivot.weight;

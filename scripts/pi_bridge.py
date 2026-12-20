@@ -11,24 +11,37 @@ import shutil
 import subprocess
 import threading
 import time
+from typing import NamedTuple
 
 from model_health import OPENAI, ServiceError
 
 ROOT = Path(__file__).resolve().parent / 'daily-pi'
-SCENES = ('atelier','observatory','rain_study','conservatory','balcony','classroom','plain')
+# Only the names cross the Pi boundary. The browser uses the same file for
+# hit testing; coordinates and decoded images stay on the page.
+CATALOG = ROOT.parents[1] / 'viewer' / 'daily' / 'scene-catalog.json'
+SCENE_OBJECTS = {name: tuple(objects) for name,objects in json.loads(CATALOG.read_text('utf-8')).items()}
+SCENES = tuple(SCENE_OBJECTS)
+OPERATIONS = json.loads(CATALOG.with_name('object-actions.json').read_text('utf-8'))
+
+
+def operations(objects):
+    return [key for obj in objects for key in OPERATIONS.get(obj, ())]
+
+
 LIGHTS = ('dusk','moon','candle','original','auto')
-OBJECTS = ('telescope','window','moon','book')
 VIEWS = ('full','bust','portrait','hands','feet','fabric')
 FACINGS = ('left','right','front','oblique-left','oblique-right','profile-left','profile-right')
 EXPRESSIONS = ('normal','joy','curious','expectant','concerned','relieved','hesitant','sad',
                'confident','tsun','shy','wink','surprised','sleepy')
 OUTFITS = ('knight','sailor','sport','amber','iris','pearl','lilac','satin','celeste','silk','jade')
+FEET = ('shift','step','tap','forward','heel','knee','walk','backstep','ankle','shoe')
 STYLES = ('quiet','natural','lively')
 TOOLS = {'change_scene':('scenes',SCENES), 'set_view':('views',VIEWS), 'set_light':('lights',LIGHTS),
          'set_facing':('facings',FACINGS), 'set_outfit':('outfits',OUTFITS),
+         'set_accessory':('accessories',('on','off')), 'demonstrate':('demos',('hair','posture','volume','jewels')),
          'set_expression':('expressions',EXPRESSIONS)}
 STEPS = ('change_scene','set_light','set_view','set_facing','set_outfit','play_gesture',
-         'set_expression','release_expression','focus_object','stop_performance')
+         'set_accessory','demonstrate','set_expression','release_expression','focus_object','use_object','stop_performance')
 TURN = re.compile(r'[A-Za-z0-9_.:-]{1,96}')
 LOCK = threading.Lock()
 PENDING = {}
@@ -61,9 +74,10 @@ def room(data):
     from companion_api import GESTURES
     if not isinstance(data,dict):
         data={}
-    info = {'scene': data.get('scene') if data.get('scene') in SCENES else 'plain',
+    scene=data.get('scene') if data.get('scene') in SCENES else 'plain'
+    info = {'scene': scene,
             'light': data.get('light') if data.get('light') in LIGHTS else 'original',
-            'objects': subset(data.get('objects'),OBJECTS)}
+            'objects': subset(data.get('objects'),SCENE_OBJECTS[scene])}
     for key,choices in [('view',VIEWS),('facing',FACINGS),('expression',EXPRESSIONS),('outfit',OUTFITS),
                         ('gesture',tuple(GESTURES)),('voiceStyle',STYLES)]:
         if data.get(key) in choices:
@@ -75,8 +89,25 @@ def room(data):
     for key in ('autoLight','calling','quiet','held','viewLocked'):
         if isinstance(data.get(key),bool):
             info[key]=data[key]
+    for key, obj in [('windowOpen','window'),('telescopeOpen','telescope')]:
+        if obj in info['objects'] and isinstance(data.get(key),bool):
+            info[key]=data[key]
+    if 'book' in info['objects'] and type(data.get('bookPage')) is int and 1<=data['bookPage']<=999:
+        info['bookPage']=data['bookPage']
     if type(data.get('revision')) is int:
         info['revision']=data['revision']
+    groups=data.get('wardrobe')
+    if isinstance(groups,dict):
+        info['wardrobe']={key:list(dict.fromkeys(x for x in group[:16] if x in OUTFITS))
+                          for key in ('outfits','lining') if isinstance(group:=groups.get(key),list)}
+        labels=data.get('outfitNames')
+        if isinstance(labels,dict):
+            info['outfitNames']={key:value for key,value in labels.items() if key in OUTFITS and
+                                 isinstance(value,str) and re.fullmatch(r'[\u3400-\u9fffA-Za-z0-9 ]{1,24}',value)}
+    if isinstance(data.get('jewels'),bool):
+        info['jewels']=data['jewels']
+    if data.get('player') in ('playing','paused','missing','stopped','unavailable'):
+        info['player']=data['player']
     return info
 
 
@@ -87,23 +118,87 @@ def targets(data, delegated):
     allowed={**TOOLS,'play_gesture':('gestures',sorted(GESTURES-{'none'}))}
     choices={kind:subset(caps.get(slot,[]),values) if isinstance(caps,dict) else list(values)
              for kind,(slot,values) in allowed.items()}
-    choices['focus_object']=subset(data.get('objects'),OBJECTS)
+    choices['focus_object']=room(data)['objects']
     if choices['set_expression'] and data.get('quiet') is not True:
         choices['set_expression'].append('all')
     choices.update(read_scene=[''],stop_performance=[''],release_expression=[''],
                    set_voice_style=[*STYLES,'current'],play_sequence=[''])
+    if isinstance(caps,dict) and caps.get('player') is True:
+        choices['follow_player']=['start','stop']
     if data.get('quiet') is True:
+        choices.pop('demonstrate',None)
         choices.pop('play_sequence', None)
         choices.pop('play_gesture', None)
         choices.pop('focus_object', None)
+    if 'focus_object' in choices:
+        choices['use_object']=operations(choices['focus_object'])
     if delegated and data.get('calling') is True:
         choices['end_call']=['current']
     return {k:v for k,v in choices.items() if v}
 
 
+class InvalidTool(ServiceError):
+    def __init__(self, category):
+        super().__init__('本轮操作参数存在冲突或超出可用范围。','invalid_tool')
+        self.category=category if category in ('schema','repeat','conflict') else 'schema'
+
+    def response(self):
+        return {**super().response(),'category':self.category}
+
+
+class InvalidStep(ServiceError):
+    """The step that prevents a plan from starting, without model data."""
+    def __init__(self, index, total, message):
+        super().__init__(f'第 {index} 步无法执行，{message}', 'invalid_tool')
+        self.index, self.total = index, total
+
+    def response(self):
+        return {**super().response(), 'failedStep':self.index, 'totalSteps':self.total}
+
+
+def sequence(steps, choices):
+    if not isinstance(steps,list) or not 1<=len(steps)<=8:
+        raise ServiceError('连续表演需要 1 到 8 步。','invalid_tool')
+    # Preflight the whole route before issuing a ticket. The first room is
+    # limited to what is currently displayed. Other rooms can be entered
+    # only through a validated change_scene step.
+    current=choices.copy()
+    plan=[]
+    group=set()
+    duration=0
+    for index,step in enumerate(steps,1):
+        try:
+            cmd=action(step,current,nested=True)
+        except ServiceError as exc:
+            raise InvalidStep(index,len(steps),str(exc)) from None
+        shared=step.get('together',False)
+        keys={'set_light':{'lighting'},'set_accessory':{'wardrobe'},'set_outfit':{'camera','wardrobe'},
+              'play_gesture':{'camera'},'set_view':{'camera'},'set_facing':{'camera'},'set_expression':{'camera'}}
+        affected=keys.get(cmd['tool'],{'exclusive'})
+        if type(shared) is not bool or shared and (not group or 'exclusive' in group|affected or group&affected):
+            raise InvalidStep(index,len(steps),'这些操作不能同时执行。')
+        if shared:
+            cmd['together']=True
+            group.update(affected)
+        else:
+            group=affected
+        duration+=cmd.get('durationMs',0)
+        if duration>22000:
+            raise InvalidStep(index,len(steps),'连续表演的总时长不能超过 22 秒。')
+        if cmd['tool']=='change_scene':
+            current['focus_object']=SCENE_OBJECTS[cmd['target']]
+            current['use_object']=operations(current['focus_object'])
+        plan.append(cmd)
+    return plan
+
+
 def action(event, choices, nested=False):
     name=event.get('tool') if isinstance(event,dict) else None
     invalid=ServiceError('动作或目标不在当前可用列表中。','invalid_tool')
+    if name=='use_object' and event.get('target') not in choices.get(name,()):
+        raise ServiceError('当前场景没有可执行这项操作的物件。','invalid_tool')
+    if name=='focus_object' and event.get('target') not in choices.get(name,()):
+        raise ServiceError('这个场景里没有可注视的目标。','invalid_tool')
     if not isinstance(name,str) or name not in choices or nested and name not in STEPS:
         raise invalid
     target=event.get('target','')
@@ -111,23 +206,30 @@ def action(event, choices, nested=False):
         raise invalid
     cmd={'tool':name,'target':target}
     if name=='play_sequence':
-        steps=event.get('steps')
-        if not isinstance(steps,list) or not 1<=len(steps)<=8:
-            raise invalid
-        cmd['steps']=[action(step,choices,True) for step in steps]
+        cmd['steps']=sequence(event.get('steps'),choices)
+    ms=event.get('durationMs',0)
+    hold=event.get('hold',False)
+    if type(ms) is not int or not 0<=ms<=20000 or not isinstance(hold,bool):
+        raise invalid
     if name in ('set_expression','play_gesture'):
-        ms=event.get('durationMs',0)
-        if type(ms) is not int or not 0<=ms<=20000 or not isinstance(event.get('hold',False),bool):
-            raise invalid
-        cmd.update(durationMs=ms,hold=event.get('hold',False))
+        cmd.update(durationMs=ms,hold=hold)
+    elif ms or hold:
+        raise invalid
     if name=='play_gesture':
         side=event.get('side','auto')
         expr=event.get('expression','none')
         if side not in ('auto','left','right') or expr!='none' and (expr not in EXPRESSIONS or expr not in choices.get('set_expression',())):
             raise invalid
         cmd.update(side=side,expression=expr)
+        if 'footwork' in event:
+            foot=event['footwork']
+            if target in (*FEET,'nod','tilt') or foot not in FEET or foot not in choices[name]:
+                raise invalid
+            cmd['footwork']=foot
     if name=='set_voice_style':
-        cmd['remember']=event.get('remember') is True
+        if not isinstance(event.get('remember',False),bool):
+            raise invalid
+        cmd['remember']=event.get('remember',False)
     return cmd
 
 
@@ -163,25 +265,75 @@ def hint(raw, available=None):
     return {'hint':dict(emotion=mood,gesture=gesture,intensity=min(.85,max(.15,level))), 'degraded':degraded}
 
 
+class PendingCall(NamedTuple):
+    scope: str
+    replies: queue.Queue
+    turn: str | None = None
+    tool: str | None = None
+    target: str = ''
+    total: int = 0
+    destination: str | None = None
+    parallel: tuple = ()
+
+
+def pending_call(scope, replies, turn, cmd, choices):
+    steps=cmd.get('steps',())
+    total=len(steps)
+    if cmd['tool']=='set_expression' and cmd['target']=='all':
+        total=len(choices['set_expression'])-1
+    destination=next((s['target'] for s in reversed(steps or [cmd]) if s['tool']=='change_scene'),None)
+    # The first failure in a concurrent batch can have later siblings that succeeded.
+    ends=list(range(total))
+    for i in range(len(steps)-1,0,-1):
+        if steps[i].get('together'):
+            ends[i-1]=ends[i]
+    return PendingCall(scope,replies,turn,cmd['tool'],cmd['target'],total,destination,tuple(ends))
+
+
 def receive(data, scope):
     key=data.get('ticket')
     with LOCK:
         entry=PENDING.get(key) if isinstance(key,str) else None
-        if not entry or entry[0]!=scope or len(entry)>2 and entry[2]!=data.get('turnId'):
+        if not entry:
+            return False
+        call=PendingCall(*entry)
+        if call.scope!=scope or call.turn!=data.get('turnId') or type(data.get('ok')) is not bool:
+            return False
+        if call.tool and (data.get('tool',call.tool)!=call.tool or data.get('target',call.target)!=call.target):
+            return False
+        count=data.get('completedSteps',0)
+        if type(count) is not int or not 0<=count<=32:
+            return False
+        if call.total and (count>call.total or data['ok'] and count!=call.total):
+            return False
+        if data['ok']:
+            if call.destination and data.get('scene')!=call.destination:
+                return False
+            if data.get('status','completed') not in ('completed','visible','scheduled'):
+                return False
+            if call.total and data.get('status','completed')!='completed':
+                return False
+        if 'failedStep' in data and (data['ok'] or type(data['failedStep']) is not int or
+                                    not 1<=data['failedStep']<=call.total or
+                                    count>(call.parallel[data['failedStep']-1] if call.parallel else data['failedStep']-1)):
             return False
         PENDING.pop(key)
     result={'ok':data.get('ok') is True,**room(data)}
-    if len(entry)>2:
-        result.update(tool=entry[3],target=entry[4])
+    if call.tool:
+        result.update(tool=call.tool,target=call.target)
     for field in ('reason','status'):
         code=data.get(field)
         if isinstance(code,str) and re.fullmatch(r'[a-z_]{1,36}',code):
             result[field]=code
-    if type(data.get('completedSteps')) is int and 0<=data['completedSteps']<=32:
-        result['completedSteps']=data['completedSteps']
+    if 'completedSteps' in data:
+        result['completedSteps']=count
+    if call.total:
+        result['totalSteps']=call.total
+        if not result['ok'] and count<call.total:
+            result['failedStep']=data.get('failedStep',count+1)
     if isinstance(data.get('remembered'),bool):
         result['remembered']=data['remembered']
-    entry[1].put(result)
+    call.replies.put(result)
     return True
 
 
@@ -203,7 +355,7 @@ def send(proc, data):
 
 
 def events(config, data, scope, connected):
-    from companion_api import SYSTEM, mark_request, normalize_reply
+    from companion_api import SYSTEM, normalize_reply
     node = runtime()
     if (config.get('chatEngine') != 'pi' or config.get('provider') != 'openai'
             or config.get('baseUrl') != OPENAI or not config.get('apiKey')):
@@ -224,8 +376,12 @@ def events(config, data, scope, connected):
     snapshot=room(stage)
     delegated=data.get('delegated') is True
     choices=targets(stage,delegated)
+    destinations={name:SCENE_OBJECTS[name] for name in choices.get('change_scene',())} if 'play_sequence' in choices else {}
     if not LIMIT.acquire(blocking=False):
         raise ServiceError('Pi 正忙，稍后再试。','busy')
+    cards=data.get('cards') is True
+    web=cards and data.get('web') is True
+    output_seen=False
     proc = None
     ticket = None
     try:
@@ -243,7 +399,9 @@ def events(config, data, scope, connected):
                 output.put(None)
         threading.Thread(target=read_lines,daemon=True).start()
         send(proc,dict(text=text,history=context,model=config['model'],token=config['apiKey'],
-                       instructions=SYSTEM,room=snapshot,targets=choices,delegated=delegated))
+                       instructions=SYSTEM,room=snapshot,targets=choices,sceneObjects=destinations,
+                       cards=cards,web=web,feet=subset(choices.get('play_gesture',[]),FEET),
+                       sceneActions={k:operations(v) for k,v in destinations.items()},delegated=delegated))
         deadline=time.monotonic()+48
         http=0
         while connected():
@@ -264,6 +422,19 @@ def events(config, data, scope, connected):
             if 'status' in event:
                 http=event['status'] if type(event['status']) is int and 100<=event['status']<=599 else 0
                 continue
+            if web and event.get('notice') in ('searching','privacy','unverified','search_failed'):
+                output_seen=event['notice']!='searching' or output_seen
+                yield {'notice':event['notice'],**meta}
+                continue
+            if cards and isinstance(event.get('card'),dict):
+                card=event['card']
+                if (card.get('kind') not in (('note','code','web') if web else ('code','note'))
+                        or not isinstance(card.get('text'),str) or not 1<=len(card['text'])<=6000
+                        or not isinstance(card.get('title'),str) or not 1<=len(card['title'])<=60):
+                    raise ServiceError('展示内容格式有误。','agent_protocol')
+                output_seen=True
+                yield {'card':card,**meta}
+                continue
             if 'tool' in event:
                 if ticket:
                     raise ServiceError('该轮操作已提交，未重复执行。','invalid_tool')
@@ -271,7 +442,7 @@ def events(config, data, scope, connected):
                 ticket=secrets.token_urlsafe(24)
                 result=queue.Queue()
                 with LOCK:
-                    PENDING[ticket]=(scope,result,turn_id,cmd['tool'],cmd['target'])
+                    PENDING[ticket]=pending_call(scope,result,turn_id,cmd,choices)
                 yield {**cmd,'ticket':ticket,**meta}
                 budget=28 if cmd['tool'] in ('play_sequence','set_expression','play_gesture') else 8
                 deadline+=budget
@@ -285,7 +456,7 @@ def events(config, data, scope, connected):
                 else:
                     raise ServiceError('页面未及时确认本轮操作。','receipt_timeout')
                 send(proc,receipt)
-            elif event.get('completed') and ticket and data.get('delegated') is True:
+            elif event.get('completed') and (ticket or output_seen) and data.get('delegated') is True:
                 yield {'completed':True,**meta}
                 return
             elif 'reply' in event and delegated:
@@ -293,12 +464,14 @@ def events(config, data, scope, connected):
                 return
             elif 'reply' in event:
                 try:
-                    answer=mark_request(normalize_reply(event['reply']),text)
+                    answer=normalize_reply(event['reply'])
                 except (ValueError,RecursionError) as exc:
                     raise ServiceError('Pi 返回的台词格式不完整。','agent_protocol') from exc
                 yield {'answer':dict(answer,mode='model',engine='pi'),**meta}
                 return
             else:
+                if event.get('failure')=='invalid_tool':
+                    raise InvalidTool(event.get('category'))
                 if event.get('failure')=='model':
                     raise ServiceError('Pi 尚未识别当前模型，可选择直接对话。','model')
                 if http>=300:

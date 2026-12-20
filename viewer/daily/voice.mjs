@@ -1,3 +1,5 @@
+import {trace} from './diagnostics.mjs';
+import {ClauseBeats} from './clause-beats.mjs';
 import {Affect} from './affect.mjs';
 import {callState} from './call-controls.mjs';
 import {EMOTIONS} from '../conversation-director.mjs';
@@ -67,7 +69,11 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
   let speaking=false,preview=false,previewId=0,liveTail=0,pulse=null,liveStart=0;
   let listeningMood='neutral',spokenMood='neutral',expires=0;
   let direction=null,acted=false,headBeat=false;
-  const affect=new Affect();
+  const affect=new Affect(),beats=new ClauseBeats();
+  let liveId,captioned=false,opened=false,pausedAt=null;
+  function mark(status){
+    if(liveId)trace({phase:'audio',status,turnId:liveId});
+  }
   let listenSince=0,listenerBeat=false,settle=0;
   function settleFace(now){
     const prior=affect.listen(now);
@@ -76,14 +82,14 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
     settle=now+750;
   }
   const isHead=name=>name==='nod'||name==='tilt';
-  function queueGesture(name,now){
-    if(!name||name==='none'||acted||headBeat&&isHead(name))return;
-    if(pending&&!isHead(pending.name)&&isHead(name))return;
-    pending={name,at:now,voiced:0};
+  function queueGesture(name,now,fallback=false,accent=false){
+    if(!name||name==='none'||beats.blocked||(!accent&&(isHead(name)?headBeat:acted)))return;
+    if(pending&&!pending.fallback&&!isHead(pending.name)&&isHead(name))return;
+    pending={name,at:now,voiced:0,fallback,accent};
   }
-  let pending=null,previous='',lastFace=-Infinity,targetLevel=.42,lastOutput=-Infinity;
+  let pending=null,previous='',lastFace=-Infinity,targetLevel=.42,lastOutput=-Infinity,lastMeaning=-Infinity;
   function clearTurn(){
-    acted=headBeat=false;direction=null;
+    beats.reset();acted=headBeat=false;direction=null;lastMeaning=-Infinity;
     listeningMood=spokenMood='neutral';expires=0;pending=null;previous='';lastOutput=lastFace=-Infinity;targetLevel=.42;
   }
   const note=text=>{$('daily-voice-note').textContent=text;};
@@ -94,6 +100,20 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
     meta.audioTime=time.toFixed(3);
   }
   const actor={
+    pause(on){
+      if(on){
+        pausedAt??=performance.now();
+        if(speaking){director.mouth(0,0,pulse);playback(false);}
+      }else if(pausedAt!==null){
+        const delta=performance.now()-pausedAt;
+        if(speaking){liveStart+=delta;liveTail+=delta;}
+        if(pending?.voiced)pending.voiced+=delta;
+        pausedAt=null;
+      }
+    },
+    turn(id){
+      if(id!==liveId){liveId=id;opened=captioned=false;beats.reset();}
+    },
     // Only the companion's outgoing speech may open the avatar's mouth.
     capture(phase){
       state(phase,'neutral',.35);
@@ -105,12 +125,12 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
       clearTurn();listenSince=performance.now();listenerBeat=false;settleFace(listenSince);
     },
     hint(cue){
-      if(!voice.live||!EMOTIONS.includes(cue.emotion))return;
+      if(!voice.live||!EMOTIONS.includes(cue.emotion)||beats.changed||beats.blocked)return;
       const now=performance.now();
       if(!speaking&&now-lastOutput>1800&&Number.isFinite(lastOutput))return;
       const level=Math.min(.85,cue.intensity*(callState().voiceStyle==='quiet'?.8:1));
       direction={mood:cue.emotion,gesture:cue.gesture,level};
-      spokenMood=cue.emotion;targetLevel=level;
+      spokenMood=cue.emotion;targetLevel=level;lastMeaning=now;
       queueGesture(cue.gesture,now);
     },
     isSpeaking(){return speaking;},
@@ -121,7 +141,7 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
       const cue=spokenCue(text,input,callState().voiceStyle);
       if(input){
         if(fresh||now-lastOutput>480){
-          pending=null;previous='';spokenMood='neutral';direction=null;acted=headBeat=false;lastOutput=-Infinity;
+          beats.reset();pending=null;previous='';spokenMood='neutral';direction=null;acted=headBeat=false;lastOutput=lastMeaning=-Infinity;
         }
         if(!listenSince){listenSince=now;listenerBeat=false;}
         const mood=cue?.mood??(fresh?affect.listen(now).mood:listeningMood);
@@ -136,20 +156,31 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
         }
         return;
       }
+      if(!captioned){mark('caption');captioned=true;}
+      const phrase=beats.observe(text,fresh,cue,now);
+      if(phrase.changed){
+        pending=null;previous='';
+        if(phrase.allowHead)headBeat=false;
+        if(phrase.allowBody)acted=false;
+        // A sentence that has turned a corner owns its expression.
+        direction=null;
+      }
       lastOutput=now;listenSince=0;settle=0;
       if(fresh){
         previous='';spokenMood=direction?.mood||'neutral';targetLevel=direction?.level??.48;
         queueGesture(direction?.gesture,now);
       }
       if(!cue)return;
+      lastMeaning=now;
       spokenMood=cue.mood;targetLevel=cue.level;
-      if(previous!==cue.gesture&&!acted){
+      if(previous!==cue.gesture){
         if(cue.mood==='neutral'&&cue.gesture==='none')pending=null;
         else queueGesture(cue.gesture,now);
         previous=cue.gesture;
       }
     },
     endCall(){
+      pausedAt=null;
       if(pulse)pulse.ended=true;
       clearTurn();affect.reset();listenSince=settle=0;liveTail=0;pulse=null;playback(false);
       if(director.rig.stage?.action?.source==='conversation')director.rig.stage.stopGesture();
@@ -158,31 +189,47 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
       }
     },
     setMouth(level,shape,pitch=0){
-      if(!voice.live)return;
+      if(!voice.live||pausedAt!==null)return;
       const now=performance.now();
       if(level>.054){
+        if(!opened){mark('mouth');opened=true;}
         if(!speaking&&now>expires)clearTurn();
-        const mood=spokenMood==='neutral'&&!previous?listeningMood:spokenMood;
         if(!speaking){pulse=new SpeechPulse();liveStart=now;listenSince=settle=0;}
-        const changed=director.emotion!==mood||Math.abs(director.intensity-targetLevel)>.18;
+        // Clear a stale semantic cue inside a long answer, even when its
+        // subtitles never start a new bubble. An explicit neutral cue wins.
+        const age=now-lastMeaning;
+        const carry=age>(spokenMood==='surprised'?780:1850)?affect.continuation(now):null;
+        const mood=carry?.mood??spokenMood;
+        const levelTarget=carry?.level??targetLevel;
+        const changed=director.emotion!==mood||Math.abs(director.intensity-levelTarget)>.12;
         if(!speaking||(changed&&(director.emotion==='neutral'||now-lastFace>=245))){
-          state('speaking',mood,targetLevel);speaking=true;lastFace=now;
-          if(spokenMood!=='neutral')affect.remember(mood,targetLevel,now);
+          state('speaking',mood,levelTarget);speaking=true;lastFace=now;
+          if(!carry&&spokenMood!=='neutral')affect.remember(mood,targetLevel,now);
         }
+        pulse.step((now-liveStart)/1000,level);
+        pulse.pitch=pitch;
+        const style=callState().voiceStyle,rig=director.rig;
+        const free=!pending&&!rig.contact&&!rig.pointer?.headDrag&&!rig.stage?.quiet&&
+          !rig.stage?.action&&!rig.conversationGesture&&!rig.stageExpression&&direction?.gesture!=='none';
+        const accent=beats.accent(now,pulse,mood,style,free);
+        if(accent)queueGesture(accent,now,true,true);
         // Fallback for unscripted speech. Use voiced emphasis, not a list of
         // trigger phrases. No large movement in quiet mode or over a user pose.
-        if(!acted&&!pending&&!previous&&!direction&&callState().voiceStyle!=='quiet'&&
-           pulse.time>.32&&pulse.time<2.5&&pulse.beat>.22){
+        if(!acted&&!pending&&!previous&&!direction&&style!=='quiet'&&
+           pulse.time>.58&&pulse.time<2.5&&pulse.beat>.22){
           const name=director.lastGestureName==='present'?'nod':'present';
-          queueGesture(name,now);
+          queueGesture(name,now,true);
         }
         // A slow first audio packet must not consume the gesture's lifetime.
         if(pending&&!pending.voiced)pending.voiced=now;
-        if(pending&&now-pending.voiced>2300)pending=null;
-        if(pending&&now-pending.at>=110&&!director.rig.stage?.quiet){
+        if(pending&&(now-pending.voiced>(pending.accent?580:2300)||
+          pending.accent&&(rig.contact||rig.stage?.action||rig.conversationGesture||style==='quiet')))pending=null;
+        if(pending&&beats.ready(pending,now,pulse)&&!director.rig.stage?.quiet){
           const source=pulse,offset=source.time;
           const clock={get time(){return source.time-offset},get ended(){return source.ended}};
-          if(director.gesture({gesture:pending.name,intensity:targetLevel,duration:1.14,clock,live:true})){
+          const intensity=pending.accent?Math.min(.57,levelTarget*(style==='lively'?1:.8)):targetLevel;
+          if(director.gesture({gesture:pending.name,intensity,duration:pending.accent?.94:1.14,clock,live:true})){
+            beats.played(director.lastGestureName,now);
             if(isHead(director.lastGestureName))headBeat=true;
             else acted=true;
             pending=null;
@@ -191,7 +238,7 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
         liveTail=now+480;
       }
       if(pulse&&speaking){
-        pulse.step((now-liveStart)/1000,level);
+        if(level<=.054)pulse.step((now-liveStart)/1000,level);
         pulse.pitch=pitch;
         director.mouth(level,shape,pulse);
         playback(level>.01,pulse.time);
@@ -226,7 +273,7 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
       settle=face.mood==='neutral'?0:now+750;
       listeningMood=face.mood;
     }
-    if(speaking&&(!voice.live||performance.now()>liveTail)){
+    if(speaking&&pausedAt===null&&(!voice.live||performance.now()>liveTail)){
       if(pulse)pulse.ended=true;
       speaking=false;pulse=null;playback(false);
       if(voice.live)settleFace(performance.now());
@@ -341,7 +388,7 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
   };
   window.addEventListener('pagehide',()=>voice.destroy());
   function manual(){
-    mic.manual();settle=0;pending=null;acted=headBeat=true;direction=null;
+    mic.manual();beats.blocked=true;settle=0;pending=null;acted=headBeat=true;direction=null;
     if(director.rig.stage?.action?.source==='conversation')director.rig.stage.stopGesture();
   }
   return {update,tick,suspend,speak,clearTiming,manual,resetDraft:mic.resetDraft,get calling(){return mic.calling;},

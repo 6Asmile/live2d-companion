@@ -66,6 +66,7 @@
       this.aim='front';this.lead=this.head=this.chest=this.hip=0;
       this.yaw=this.rate=this.intent=this.profile=this.blinkRest=0;this.turnBlink=false;
       this.deep=this.yoke=this.relative=this.crossing=this.release=0;
+      this.backAngle=this.backEnd=this.followHair=0;
       this.dx=this.dy=this.neckX=this.neckY=0;
       this.sine=this.hipSin=0;this.cosine=this.hipCos=1;
     }
@@ -85,6 +86,10 @@
       this.intent=angle;
       this.suspended=this.gripped||weight<.995||!!atTemple;
       let goal=angle*weight;
+      this.waitingForFoot=!!this.support&&!this.gripped&&weight===1&&this.support.intent!==angle&&
+        Math.abs(angle-this.support.yaw)>35;
+      const leadEye=this.waitingForFoot?clamp((angle-this.support.yaw)/55,-1,1):0;
+      if(this.waitingForFoot)goal=this.support.yaw+leadEye*16;
       if(this.gripped){
         // Vertical dragging pitches the same profile. Travel back toward
         // the front only as far as the user's horizontal displacement.
@@ -122,7 +127,7 @@
       const target=clamp((Math.abs(goal)>27||this.profile?this.yaw+anticipation:goal)/27,-1,1);
       this.lead=follow(this.lead,target,dt,24);
       this.head=follow(this.head,this.lead,dt,10.4);
-      this.gaze=clamp((this.lead-this.head)*1.42-this.head*.24+this.profile*.46,-.83,.83);
+      this.gaze=clamp((this.lead-this.head)*1.42-this.head*.24+this.profile*.46+leadEye*.32,-.83,.83);
       return this;
     }
     step(st,dt,load=0){
@@ -147,7 +152,13 @@
       // first frame after a drag, a gesture or a change of direction.
       const yaw=this.yaw*rad;
       this.chest=clamp(this.chest,yaw-51*rad,yaw+51*rad);
-      this.hip=follow(this.hip,this.chest*(.44+.04*fade(u)),dt,6.9);
+      this.hip=follow(this.hip,this.waitingForFoot&&this.support?this.support.hip:
+        this.chest*(.44+.04*fade(u)),dt,6.9);
+      // Tresses clear the shoulder in two stages. Store the lag angle,
+      // not a displacement in screen pixels, so zoom cannot add energy.
+      this.backAngle=follow(this.backAngle,this.chest,dt,12);
+      this.backEnd=follow(this.backEnd,this.backAngle,dt,7.5);
+      this.followHair=clamp(this.chest-this.backEnd,-.48,.48);
       if(Math.abs(this.chest)<1e-6)this.chest=0;
       if(Math.abs(this.hip)<1e-6)this.hip=0;
       this.relative=yaw-this.chest;
