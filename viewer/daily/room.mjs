@@ -1,3 +1,4 @@
+import {groupSteps} from './plan.mjs';
 import {GESTURES} from '../conversation-director.mjs';
 // These hit areas use the original plate's UV coordinates. The same
 // catalog is read by Pi when planning steps in a not-yet-visible scene.
@@ -25,6 +26,7 @@ let localRevision=0,activePerformance=null;
 const controls=Symbol('manual control revisions');
 const changed=Object.create(null);
 const domains={
+  set_accessory:'accessory',demonstrate:'gesture',follow_player:'player',
   set_view:'view',set_expression:'expression',release_expression:'expression',
   set_facing:'facing',set_outfit:'outfit',play_gesture:'gesture',focus_object:'focus',use_object:'object',
   change_scene:'scene',set_light:'light'
@@ -35,7 +37,7 @@ function displaced(step,stamp){
   return drift(domains[step.tool])||step.tool==='play_gesture'&&
     step.expression&&step.expression!=='none'&&drift('expression');
 }
-const slots={set_view:'views',set_facing:'facings',set_expression:'expressions',set_outfit:'outfits',
+const slots={set_accessory:'accessories',demonstrate:'demos',set_view:'views',set_facing:'facings',set_expression:'expressions',set_outfit:'outfits',
   change_scene:'scenes',set_light:'lights',play_gesture:'gestures'};
 const head=name=>name==='nod'||name==='tilt';
 const domList=(attr)=>Array.from(document.querySelectorAll?.('button[data-'+attr+']:not([hidden])')||[],b=>b.dataset[attr]);
@@ -43,6 +45,9 @@ function abilities(v){
   const s=v?.stage,daily=s?.daily,controls=window.DailyPanel;
   const catalog=window.DailyMotion?.catalog;
   return {
+    accessories:daily&&!s.baseOnly&&controls?.accessory?['on','off']:[],
+    demos:daily&&!s.quiet&&controls?.demonstrate?['hair','volume','posture',...(!s.baseOnly?['jewels']:[])]:[],
+    player:!!(daily&&window.dailyPlayer),
     views:daily?domList('view'):[],
     facings:daily&&s.stance?Object.keys(window.DailyStance?.directions||{}):[],
     expressions:daily?domList('expr'):[],
@@ -69,7 +74,16 @@ export function roomState(){
   const preset=({neutral:'normal',happy:'joy',caring:'concerned'})[mood]||mood||'normal';
   const status={};
   for(const key of Object.keys(spots[scene()]||{}))Object.assign(status,handlers.get(key)?.status());
-  return {[controls]:{...changed},...status,scene:scene(),light:p?.light,objects:Object.keys(spots[scene()]||{}),revision:revision(),
+  const wardrobe={outfits:[],lining:[]},outfitNames={};
+  const presets=window.DailyWardrobe?.presets||{};
+  const display=domList('outfit');
+  for(const key of display.length?display:Object.keys(presets)){
+    const fit=presets[key];
+    if(!fit)continue;
+    wardrobe[fit.lining?'lining':'outfits'].push(key);
+    outfitNames[key]=fit.label;
+  }
+  return {wardrobe,outfitNames,jewels:!!(s&&!s.baseOnly&&(p?.jewels??s.gear?.top==='celeste')),player:window.dailyPlayer?.state,[controls]:{...changed},...status,scene:scene(),light:p?.light,objects:Object.keys(spots[scene()]||{}),revision:revision(),
     view:v?.cameraMode,viewLocked:!!s?.settings?.viewLocked,facing:s?.stance?.aim,mood,
     gestureSide:action?.side==='L'?'right':action?.side==='R'?'left':'auto',
     gestureProgress:action?.duration?Math.max(0,Math.min(100,Math.round(action.t*100/action.duration))):0,
@@ -137,6 +151,7 @@ export function mountRoom(){
   },true);
   document.addEventListener('change',e=>{
     if(e.target.closest('#stage-reduced'))manual();
+    else if(e.target.closest('#daily-jewels'))manual('accessory');
     else if(e.target.closest('#match-scene'))manual('light');
     else if(e.target.closest('#daily-viewLocked'))manual('view');
     else if(e.target.closest('#daily-hold'))manual('gesture');
@@ -211,6 +226,8 @@ function check(item,caps,state,nested=false){
   }
   if(tool==='set_expression'&&target==='all'){
     if(nested||!caps.expressions.length)fail('invalid');
+  }else if(tool==='follow_player'){
+    if(nested||!caps.player||!['start','stop'].includes(target))fail('unsupported');
   }else if(tool==='use_object'){
     if(typeof target!=='string'||!handlers.has(objectFor(state.scene,target)))fail('unsupported');
   }else if(tool==='focus_object'){
@@ -232,6 +249,12 @@ function check(item,caps,state,nested=false){
     if(feet&&!['feet','full'].includes(state.view)||!feet&&state.view==='feet')state.view='full';
     else if(!feet&&state.view==='portrait')state.view='bust';
   }
+  if(item.footwork){
+    const feet=id=>window.DailyMotion?.catalog?.[id]?.group==='feet';
+    if(!gesture||feet(target)||head(target)||!caps.gestures.includes(item.footwork)||!feet(item.footwork))fail('invalid');
+    state.view='full';
+  }
+  if(tool==='demonstrate'&&['hands','feet','fabric','portrait'].includes(state.view))state.view='bust';
   if(before!==state.view){
     if(state.locked)fail('view_locked');
     if(state.stamp&&state.stamp.view!==changed.view)fail('interrupted');
@@ -258,6 +281,7 @@ class PerformanceRun{
   }
   withdraw(){
     this.controller.abort();
+    if(this.cue)window.DailyPanel.cancelCue(this.cue);
     // A late timer or an interrupted step may release only what it started.
     if(this.gestureOwner&&this.gestureOwner===this.stage.action)this.stage.stopGesture();
     if(this.gestureOwner&&this.gestureOwner===this.v.conversationGesture)this.v.conversationGesture=null;
@@ -330,6 +354,7 @@ class PerformanceRun{
     const busy=()=>((v.contact||v.pointer?.leftDown)&&!s.canShareContact?.(name,actual,v.contact))||
       s.motion?.active||s.performance?.cue||s.action&&!['command','conversation','idle'].includes(s.action.source);
     if(busy())fail('busy');
+    if(item.footwork&&v.cameraMode!=='full')await this.view('full');
     if(head(name))await this.faceInFrame();
     else if(paired&&window.DailyMotion?.catalog[name]?.group==='feet'&&v.cameraMode==='feet')await this.view('full');
     else {
@@ -347,6 +372,7 @@ class PerformanceRun{
     const current=this.gestureOwner=head(name)?v.conversationGesture:s.action;
     if(!current&&!v.canvas)return;
     if(!current)fail('not_visible');
+    if(item.footwork)current.footwork=item.footwork;
     if(paired&&!v.showStageExpression(expression,hold))fail('unsupported');
     const face=this.faceOwner=paired&&v.stageExpression;
     const still=()=>current===(head(name)?v.conversationGesture:s.action);
@@ -356,6 +382,8 @@ class PerformanceRun{
     };
     await this.wait(()=>{
       if(!still())fail('interrupted');
+      if(item.footwork&&current.t/current.duration<.31)return false;
+      if(paired&&face!==v.stageExpression)fail('interrupted');
       return head(name)?current.t>.25:current.weight>.8&&current.side===actual;
     },3400);
     if(sequence){
@@ -383,6 +411,25 @@ class PerformanceRun{
     this.ensure();
     check(item,abilities(v),{scene:scene(),view:v.cameraMode,locked:s.settings?.viewLocked,total:0,stamp:this.stamp},sequence);
     switch(tool){
+      case 'follow_player':{
+        const ok=await window.dailyPlayer.follow(name==='start',this.signal);
+        if(!ok)fail('player_missing');
+        return;
+      }
+      case 'set_accessory':
+        if(!p.accessory(name==='on'))fail('busy');
+        return this.shown(()=>roomState().jewels===(name==='on'));
+      case 'demonstrate':{
+        if(s.action||v.contact||s.performance.cue)fail('busy');
+        if(['hands','feet','fabric','portrait'].includes(v.cameraMode))await this.view('bust');
+        this.cue=p.demonstrate(name);
+        if(!this.cue)fail('busy');
+        await this.shown(()=>s.performance.cue===this.cue&&this.cue.elapsed>0,160);
+        await this.wait(()=>s.performance.cue!==this.cue,5200);
+        if(this.cue.elapsed+.08<this.cue.duration)fail('interrupted');
+        this.cue=null;
+        return;
+      }
       case 'set_view': return this.view(name);
       case 'set_facing':
         await this.faceInFrame();
@@ -444,22 +491,32 @@ export async function applyTool(item,snapshot,signal,onProgress){
     check(item,caps,plan);
     const steps=all?caps.expressions.map(target=>({tool:'set_expression',target,durationMs:525})):
       sequence?item.steps:[item];
+    const groups=groupSteps(steps);
     activePerformance?.withdraw();
     run=new PerformanceRun(signal,steps,plan.stamp);
     activePerformance=run;
-    for(const step of steps){
+    for(const group of groups){
       run.index=done;
       run.ensure();
-      if(sequence)onProgress?.({step:done+1,total:steps.length,tool:step.tool,target:step.target});
-      await run.step(step,sequence);
-      run.ensure();
-      done++;
+      const start=done;
+      const results=await Promise.allSettled(group.map(async(step,index)=>{
+        const detail={step:start+index+1,total:steps.length,tool:step.tool,target:step.target};
+        if(sequence)onProgress?.(detail);
+        await run.step(step,sequence);
+        run.ensure();
+        done++;
+      }));
+      const failed=results.findIndex(r=>r.status==='rejected');
+      if(failed>=0){
+        run.failedStep=start+failed+1;
+        throw results[failed].reason;
+      }
     }
     return result(true,undefined,!sequence&&['play_gesture','set_expression'].includes(item.tool)?'visible':'completed');
   }catch(e){
     if(run&&activePerformance===run)run.withdraw();
     const error=result(false,e.reason||'invalid');
-    if(sequence)error.failedStep=run?done+1:plan.step||1;
+    if(sequence)error.failedStep=run?run.failedStep||done+1:plan.step||1;
     return error;
   }finally{
     if(run&&activePerformance===run)activePerformance=null;

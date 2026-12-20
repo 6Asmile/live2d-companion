@@ -33,3 +33,15 @@ test('veto the specified side, protect long-term preferences',()=>{
   for(const s of ['能不能记住这种语气','重复一遍，记住现在的风格','你记住了吗？','不用保存，下次我再调整','只是这次，不用记住'])assert.equal(wantsSavedStyle(s),false,s);
   assert.equal(wantsSavedStyle('请记住刚刚这种语气'),true);
 });
+
+test('explicit current-call requests take ordinary objects, not standalone consent',()=>{
+  for(const line of ['请你挂断本次通话','请挂断当前通话','麻烦你挂掉本通电话','好，结束吧，挂断',
+    'OK,结束,挂断','现在请关闭本次通话','直接挂断这一次通话吧','请帮我挂断一下当前电话']){
+    assert.equal(explicitHangup(line),true,line);
+  }
+  for(const line of ['确认','我手动挂断','不用挂断当前电话','OK，我自己挂断','如果我让你挂断本次通话',
+    '你可以挂断本次通话吗','等一下再挂断本次通话','请重复一遍，挂断本次通话','我说的是结束，挂断',
+    '好的，先别结束，挂断','OK，结束，挂断，等一下','我演示一下如何挂断当前通话','等会我来挂断']){
+    assert.equal(explicitHangup(line),false,line);
+  }
+});

@@ -1,0 +1,46 @@
+.conversation-options{position:relative;display:flex;flex:none;gap:14px;align-items:center;color:var(--daily-low);font-size:12px;min-height:36px}
+.conversation-options label,.conversation-options summary{display:flex;align-items:center;gap:6px;cursor:pointer}
+.conversation-options input{accent-color:var(--daily-trim)}
+#player-menu summary::-webkit-details-marker{display:none}
+#player-menu summary::after{content:"⌄";font-size:14px;transform:translateY(-2px)}
+#player-menu[open] summary,#player-menu.following summary,.conversation-options label:has(:checked){color:var(--daily-trim)}
+#player-menu section{position:absolute;top:100%;right:0;left:0;z-index:10;
+  border:1px solid var(--daily-line);background:#282230;color:var(--daily-ink);box-shadow:0 12px 34px #0006;
+  border-radius:16px;padding:16px;display:grid;gap:12px;overflow:auto;max-height:min(340px,52dvh)}
+#player-menu section p,#player-menu output{line-height:1.6;margin:0;color:var(--daily-low)}
+#player-menu section strong{font-size:15px}
+#player-menu section div{display:flex;gap:6px}
+#player-menu section label{flex-wrap:wrap;min-width:0}
+#player-menu input{max-width:100%;color:inherit;background:transparent;border:0}
+#player-menu input[type=number]{width:56px;padding:4px 6px;border-radius:6px;background:#ffffff0e}
+#player-menu input::file-selector-button,#player-menu button,.daily-answer button,#latest-message,#compact-call{
+  font:inherit;font-size:12px;padding:6px 10px;background:#ffffff0c;color:var(--daily-trim);
+  border:1px solid var(--daily-line);border-radius:9px;cursor:pointer}
+#player-menu button:hover,#latest-message:hover,#compact-call:hover,.daily-answer button:hover{background:#ffffff1e}
+#compact-call{margin-left:auto}
+#latest-message{align-self:center;margin:4px auto 8px}
+.daily-answer{padding:13px 14px;margin:12px 0 6px;border:1px solid var(--daily-line);background:#14111b9e;
+  border-radius:14px;color:var(--daily-ink);font-size:13px;line-height:1.65;overflow-wrap:anywhere}
+.daily-answer header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
+.daily-answer strong{color:var(--daily-trim);font-size:13px}
+.daily-answer pre{font:12px/1.75 Consolas,monospace;white-space:pre;overflow:auto;max-height:38vh;padding-bottom:6px}
+.daily-answer div{white-space:pre-wrap}
+.daily-answer ol{margin:10px 0 0;padding:8px 0 0 22px;border-top:1px solid var(--daily-line)}
+.daily-answer a{color:#ffcabd;text-decoration:underline;text-underline-offset:3px}
+.daily-answer div a{padding:0 3px;font-weight:bold}
+body.stage-enabled #companion-chat.compact-call{top:auto;bottom:20px;max-height:65dvh;padding:14px}
+#companion-chat.compact-call>:not(.conversation-options,.daily-voice,#daily-voice-note,#show-progress,#pending-end,#chat-error),
+#companion-chat.compact-call .conversation-options>:not(#compact-call),#companion-chat.compact-call #ptt{display:none}
+#companion-chat.compact-call .conversation-options::before{content:"通话中";color:var(--daily-trim)}
+#companion-chat.compact-call .daily-voice{display:flex;margin:5px 0}
+#companion-chat.compact-call #call{flex:1}
+@media(max-width:650px),(max-height:680px){
+ .conversation-options{min-height:30px;gap:9px}
+ #player-menu section{max-height:32dvh;gap:8px}
+ body.stage-enabled #companion-chat.compact-call{bottom:10px;padding:10px 14px}
+}
+
+body.stage-enabled:not(.acts-open):has(#companion-chat.compact-call){--right:0px}
+@media(max-width:680px) and (orientation:portrait){
+  body.stage-enabled:not(.acts-open):has(#companion-chat.compact-call){--view-h:calc(100dvh - var(--call-height,124px))}
+}

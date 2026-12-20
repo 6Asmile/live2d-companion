@@ -180,6 +180,14 @@
     const relaxed={a:a0,b:b0,g:b0-3.4+1.76*idle*sin(now*1.82+s*.85),z1:1+s*step*8-lead*2,z2:10+s*step*16+lead*7,
       shape:neutral,spread:.18,raise:0};
     if(!d||act.t<=0){
+      const music=stage.viewer?.playerPose;
+      if(music&&!quiet){
+        const {phase:r,level:w}=music;
+        const lift=w*(.5+.5*sin(r*.25+.75*s-.28));
+        relaxed.a+=lift*6;relaxed.b+=lift*16;
+        relaxed.g+=lift*13+w*3.2*sin(r-.44);
+        relaxed.raise+=lift*3;relaxed.spread+=lift*.12;
+      }
       // Counterbalance a lifted leg before it swings across the hand.
       // The supporting side opens slightly later and stays closer in.
       const feet=stage.locomotion?.pose;

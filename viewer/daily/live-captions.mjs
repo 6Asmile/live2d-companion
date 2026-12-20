@@ -3,7 +3,8 @@
 // passed to Pi. The clock observes browser output, not human perception.
 const now=()=>performance.now();
 export class LiveCaptions {
-  constructor({show,played,observed=true}){
+  constructor({show,played,observed=true,discard}){
+    this.discard=discard;
     this.show=show;this.played=played;this.observed=observed;
     this.queue=[];this.seen=new Set();
     this.floor=-Infinity;this.receiverDelay=0;
@@ -120,14 +121,14 @@ export class LiveCaptions {
     }
     while(this.queue.length){
       const first=this.queue[0];
-      if(first.expired){this.queue.shift();continue;}
+      if(first.expired){this.discard?.('expired',first.msg.owner);this.queue.shift();continue;}
       if(!first.shown)break;
       if(first.due>t){next=Math.min(next,first.due);break;}
       // An unfinished long caption must not advance into Pi's memory
       // through a silent network gap.
       if(this.observed&&!this.active&&first.due>this.quietAt){
         if(t<this.quietAt+1800){next=Math.min(next,this.quietAt+1800);break;}
-        this.queue.shift();continue;
+        this.discard?.('missing_audio',first.msg.owner);this.queue.shift();continue;
       }
       this.queue.shift();
       if(this.observed)this.played(first.msg);

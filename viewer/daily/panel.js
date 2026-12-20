@@ -436,6 +436,21 @@
     }
   }
   const keys=['hair','posture','volume','turn','speech','jewels','light','pivot'];
-  root.DailyPanel={trace,endMap,finished,backdrop,selectScene,lamp,facing,matchScene,
+  root.DailyPanel={
+    accessory(on){
+      const s=root.avatar?.stage;
+      if(!s||s.baseOnly||preview)return false;
+      s.performance.jewels=on;
+      sync();
+      return !!dressed()===on;
+    },
+    demonstrate(id){
+      const p=active();
+      if(!p||p.cue||!['hair','posture','jewels','volume'].includes(id))return null;
+      play(id);
+      return p.cue;
+    },
+    cancelCue(cue){if(cue&&active()?.cue===cue)stop();},
+    trace,endMap,finished,backdrop,selectScene,lamp,facing,matchScene,
     get roomRevision(){return roomRevision;}};
 })(globalThis);

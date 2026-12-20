@@ -1,13 +1,14 @@
+import {canJoin,groupSteps} from './plan.mjs';
 import spots from './scene-catalog.json' with {type:'json'};
 import {roomState,applyTool,operations} from './room.mjs';
 import {toolNames,trace} from './diagnostics.mjs';
 
 const storageKey='daily.choreography.1';
-const types={play_gesture:'动作',set_expression:'表情',set_view:'取景',set_facing:'转身',change_scene:'场景',
+const types={set_accessory:'首饰',demonstrate:'互动演示',play_gesture:'动作',set_expression:'表情',set_view:'取景',set_facing:'转身',change_scene:'场景',
   focus_object:'看向',use_object:'操作物件',set_light:'光线',set_outfit:'服装',release_expression:'放松表情',stop_performance:'收势'};
-const fields={play_gesture:'gestures',set_expression:'expressions',set_view:'views',set_facing:'facings',
+const fields={set_accessory:'accessories',demonstrate:'demos',play_gesture:'gestures',set_expression:'expressions',set_view:'views',set_facing:'facings',
   change_scene:'scenes',set_outfit:'outfits',set_light:'lights'};
-const labels={moon:'月亮',window:'窗外',telescope:'望远镜',book:'书本',tilt:'歪头',nod:'点头'};
+const labels={on:'戴上首饰',off:'收起首饰',posture:'肩颈姿态',hair:'发丝行波',volume:'衣料回弹',jewels:'耳坠摆动',moon:'月亮',window:'窗外',telescope:'望远镜',book:'书本',tilt:'歪头',nod:'点头'};
 const lights={dusk:'暮光',moon:'月夜提灯',original:'原画',candle:'烛火',auto:'随景调光'};
 const sides={auto:'跟随选择',left:'角色左侧',right:'角色右侧'};
 const duration={'0':'自然时长',500:'保持 0.5 秒',1000:'保持 1 秒',2000:'保持 2 秒',3000:'保持 3 秒',5000:'保持 5 秒',keep:'一直保持'};
@@ -29,6 +30,8 @@ export function cardData(value){
   const steps=value.steps.map(entry=>{
     if(!entry||typeof entry.tool!=='string'||!Object.hasOwn(types,entry.tool))reject();
     const s={tool:entry.tool,target:entry.target??''};
+    if(entry.together!=null&&typeof entry.together!=='boolean')reject();
+    if(entry.together)s.together=true;
     if((fields[s.tool]||['focus_object','use_object'].includes(s.tool))&&!s.target)reject();
     if(typeof s.target!=='string'||!/^[a-z0-9_-]{0,40}$/.test(s.target)||s.target==='all')reject();
     if(['play_gesture','set_expression'].includes(s.tool)){
@@ -39,6 +42,10 @@ export function cardData(value){
       if(s.tool==='play_gesture'){
         if(entry.side!=null&&(typeof entry.side!=='string'||!Object.hasOwn(sides,entry.side)))reject();
         if(entry.expression!=null&&(typeof entry.expression!=='string'||!/^[a-z_]{1,24}$/.test(entry.expression)))reject();
+        if(entry.footwork!=null){
+          if(!['shift','step','tap','forward','heel','knee','walk','backstep','ankle','shoe'].includes(entry.footwork))reject();
+          s.footwork=entry.footwork;
+        }
         if(entry.side)s.side=entry.side;
         if(entry.expression)s.expression=entry.expression;
       }
@@ -46,6 +53,7 @@ export function cardData(value){
     return s;
   });
   if(total>22000)throw Error('总保持时间超过 22 秒，请缩短动作');
+  try{groupSteps(steps);}catch{throw Error('同时执行的步骤占用了同一控制项');}
   return {name:value.name.trim(),steps};
 }
 function read(){
@@ -97,7 +105,7 @@ export function mountCards(){
   }
   function render(){
     const {capabilities:caps,scene}=roomState();
-    let at=scene;
+    let at=scene,batch=[];
     list.replaceChildren();
     steps.forEach((step,i)=>{
       const li=document.createElement('li'),head=document.createElement('div'),num=document.createElement('strong');
@@ -111,9 +119,23 @@ export function mountCards(){
       row(picker('步骤类型',types,step.tool,tool=>{
         steps[i]={tool,target:Object.keys(options(tool,caps,here))[0]||''};render();
       }),...(fields[step.tool]||['focus_object','use_object'].includes(step.tool)?[picker('动作目标',choices,step.target,t=>{
-        step.target=t;if(step.tool==='change_scene')render();
+        step.target=t;
+        if(step.tool==='play_gesture')delete step.footwork;
+        if(['change_scene','play_gesture'].includes(step.tool))render();
       })]:[]));
+      if(canJoin(batch,step)){
+        row(picker('开始时机',{after:'上一步结束后',together:'与上一步同时'},step.together?'together':'after',
+          v=>{step.together=v==='together';render();}));
+      }else delete step.together;
+      if(!step.together)batch=[];
+      batch.push(step);
       if(step.tool==='change_scene')at=step.target;
+      const isFoot=k=>window.DailyMotion?.catalog[k]?.group==='feet';
+      if(step.tool==='play_gesture'&&!['nod','tilt'].includes(step.target)&&!isFoot(step.target)){
+        const feet=Object.entries(options('play_gesture',caps,here)).filter(([k])=>isFoot(k));
+        row(picker('搭配脚步',{none:'自然站姿',...Object.fromEntries(feet)},step.footwork||'none',
+          v=>{if(v==='none')delete step.footwork;else step.footwork=v;}));
+      }
       if(step.tool==='play_gesture')row(
         picker('动作侧别',sides,step.side||'auto',v=>step.side=v),
         picker('搭配表情',{none:'自然神态',...options('set_expression',caps,here)},step.expression||'none',v=>step.expression=v));

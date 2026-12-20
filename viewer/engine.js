@@ -2471,15 +2471,16 @@
       const audioFrame=voicePlaying?this.voiceEnvelope.frames[Math.floor(this.voice.currentTime*this.voiceEnvelope.rate)]:null;
       if(this.voice && this.motion.name==='talk')motionMouth=audioFrame?.[0] || 0;
       const narration=this.performancePlayer?.narration;
+      const player=this.playerPose?.marked&&!this.manualOverride.has('mouth')&&this.conversation?.state!=='speaking'?this.playerPose:null;
       const mouth=clamp(narration ? narration.open : voicePlaying ? (audioFrame?.[0]||0) :
         this.conversation?.state==='speaking'&&!this.manualOverride.has('mouth') ? this.conversation.mouth :
-        Math.max(this.params.mouth,motionMouth,this.react.surprise*.45),0,1);
+        player?player.open:Math.max(this.params.mouth,motionMouth,this.react.surprise*.45),0,1);
       const speechRig=this.currentChar?.speechRig;
       const speaking=Boolean(speechRig && this.rigOptions.speech && !this.manualOverride.has('mouth') &&
-        (narration || voicePlaying || this.conversation?.state==='speaking'));
+        (narration || player || voicePlaying || this.conversation?.state==='speaking'));
       const lips=this.articulation;
       if(speaking){
-        const shape=narration?narration.shape:voicePlaying?AvatarSpeech.cueAt(speechRig.cues,this.voice.currentTime):this.conversation.shape;
+        const shape=narration?narration.shape:voicePlaying?AvatarSpeech.cueAt(speechRig.cues,this.voice.currentTime):player?player.shape:this.conversation.shape;
         lips.update(dt,mouth,shape);
       }else if(lips.jaw||lips.aperture||lips.shape)lips.reset();
       const st={

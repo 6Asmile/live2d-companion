@@ -197,6 +197,14 @@
         return out;
       }
       if(!cue){
+        const music=v.playerPose;
+        if(music&&!s.quiet&&!v.contact){
+          const {phase:r,level:w}=music;
+          out.bz=2.35*w*sin(r*.25);
+          out.bx=-.65*out.bz;out.x=-1.45*out.bz;
+          out.z=2.7*w*sin(r*.25-.46);out.y=-1.32*w*sin(r-.28);
+          out.breath=.29*w*sin(r*.125-.55);
+        }
         // Short ballistic eye motion is independent of the slow head drift.
         if(free&&(!v.conversation||v.conversation.state==='idle')&&v.rigOptions?.gaze!==false){
           const cycle=this.phase/3.73,seed=Math.floor(cycle),a=cycle-seed;

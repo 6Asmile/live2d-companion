@@ -300,7 +300,7 @@
         const key=a.duration*(this.daily?DailyMotion.holdPhase[a.name]||.5:.5);
         // Let a new arm gesture start immediately. A second foot cue must
         // not move its support while the previous shoe is still landing.
-        const waitForSole=this.locomotion?.handoff?.returnStep&&DailyMotion.catalog[a.name]?.group==='feet';
+        const waitForSole=this.locomotion?.handoff?.returnStep&&(a.footwork||DailyMotion.catalog[a.name]?.group==='feet');
         if(a.voiceStart!=null){
           // A local voiced gesture must follow buffering and pauses too.
           a.t=Math.max(0,(this.viewer.voice?.currentTime||0)-a.voiceStart);

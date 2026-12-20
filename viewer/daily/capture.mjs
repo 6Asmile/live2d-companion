@@ -266,7 +266,8 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
       const automatic=settings.chatEngine==='pi';
       let directTurn,playingId;
       const id=()=>s.tasks?.turnId||directTurn;
-      const captions=new LiveCaptions({show:display,played:msg=>s.tasks?.output(msg.delta,msg.owner)});
+      const captions=new LiveCaptions({show:display,
+        discard:(reason,owner)=>trace({turnId:owner||id(),phase:'caption',status:'discard',reason}),played:msg=>s.tasks?.output(msg.delta,msg.owner)});
       s.clearCaptions=()=>captions.reset();
       function display(msg){
         if(s!==live||s.closing)return;
@@ -277,7 +278,7 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
           review.caption(msg.delta);s.tasks?.caption();
         }
         host.transcript(caption.text,caption.input,caption.fresh);
-        const list=$('chat-messages');list.scrollTop=list.scrollHeight;
+        // The log follows captions only while the reader is at the bottom.
       }
       function gateEvent({type,delay=0,id:probe,reason,on}){
         if(s!==live||s.closing)return;
@@ -331,7 +332,10 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
         if(e.receiver)s.recovery?.attach(e.receiver);
         s.stopMonitor?.();
         s.stopMonitor=monitorReceiver(e.receiver,settings.buffering,$('rtc-quality'),point=>{
-          if(!s.recovery?.active&&Number.isFinite(point.measured))captions.receiverDelay=point.measured;
+          if(point.loss>.01||point.concealed>.01||point.jitterMs>30)
+              trace({turnId:id(),phase:'receiver',status:'degraded',ms:point.measured,
+                jitterMs:point.jitterMs,lossPermille:point.loss*1000,concealedPermille:point.concealed*1000});
+            if(!s.recovery?.active&&Number.isFinite(point.measured))captions.receiverDelay=point.measured;
         },s.recovery);
         if(s.gate)s.remote.connect(s.gate,0,0);
         const audible=s.gate||s.remote;

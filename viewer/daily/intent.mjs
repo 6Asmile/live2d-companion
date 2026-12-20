@@ -3,6 +3,9 @@ import {toolNames} from './diagnostics.mjs';
 // Pi chooses what to do. This final veto handles withdrawals, quoted requests
 // and mixed clauses. It cannot promote a transcript into a new command.
 const scope={
+  demonstrate:/演示|展示|发丝|布料|衣料|耳坠/i,
+  set_accessory:/珠宝|耳坠|首饰|配饰/i,
+  follow_player:/跟随|音乐|播放|合唱|唱歌/i,
   set_light:/灯|光照|光线|调光|照明|lighting|lights?/i,
   set_view:/镜头|全身|半身|取景|特写|画面|拉近|拉远|zoom|camera/i,
   set_expression:/表情|笑|脸|眼睛|神态|expression/i,
@@ -29,8 +32,13 @@ function deniedSide(part){
 export function explicitHangup(text){
   if(typeof text!=='string'||!text.trim()||quoted.test(text)||doubtful.test(text)||speechAct.test(text)||
      /[?？]|别|不|先等|等等|取消|假装|以后|稍后|一会儿|再过|如何|怎么|为什么|测试|说出|是不是|听到|能否|可以吗|不要|or not|\b(?:not|never|don['’]?t|how|could|would|can)\b/i.test(text))return false;
-  const parts=text.trim().replace(/[。!！，,.\s]+$/u,'').split(/[，。！,;；]/).map(p=>p.replace(/\s+/gu,'')).filter(Boolean);
-  const part=parts.pop()||'';
+  // Normalize an unambiguous object of a closing verb. A standalone
+  // confirmation, an explanation, or a request about a later call still fails.
+  const parts=text.trim().replace(/[。!！，,.\s]+$/u,'').split(/[，。！,;；]/)
+    .map(p=>p.replace(/\s+/gu,'')).filter(Boolean);
+  if(parts.length>1&&/^ok$/iu.test(parts[0]))parts.shift();
+  if(parts.length>1&&/^结束(?:了|吧)?$/u.test(parts.at(-2)))parts.splice(-2,1);
+  const part=(parts.pop()||'').replace(/(挂断|挂掉|结束|关闭|断开)(一下)?(?:当前|本次|这一次|本通|本场|这场)(?:电话|通话)(?=(?:了|吧|啦|啊|谢谢|咯|哈)*$)/u,'$1通话');
   if(parts.some(p=>!/^(?:嗯+|好[的啦了吧]?|行[了吧]?|那|现在|谢谢你?|再见|拜拜|辛苦了|晚安|就这样|(?:我们|咱们|今天|那|先|就|暂时|这次)*(?:聊|说)?到这[里儿]?(?:为止)?[吧了]?)$/u.test(p)))return false;
   return /^(?:嗯|好|那|行|就|先|现在|请|麻烦|可以|你|来|直接|帮我|给我|把|这个|这次|今天|到这儿|到这里|到这|电话|本次|通话|这通|我们)*(?:挂断|挂掉|挂了|挂电话|挂一下电话|结束(?:这次|当前|本次|这通)?通话|关闭通话|断开通话)(?:一下|这通|这次|电话|通话|了|吧|啦|啊|谢谢|咯|哈)*$/u.test(part)||
     /^(?:please\s+)?(?:hang up|end (?:this|the) call|disconnect (?:this|the) call)(?: now| please)?[.!]*$/i.test(text.trim());

@@ -1,9 +1,13 @@
 export const toolNames=Object.freeze({
+  search_web:'联网查证',show_card:'展示卡片',follow_player:'音乐跟随',demonstrate:'演示',set_accessory:'首饰',
   change_scene:'切换场景',read_scene:'查看状态',focus_object:'注视物件',use_object:'操作物件',set_light:'调光',set_facing:'转身',
   set_view:'调整镜头',set_expression:'表情',release_expression:'放松表情',play_gesture:'动作',
   play_sequence:'连续表演',stop_performance:'停止表演',set_outfit:'换装',set_voice_style:'语气',end_call:'挂断'
 });
 const names={
+  receiver:'接收端',expired:'超过等待时间',missing_audio:'未匹配音频',privacy:'私密信息未搜索',
+  schema:'参数不匹配',conflict:'操作冲突',repeat:'重复计划',player_missing:'播放器未连接',
+  search_failed:'联网请求失败',unverified:'缺少可靠来源',
   session:'通话',turn:'语音',input:'听写',hold:'倾听',release:'停声',start:'开始',cancel:'中止',
   audio:'音频',request:'请求',decision:'判断',hint:'神态',delegation:'委托',tool:'操作',step:'表演',
   result:'结果',receipt:'回执',agent:'联动',error:'失败',made:'已生成',done:'完成',completed:'完成',
@@ -46,7 +50,7 @@ export function diagnostics(onChange=()=>{}){
       const v=event[k];
       if(v)row[k]=codes.has(v)?v:'other';
     }
-    for(const k of ['ms','count','http','upstream','step','total']){
+    for(const k of ['ms','count','http','upstream','step','total','lossPermille','jitterMs','concealedPermille']){
       const n=event[k];
       if(Number.isFinite(n)&&n>=0&&n<=3600000)row[k]=Math.round(n);
     }
@@ -67,7 +71,13 @@ export function diagnostics(onChange=()=>{}){
 function foldTurn(s,r){
   const {phase,status}=r;
   if(phase==='request')s.requestAt=r.at;
-  if(phase==='tool'){s.tool=r.tool;s.waitMs=r.ms;}
+  if(phase==='tool'){
+    if(r.tool)s.tool=r.tool;
+    if(r.ms!=null)s.waitMs=r.ms;
+    if(r.reason)s.category=r.reason;
+  }
+  if(phase==='caption'&&status==='discard')s.discard=r.reason;
+  if(phase==='receiver'&&status==='degraded')s.jitterMs=Math.max(s.jitterMs||0,r.jitterMs||0);
   if(phase==='step'){s.step=r.step;s.total=r.total;}
   if(r.total)s.total=r.total;
   if(r.step&&(r.status==='failed'||r.status==='rejected')){s.failedStep=r.step;s.total=r.total??s.total;}
@@ -97,6 +107,7 @@ export function describeTurn(s){
   const ms=n=>Number.isFinite(n)?n+' ms':'';
   const delta=s.mouth-s.playing;
   return [title,names[state],names[s.reason],count,s.http,names[s.audio],
+    s.category!==s.reason&&names[s.category],names[s.discard],s.jitterMs!=null?'抖动 '+ms(s.jitterMs):'',
     Number.isFinite(delta)?'口型 '+(delta>=0?'+':'')+delta+' ms':'',
     s.waitMs!=null?'等待 '+ms(s.waitMs):'',s.runMs!=null?'执行 '+ms(s.runMs):'',
     s.receipt&&'回执'+names[s.receipt]].filter(Boolean).join(' · ');
