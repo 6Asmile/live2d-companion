@@ -5,6 +5,7 @@ import {toolNames} from './diagnostics.mjs';
 const scope={
   demonstrate:/演示|展示|发丝|布料|衣料|耳坠/i,
   set_accessory:/珠宝|耳坠|首饰|配饰/i,
+  vocal_control:/演唱|唱|人声|歌曲|音乐|播放|继续|暂停|停止|play|pause|stop|sing/i,
   follow_player:/跟随|音乐|播放|合唱|唱歌/i,
   set_light:/灯|光照|光线|调光|照明|lighting|lights?/i,
   set_view:/镜头|全身|半身|取景|特写|画面|拉近|拉远|zoom|camera/i,
@@ -55,7 +56,7 @@ export function permits(text,name,item={}){
   const clauses=line.split(/[，,。；;！？!?\n]|(?:改成|改为|而是)/u).map(x=>x.trim()).filter(Boolean);
   if(!clauses.length)return false;
   if(/^(?:算了|取消|停下|先停|停止|别了|别动|不用了|不必了|cancel|stop)(?:吧|了)?$/i.test(clauses.at(-1)))
-    return name==='stop_performance';
+    return name==='stop_performance'||(name==='vocal_control'&&['stop','pause'].includes(item.target));
   if(name==='use_object'){
     const question=/请问|告诉我|是不是|有没有|是否|第几页|什么状态|哪一页|还是关|如何|怎么用|能用吗|\b(?:is|are|was|which|how|what)\b/iu;
     const asking=/(?:请|帮我|麻烦|能否|能不能|可以帮|could you|would you|can you|please)/iu;
@@ -73,6 +74,7 @@ export function permits(text,name,item={}){
     if(!deny.test(part))return false;
     if(name==='play_gesture'&&deniedSide(part)&&sideName[item.side]&&deniedSide(part)!==sideName[item.side]&&
         clauses.some(c=>!deny.test(c)&&deniedSide(c)===sideName[item.side]))return false;
+    if(name==='vocal_control'&&['stop','pause'].includes(item.target)&&/^(?:暂停|停止|先停|停下|stop|pause)/i.test(part))return false;
     if(name==='stop_performance'&&/^(?:取消|停下|停止|stop|cancel)/i.test(part))return false;
     if(name==='release_expression'&&/^(?:取消|停止|不用再保持)/.test(part))return false;
     if(i===0&&clauses.length===1)return true;

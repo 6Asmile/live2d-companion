@@ -22,11 +22,11 @@ export function mountSettings(request,onChange){
   form.addEventListener('invalid',()=>section('service'),true);
   let saved, pending=null, status='saved', checked='', suggestion='';
   const current=()=>({provider:provider.value,baseUrl:base.value.trim().replace(/\/+$/,''),model:name.value.trim(),
-    liveModel:$('live-model').value,liveVoice:$('live-voice').value,liveStyle:$('live-style').value,
+    callMode:$('call-mode').value,characterDelay:$('character-delay').value,liveModel:$('live-model').value,liveVoice:$('live-voice').value,liveStyle:$('live-style').value,
     liveTiming:$('live-timing').value,chatEngine:$('chat-engine').value,
     apiKey:key.value,clearKey:clear.checked,speechProvider:source.value,voiceId:voice.value,
     asrModel:$('asr-model').value.trim()||'gpt-transcribe',asrLanguage:$('asr-language').value,
-    ttsModel:$('tts-model').value.trim()||'gpt-realtime-2.1-mini',narration:$('narration').value,pace:$('pace').value,
+    ttsModel:$('tts-model').value.trim()||'gpt-realtime-2.1-mini',narration:$('narration').value,pace:$('pace').value,expressionLevel:$('expression-level').value,
     buffering:$('buffering').value,renderScale:$('render-scale').value,allowPaidSpeech:$('paid-speech').checked});
   const sameService=()=>saved.provider===provider.value && saved.baseUrl===base.value.trim().replace(/\/+$/,'');
   const sameModel=()=>sameService()&&name.value.trim()===saved.model&&!clear.checked&&!key.value;
@@ -84,7 +84,9 @@ export function mountSettings(request,onChange){
     const s=source.value,opts=saved.voices?.[s]||[];
     listen.hidden=s!=='system'||!saved.systemSpeech;
     const label=v=>{
-      if(s==='system')return saved.voices.systemLabels?.[v]||'中性';
+      if(s==='role')return ['CosyVoice 3','IndexTTS2'].includes(v)?'参考声线':
+          ['Serena','Vivian','Ono_Anna','Sohee'].includes(v)?'女声':'男声';
+        if(s==='system')return saved.voices.systemLabels?.[v]||'中性';
       if(v==='alloy')return '中性';
       return ['marin','sage','coral','shimmer'].includes(v)?'女声':'男声';
     };
@@ -92,11 +94,15 @@ export function mountSettings(request,onChange){
     if(opts.includes(select))voice.value=select;
     $('voice-id-row').hidden=!opts.length;
     $('paid-row').hidden=s!=='realtime';
-    $('tts-prefs').hidden=s!=='realtime';
-    if($('gpt-test'))$('gpt-test').hidden=s!=='realtime';
+    const neural=s==='role'||s==='realtime';
+    $('tts-prefs').hidden=!neural;
+    $('tts-model').closest('label').hidden=s==='role';
+    $('tts-prefs').querySelector('.voice-pairs').hidden=s==='role';
+    $('compare-voice').hidden=!neural;
+    if($('gpt-test'))$('gpt-test').hidden=!neural;
     if(s!=='realtime')$('paid-speech').checked=false;
-    $('voice-hint').textContent=s==='browser'?'使用浏览器的中文合成语音。':s==='realtime'?
-      '试听和朗读按 API 用量计费。音色只影响聊天朗读，实时通话单独使用 Live。':
+    $('voice-hint').textContent=s==='role'?'本机生成，首次加载需要等待。角色通话共用此音色。':s==='browser'?'使用浏览器的中文合成语音。':s==='realtime'?
+      '试听和朗读按 API 用量计费。原生 Live 通话使用独立音色。':
       saved.systemSpeech?'本机合成语音，按实际声音驱动口型。':'此设备将使用浏览器的合成语音。';
   }
   const dictation=$('asr-provider'),localState=$('local-asr-state');
@@ -106,7 +112,7 @@ export function mountSettings(request,onChange){
     try{
       const r=await fetch('/api/local-asr');
       if(!r.ok)throw Error();
-      localState.textContent=(await r.json()).message+' 实时通话仍使用云端。';
+      localState.textContent=(await r.json()).message+' 角色通话共用此转写方式。';
     }catch{localState.textContent='无法检查本机模型，请检查本地服务。';}
   }
   dictation.onchange=()=>{fields();checkLocal();};
@@ -132,10 +138,15 @@ export function mountSettings(request,onChange){
     $('model-status').dataset.mode=demo?'demo':'model';
     $('mode-note').textContent=demo?'先试试表情与动作。接入模型后，就能聊更多。':'对话会发送到你设置的模型服务。';
     $('voice-detail').textContent=$('voice-toggle').getAttribute('aria-pressed')==='false'?'静音 · 保留表情与动作':
-      saved.speechProvider==='realtime'?'在线 AI 合成语音':'回复时朗读';
+      saved.speechProvider==='role'?'本地角色配音':saved.speechProvider==='realtime'?'在线 AI 合成语音':'回复时朗读';
   }
+  const modeTip=()=>{$('character-pause').hidden=$('character-mode-note').hidden=$('call-mode').value!=='character';};
+  $('call-mode').onchange=modeTip;
   function show(){
+    $('call-mode').value=saved.callMode||'live';$('character-delay').value=saved.characterDelay||'long';modeTip();
     cancel();provider.value=saved.provider;base.value=saved.baseUrl||'';name.value=saved.model||'';
+    $('role-option').disabled=!saved.voices?.role?.length;
+    $('role-option').textContent=$('role-option').disabled?'本地角色音色 · 尚未就绪':'本地角色音色';
     key.value='';clear.checked=false;source.value=saved.speechProvider||'system';
     $('speech-models').open=false;
     const names=saved.voices?.live;
@@ -151,11 +162,22 @@ export function mountSettings(request,onChange){
     $('tts-model').value=saved.ttsModel||'gpt-realtime-2.1-mini';
     $('narration').value=saved.narration||'natural';
     $('pace').value=saved.pace||'normal';
+    $('expression-level').value=saved.expressionLevel||'balanced';
     $('buffering').value=saved.buffering||'balanced';
     $('render-scale').value=saved.renderScale||'auto';
     $('paid-speech').checked=source.value==='realtime';showVoices(saved.voiceId);fields();
     section(saved.hasKey?'live':'service');
     dialog.showModal();dialog.scrollTop=0;
+    // A local worker can finish its first smoke test while the page is open.
+    fetch('/api/config',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(latest=>{
+      if(!dialog.open||!Array.isArray(latest?.voices?.role)||!saved?.voices)return;
+      const names=latest.voices.role;
+      if(JSON.stringify(saved.voices.role)===JSON.stringify(names))return;
+      saved.voices.role=names;
+      $('role-option').disabled=!names.length;
+      $('role-option').textContent=names.length?'本地角色音色':'本地角色音色 · 尚未就绪';
+      if(source.value==='role')showVoices(voice.value);
+    }).catch(()=>{});
   }
   async function probe(paid){
     cancel();

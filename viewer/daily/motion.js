@@ -186,6 +186,10 @@
         const lift=w*(.5+.5*sin(r*.25+.75*s-.28));
         relaxed.a+=lift*6;relaxed.b+=lift*16;
         relaxed.g+=lift*13+w*3.2*sin(r-.44);
+        if(music.vocal){
+          const phrase=w*(.7+.3*music.pitch)*(id==='R'?1:.52);
+          relaxed.b+=phrase*22;relaxed.g+=phrase*18;
+        }
         relaxed.raise+=lift*3;relaxed.spread+=lift*.12;
       }
       // Counterbalance a lifted leg before it swings across the hand.

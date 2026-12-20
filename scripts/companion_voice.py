@@ -23,22 +23,24 @@ REMOTE = 'gpt-realtime-2.1-mini'
 LIVE_VOICES = json.loads(Path(__file__).with_name('live-voices.json').read_text(encoding='utf-8'))
 CLOUD_VOICES = ['marin', 'cedar', 'coral', 'shimmer', 'sage', 'alloy', 'ash', 'ballad', 'echo', 'verse']
 SPEECH_DEFAULTS = dict(asrModel='gpt-transcribe', asrLanguage='', ttsModel=REMOTE,
-                       narration='natural', pace='normal', buffering='balanced', renderScale='auto',
+                       narration='natural', pace='normal', expressionLevel='balanced', buffering='balanced', renderScale='auto',
                        liveModel='gpt-live-1.2', liveVoice='bailin', liveStyle='natural',
-                       liveTiming='low', chatEngine='direct')
+                       liveTiming='low', callMode='live', characterDelay='long', chatEngine='direct')
 
 
 def speech_preferences(data, previous=None):
     # Model IDs may vary by project. Never take a destination, credential
     # or arbitrary synthesis instructions from these fields.
     result = {**SPEECH_DEFAULTS}
-    choices = {'narration': ('natural','soft','bright','calm'),
+    choices = {'expressionLevel': ('subtle','balanced','expressive'),
+               'narration': ('natural','soft','bright','calm'),
                'pace': ('normal','slow','quick'), 'buffering': ('balanced','fast','smooth'),
                'renderScale': ('auto','light'),
                'liveModel': ('gpt-live-1.1', 'gpt-live-1.2'),
                'liveVoice': LIVE_VOICES,
                'liveStyle': ('quiet', 'natural', 'lively'),
                'liveTiming': ('low', 'medium', 'high'),
+               'callMode': ('live','character'), 'characterDelay': ('extended','long','medium','short'),
                'chatEngine': ('direct', 'pi')}
     for key in result:
         v = data.get(key, (previous or {}).get(key, result[key]))
@@ -106,14 +108,15 @@ def capability():
 
 
 def voice_options():
-    return {'system': windows_voices(), 'realtime': CLOUD_VOICES,
+    from role_voice import local_voices
+    return {'system': windows_voices(), 'realtime': CLOUD_VOICES, 'role': local_voices(),
             'live': LIVE_VOICES, 'systemLabels': windows_voice_labels()}
 
 
 def validate_voice(data, previous, provider, base):
     # Only explicit selection can enable cloud synthesis. A missing choice uses local audio.
     source = data.get('speechProvider', previous.get('speechProvider', 'system'))
-    if source not in ('system', 'browser', 'realtime'):
+    if source not in ('system', 'browser', 'realtime', 'role'):
         raise ValueError('请选择可用的语音来源。')
     voice = str(data.get('voiceId', previous.get('voiceId', '')))[:120]
     if source == 'realtime':
@@ -123,6 +126,8 @@ def validate_voice(data, previous, provider, base):
             raise ValueError('请选择是否开启单独计费的在线朗读。')
         if data.get('clearKey') or not (str(data.get('apiKey', '')).strip() or previous.get('apiKey')):
             raise ValueError('请先配置 OpenAI API Key 或选择本机朗读。')
+    if source == 'role' and voice not in voice_options()['role']:
+        raise ValueError('请选择已在本机通过试音的角色声音。')
     if voice not in voice_options().get(source, []):
         voice = ''
     return {'speechProvider': source, 'voiceId': voice, **speech_preferences(data, previous)}
@@ -222,6 +227,8 @@ def realtime_speech(text, config):
 
 def synthesize(text, config, mac_speech):
     source = config.get('speechProvider', 'system')
+    if source == 'role':
+        raise ValueError('本地角色音色需要使用分段朗读。')
     if source == 'browser':
         return {'browser': True}
     if not LIMIT.acquire(timeout=2):

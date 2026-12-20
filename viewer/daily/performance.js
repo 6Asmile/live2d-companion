@@ -204,6 +204,12 @@
           out.bx=-.65*out.bz;out.x=-1.45*out.bz;
           out.z=2.7*w*sin(r*.25-.46);out.y=-1.32*w*sin(r-.28);
           out.breath=.29*w*sin(r*.125-.55);
+          if(music.vocal){
+            const lift=w*music.pitch;
+            out.y+=lift*3.4;
+            out.breath+=w*(.28-music.energy*.52);
+            out.z-=lift*.58;
+          }
         }
         // Short ballistic eye motion is independent of the slow head drift.
         if(free&&(!v.conversation||v.conversation.state==='idle')&&v.rigOptions?.gaze!==false){

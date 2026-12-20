@@ -26,7 +26,7 @@ let localRevision=0,activePerformance=null;
 const controls=Symbol('manual control revisions');
 const changed=Object.create(null);
 const domains={
-  set_accessory:'accessory',demonstrate:'gesture',follow_player:'player',
+  set_accessory:'accessory',demonstrate:'gesture',follow_player:'player',vocal_control:'player',
   set_view:'view',set_expression:'expression',release_expression:'expression',
   set_facing:'facing',set_outfit:'outfit',play_gesture:'gesture',focus_object:'focus',use_object:'object',
   change_scene:'scene',set_light:'light'
@@ -48,6 +48,7 @@ function abilities(v){
     accessories:daily&&!s.baseOnly&&controls?.accessory?['on','off']:[],
     demos:daily&&!s.quiet&&controls?.demonstrate?['hair','volume','posture',...(!s.baseOnly?['jewels']:[])]:[],
     player:!!(daily&&window.dailyPlayer),
+    vocal:daily&&window.dailyPlayer?.vocal?.state||'empty',
     views:daily?domList('view'):[],
     facings:daily&&s.stance?Object.keys(window.DailyStance?.directions||{}):[],
     expressions:daily?domList('expr'):[],
@@ -226,6 +227,8 @@ function check(item,caps,state,nested=false){
   }
   if(tool==='set_expression'&&target==='all'){
     if(nested||!caps.expressions.length)fail('invalid');
+  }else if(tool==='vocal_control'){
+    if(nested||!(caps.vocal==='playing'?['pause','stop']:caps.vocal==='paused'?['play','stop']:[]).includes(target))fail('unsupported');
   }else if(tool==='follow_player'){
     if(nested||!caps.player||!['start','stop'].includes(target))fail('unsupported');
   }else if(tool==='use_object'){
@@ -411,6 +414,12 @@ class PerformanceRun{
     this.ensure();
     check(item,abilities(v),{scene:scene(),view:v.cameraMode,locked:s.settings?.viewLocked,total:0,stamp:this.stamp},sequence);
     switch(tool){
+      case 'vocal_control':{
+        const vocal=window.dailyPlayer.vocal;
+        if(!await vocal.command(name))fail('player_missing');
+        this.ensure();
+        return this.shown(()=>vocal.state===(name==='play'?'playing':'paused'));
+      }
       case 'follow_player':{
         const ok=await window.dailyPlayer.follow(name==='start',this.signal);
         if(!ok)fail('player_missing');

@@ -32,6 +32,7 @@ try{
     search_web:'由你判断是否需要联网核实公开事实、时效信息或资料来源。禁止搜索私密内容、对话原文或秘密。只给出独立的公开检索词。来源在页面显示。',
     set_accessory:'开关当前角色的首饰，on 开、off 关。',
     demonstrate:'演示当前角色的发丝 hair、衣料 volume、姿态 posture 或耳坠 jewels。不能代表更换服装。',
+    vocal_control:'仅操作用户已经载入并确认的本机人声。在明确请求时按可用动作播放或继续 play、暂停 pause、停止并归零 stop。无权点播其他歌曲，不知道曲名或歌词。回复简短，不声称实时作曲。',
     follow_player:'跟随用户已打开的本机 QQ 音乐进行无声表演，start 开始、stop 退出。不能启动播放、点歌或生成歌曲。',
     read_scene:'查询角色、视角、表情、房间、灯光和可注视的物件。',
     set_view:'调整画面取景。全身 full，半身 bust，特写 portrait，衣装 fabric，手部 hands，脚步 feet。',
@@ -60,7 +61,7 @@ try{
     if(uses.length)allowed.use_object=uses;
     const steps=[];
     for(const [name,values] of Object.entries(allowed)){
-      if(['read_scene','play_sequence','set_voice_style','end_call','follow_player'].includes(name))continue;
+      if(['read_scene','play_sequence','set_voice_style','end_call','follow_player','vocal_control'].includes(name))continue;
       const options=values.filter(x=>x!=='all');
       if(!options.length)continue;
       steps.push(obj({

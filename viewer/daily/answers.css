@@ -6,7 +6,7 @@
 #player-menu[open] summary,#player-menu.following summary,.conversation-options label:has(:checked){color:var(--daily-trim)}
 #player-menu section{position:absolute;top:100%;right:0;left:0;z-index:10;
   border:1px solid var(--daily-line);background:#282230;color:var(--daily-ink);box-shadow:0 12px 34px #0006;
-  border-radius:16px;padding:16px;display:grid;gap:12px;overflow:auto;max-height:min(340px,52dvh)}
+  border-radius:16px;padding:16px;display:grid;gap:12px;overflow:auto;max-height:min(560px,58dvh)}
 #player-menu section p,#player-menu output{line-height:1.6;margin:0;color:var(--daily-low)}
 #player-menu section strong{font-size:15px}
 #player-menu section div{display:flex;gap:6px}
@@ -36,7 +36,7 @@ body.stage-enabled #companion-chat.compact-call{top:auto;bottom:20px;max-height:
 #companion-chat.compact-call #call{flex:1}
 @media(max-width:650px),(max-height:680px){
  .conversation-options{min-height:30px;gap:9px}
- #player-menu section{max-height:32dvh;gap:8px}
+ #player-menu section{max-height:34dvh;gap:8px}
  body.stage-enabled #companion-chat.compact-call{bottom:10px;padding:10px 14px}
 }
 
@@ -44,3 +44,12 @@ body.stage-enabled:not(.acts-open):has(#companion-chat.compact-call){--right:0px
 @media(max-width:680px) and (orientation:portrait){
   body.stage-enabled:not(.acts-open):has(#companion-chat.compact-call){--view-h:calc(100dvh - var(--call-height,124px))}
 }
+
+#player-menu section .player-split{border-top:1px solid var(--daily-line);padding-top:12px}
+#player-menu .vocal-clock{align-items:center;gap:12px;font-variant-numeric:tabular-nums}
+#player-menu #vocal-seek{min-width:0;flex:1;padding:0;cursor:pointer}
+#vocal-options label{margin-top:10px}
+#vocal-badge{font:inherit;background:transparent;color:var(--daily-trim);border:0;cursor:pointer}
+.conversation-options{flex-wrap:wrap;row-gap:0}
+#player-menu #vocal-play:enabled{background:#f4b7b3;color:#39212c}
+#player-menu button:disabled{opacity:.48;cursor:default}

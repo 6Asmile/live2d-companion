@@ -1,4 +1,5 @@
-// The player is the only clock. Nothing here requests or decodes audio.
+import {mountVocalTrack} from './vocal-track.mjs';
+// QQ supplies only a clock. A separate browser-local player handles imported vocals.
 // Optional user timing marks are local and scoped to this attachment.
 export function mediaTime(snapshot,elapsed){
   if(snapshot?.state!=='playing'||elapsed<0||elapsed>1800)return null;
@@ -34,6 +35,7 @@ const demo=timeline([
 export function mountPlayer(){
   const $=id=>document.getElementById(id);
   const button=$('qq-follow'),note=$('qq-status'),file=$('qq-cues'),preview=$('qq-preview');
+  const vocal=mountVocalTrack({release:()=>end('已切换到演唱'),poseAt:sampleCues,readCues:timeline});
   let epoch=0,clock=null,at=0,timer,controller,marks=[],testing=false,active=false;
   function clear(){
     ++epoch;clearTimeout(timer);controller?.abort();clock=null;active=testing=false;
@@ -77,6 +79,7 @@ export function mountPlayer(){
   }
   async function follow(on,signal){
     if(!on){end();return true;}
+    vocal.pause();
     if(signal?.aborted)return false;
     clear();
     const stamp=epoch;
@@ -93,7 +96,7 @@ export function mountPlayer(){
   preview.onclick=()=>{
     manual();
     if(testing){end('已停止试演');return;}
-    clear();testing=true;at=performance.now();
+    vocal.pause();clear();testing=true;at=performance.now();
     note.textContent='8 秒无声试演 · 使用示例口型';preview.textContent='停止试演';
     $('player-menu').classList.add('following');
   };
@@ -107,10 +110,12 @@ export function mountPlayer(){
     }catch{if(stamp===epoch){marks=[];note.textContent='标记无效，请检查起止毫秒与重叠区间';}}
   };
   window.addEventListener('pagehide',()=>end());
-  window.addEventListener('avatar-loaded',()=>end('仅跟随播放进度'));
+  window.addEventListener('avatar-loaded',()=>{vocal.pause();end('仅跟随播放进度');});
   return {
+    vocal,
     get state(){return clock?.state||'stopped';},follow,
     tick(v){
+      if(vocal.tick(v))return;
       const elapsed=performance.now()-at;
       if(testing&&elapsed>=8000){end('试演结束');return;}
       const t=testing?elapsed:mediaTime(clock,elapsed);

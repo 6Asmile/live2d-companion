@@ -162,3 +162,8 @@ dialog p{font-size:12px;color:var(--text-dim);line-height:1.8;margin-bottom:18px
 
 #rtc-quality:empty{display:none}
 #rtc-quality{display:block;margin:.65rem 0;color:#e8d6ca;font-variant-numeric:tabular-nums;line-height:1.7;font-size:12px}
+
+.compare-voice{display:flex;align-items:center;gap:7px;margin:12px 0;font-size:12px;color:var(--text-dim)}
+.compare-voice span{margin-right:auto}
+.compare-voice button{font:inherit;background:#ffffff08;border:1px solid #ffffff1a;border-radius:9px;padding:7px 15px;color:var(--text-main);cursor:pointer}
+.compare-voice button:is(:hover,[aria-pressed=true]){background:#f2beb320;color:#ffd4c8;border-color:#ffcec25e}

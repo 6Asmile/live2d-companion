@@ -215,7 +215,7 @@ export class Speaker{
     await this.drain(serial);
   }
   async cloud(segments,serial,signal,voiceId,stream,options){
-    const lines=segments.map(({text,emotion})=>({text,emotion}));
+    const lines=segments.map(({text,emotion,intensity})=>({text,emotion,intensity}));
     const packets=stream||voicePackets('/api/studio/speech',{...options,segments:lines,confirm:true,voiceId},signal);
     let index=0,recording=[],samples=0;
     let workMs=0,batch=0;

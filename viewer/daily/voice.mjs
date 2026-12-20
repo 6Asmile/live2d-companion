@@ -251,13 +251,19 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
   $('decline').onclick=()=>$('consent').close();
   const settings=$('settings-dialog'),listen=$('gpt-test');
   const pairs=[...settings.querySelectorAll('[data-take]')];
+  const compare=[...settings.querySelectorAll('[data-dynamics]')];
   let sampleAbort=null;
-  const showPreview=()=>{listen.hidden=$('speech-provider').value!=='realtime'||$('online-option').disabled;};
+  const role=()=>$('speech-provider').value==='role';
+  const voiceLabel=()=>config()?.speechProvider==='role'?'本地角色配音':'GPT · AI 合成语音';
+  const showPreview=()=>{
+    listen.hidden=role()?$('role-option').disabled:$('speech-provider').value!=='realtime'||$('online-option').disabled;
+    if(!preview)listen.textContent=role()?'试听角色音色':'试听 GPT 配音';
+  };
   function endPreview(){
     if(!preview)return;
     sampleAbort?.abort();sampleAbort=null;
-    pairs.forEach(b=>b.setAttribute('aria-pressed','false'));
-    ++previewId;preview=false;voice.stop();playback(false);state('idle');listen.textContent='试听 GPT 配音';
+    [...pairs,...compare].forEach(b=>b.setAttribute('aria-pressed','false'));
+    ++previewId;preview=false;voice.stop();playback(false);state('idle');showPreview();
   }
   function suspend(){
     mic.suspend();endPreview();voice.stop();clearTurn();playback(false);pulse=null;
@@ -303,7 +309,7 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
     const abort=()=>voice.stop();
     signal.addEventListener('abort',abort,{once:true});
     try{
-      if(!replay)$('voice-detail').textContent='正在准备 GPT 配音…';
+      if(!replay)$('voice-detail').textContent=config()?.speechProvider==='role'?'正在准备本地角色配音…':'正在准备 GPT 配音…';
       const buffering=replay?'fast':config()?.buffering;
       const timing=replay?null:{sent,received};
       let audible=false,quietSince=0;
@@ -320,12 +326,12 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
           const ready=tick.active||performance.now()-quietSince<=240;
           if(ready!==audible){
             audible=ready;
-            $('voice-detail').textContent=ready?'GPT · AI 合成语音':'正在缓冲配音…';
+            $('voice-detail').textContent=ready?voiceLabel():'正在缓冲配音…';
           }
         }
-      },stream,{buffering,timing});
+      },stream,{buffering,timing,speechProvider:config()?.speechProvider});
       if(!signal.aborted&&!replay){
-        $('voice-detail').textContent='GPT · AI 合成语音';
+        $('voice-detail').textContent=voiceLabel();
         showTiming(timing,buffering);
       }
       return recording;
@@ -338,7 +344,7 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
     if(!mic.calling&&(voice.busy||preview))stop();
     showPreview();
   });
-  for(const key of ['speech-provider','model-provider','model-base','paid-speech','voice-id','narration','pace','tts-model','buffering','preview-line']){
+  for(const key of ['speech-provider','model-provider','model-base','paid-speech','voice-id','narration','pace','tts-model','buffering','preview-line','preview-mood','expression-level']){
     $(key).addEventListener('change',()=>{endPreview();showPreview();});
   }
   $('model-base').addEventListener('input',showPreview);
@@ -348,15 +354,16 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
   });
   listen.onclick=()=>audition(null);
   for(const button of pairs)button.onclick=()=>audition(button);
-  async function audition(button){
+  for(const control of compare)control.onclick=()=>audition(null,control);
+  async function audition(button,control){
     if(mic.calling){$('settings-error').textContent='请先挂断再试听朗读。';return;}
     if(preview){
-      const same=!button||button.getAttribute('aria-pressed')==='true';
+      const same=control?control.getAttribute('aria-pressed')==='true':!button||button.getAttribute('aria-pressed')==='true';
       endPreview();if(same)return;
     }
     const message=value=>$('settings-error').textContent=value;
     message('');
-    if(!button){
+    if(!button&&!role()){
       if(!official(config())){message('请先保存 OpenAI 官方接口和 API Key。');return;}
       if(!$('paid-speech').checked){message('试听会使用 API 额度，请先勾选在线朗读。');return;}
       if($('model-key').value||$('clear-key').checked){message('请先保存密钥变更，再试听。');return;}
@@ -371,14 +378,18 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
       packets=samplePackets(sampleAbort.signal,[{file:button.dataset.take}]);
     }
     listen.textContent='停止试听';state('thinking');
+    control?.setAttribute('aria-pressed','true');
+    const expressionLevel=control?.dataset.dynamics||$('expression-level').value;
+    const emotion=button?'happy':$('preview-mood').value;
     const segments=[{text:(!button&&$('preview-line').value.trim())||'嗨，你回来啦。今天过得怎么样？',
-      emotion:'happy',intensity:.55,gesture:'none'}];
-    const turn=new SpokenTurn(director,segments,()=>showState('speaking','happy'));
+      emotion,intensity:.55,gesture:'none'}];
+    const turn=new SpokenTurn(director,segments.map(s=>({...s,intensity:button?s.intensity:
+      ({subtle:.34,balanced:.55,expressive:.74})[expressionLevel]})),()=>showState('speaking',emotion));
     try{
       await voice.speak(segments,$('voice-id').value,tick=>{
         if(previewId!==id)return;
         turn.frame(tick);playback(tick.active&&turn.started,tick.t);
-      },packets,{ttsModel:$('tts-model').value.trim()||'gpt-realtime-2.1-mini',narration:$('narration').value,
+      },packets,{expressionLevel,speechProvider:$('speech-provider').value,ttsModel:$('tts-model').value.trim()||'gpt-realtime-2.1-mini',narration:$('narration').value,
         pace:$('pace').value,buffering:$('buffering').value});
     }catch(e){
       if(previewId===id&&e.name!=='AbortError')message(e.message);

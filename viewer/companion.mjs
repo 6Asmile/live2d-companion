@@ -1,3 +1,4 @@
+import {mountCharacterCall} from './daily/character-call.mjs';
 import {mountPlayer} from './daily/accompaniment.mjs';
 import {setupAnswers,followLog} from './daily/answers.mjs';
 import {mountDiagnostics,trace,resetTrace} from './daily/diagnostics.mjs';
@@ -19,7 +20,7 @@ import {ConversationDirector,normalizeSegments} from './conversation-director.mj
 const $=id=>document.getElementById(id);
 const labels={idle:'在这里陪你',listening:'我在听',thinking:'让我想一想',speaking:'正在回应'};
 const moods={neutral:'平静',happy:'开心',caring:'关切',sad:'低落',curious:'好奇',surprised:'惊讶',shy:'害羞'};
-let dailyVoice,connectionState, director,config,busy=false,turn=0,controller,activeAudio,activeReply,history=[];
+let dailyVoice,characterCall,connectionState, director,config,busy=false,turn=0,controller,activeAudio,activeReply,history=[];
 let failedDraft=null,performanceTurn=null,readFrame=null;
 let voiceEnabled=localStorage.getItem('companion-voice')!=='off';
 const root=$('companion-chat');
@@ -28,7 +29,7 @@ const replay=new Replay($('speech-replay'),$('voice-detail'),$('daily-voice-note
 let replayState=-1;
 
 function refreshReplay(){
-  const enabled=voiceEnabled&&!dailyVoice?.capturing;
+  const enabled=voiceEnabled&&!dailyVoice?.capturing&&!characterCall?.active;
   const key=(enabled?1:0)|(busy?2:0)|(replay.playing?4:0)|(replay.last?8:0);
   if(replayState===key)return;
   replayState=key;
@@ -55,6 +56,8 @@ function message(role,text){
 function stop({manual=false,annotate=true,preserveStage=false}={}){
   if(!preserveStage)cancelPerformance();
   dailyVoice?.suspend();
+  if(busy&&!replay.playing&&config?.speechProvider==='role')
+    $('voice-detail').textContent='本地角色配音';
   if(busy&&!replay.playing&&config?.speechProvider==='realtime')
     $('voice-detail').textContent='在线 AI 合成语音';
   replay.end();
@@ -254,23 +257,23 @@ async function replaySpeech(){
     }
   }
 }
-async function send(text){
+async function send(text,fromCall=false){
   text=text.trim();if(!text)return;
-  if(dailyVoice?.calling){$('chat-error').textContent='通话中，挂断后可发送文字。草稿已保留。';return;}
+  if(dailyVoice?.calling||characterCall?.active&&!fromCall){$('chat-error').textContent='通话中，挂断后可发送文字。草稿已保留。';return;}
   stop({preserveStage:true});const id=turn;controller=new AbortController();const signal=controller.signal;
-  if(voiceEnabled&&config?.speechProvider==='realtime')dailyVoice?.prepare();
+  if(voiceEnabled&&['role','realtime'].includes(config?.speechProvider))dailyVoice?.prepare();
   // Reuse the bubble when retrying the exact unanswered line. Only
   // acknowledged turns enter model history. No automatic, billable retry.
   const content=failedDraft?.text===text&&failedDraft.content.isConnected?
     failedDraft.content:message('user',text);
   content.parentNode.classList.remove('unanswered');
   failedDraft=null;updateRecovery();delete $('chat-error').dataset.kind;
-  busy=true;$('stop-reply').disabled=false;$('chat-error').textContent='';$('chat-input').value='';state('thinking');
+  busy=true;$('stop-reply').disabled=false;$('chat-error').textContent='';if(!fromCall)$('chat-input').value='';state('thinking');
   root.dataset.turn=String(id);
   const payload={text,history:history.slice(-12)};
   const sent=performance.now();
   const usePi=config?.chatEngine==='pi'&&config.provider==='openai';
-  const narrated=voiceEnabled&&config?.speechProvider==='realtime'&&config.spokenReply;
+  const narrated=voiceEnabled&&config?.speechProvider==='realtime'&&config.spokenReply&&window.dailyPlayer?.vocal?.state==='empty';
   const stream=!narrated?null:usePi?piPackets(payload,signal,{spoken:true}):
     voicePackets('/api/studio/dialogue',{...payload,confirm:true},signal);
   try{
@@ -295,6 +298,9 @@ async function send(text){
     history=history.slice(-12);
     followLog();
     window.avatar.refocus();
+    if(window.dailyPlayer?.vocal?.state==='playing'){
+      director.finish();state('idle');return;
+    }
     segments[0].requested=answer.requested===true;
     const show=(i,s)=>{
       lines.forEach((line,j)=>line.classList.toggle('current-sentence',j===i));
@@ -304,13 +310,13 @@ async function send(text){
     const spoken=performanceTurn=new SpokenTurn(director,segments,show);
     if(voiceEnabled)await window.avatar.performancePlayer?.beforeSpeech(signal);
     if(signal.aborted||id!==turn)return;
-    if(voiceEnabled&&config?.speechProvider==='realtime'){
+    if(voiceEnabled&&['role','realtime'].includes(config?.speechProvider)){
       try{
         const packets=await dailyVoice.speak(segments,signal,spoken,stream,{sent,received});
         if(!signal.aborted&&id===turn)replay.last=packets?{segments,lines,packets}:null;
       }catch(e){
         if(signal.aborted||e.name==='AbortError')throw e;
-        $('chat-error').textContent='GPT 配音未完成。'+e.message;
+        $('chat-error').textContent=(config?.speechProvider==='role'?'本地配音未完成。':'GPT 配音未完成。')+e.message;
         $('voice-detail').textContent='可在模型与语音中切换音色';
         if(window.avatar?.stage?.action?.source==='conversation')window.avatar.stage.stopGesture();
       }
@@ -363,6 +369,8 @@ function init(){
   window.dailyPlayer=mountPlayer();
   director=new ConversationDirector(window.avatar);
   dailyVoice=mountDailyVoice({director,config:()=>config,state,showState,say:message,stop:()=>stop()});
+  characterCall=mountCharacterCall({config:()=>config,stop,send,state,
+    isVoiced:()=>voiceEnabled,occupied:()=>dailyVoice.capturing||busy});
   // Sample before the rig sub-steps, in the same frame as drawing the lips.
   window.avatar.tickSpeech=()=>{
     window.dailyPlayer.tick(window.avatar);

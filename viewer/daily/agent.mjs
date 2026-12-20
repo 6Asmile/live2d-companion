@@ -137,7 +137,7 @@ export async function piReply(payload,signal,delegated=false,options={}){
 // turn, even when Live has already started speaking independently.
 const completed={
   search_web:'已显示查证结果和来源',show_card:'已在对话中展示卡片',demonstrate:'已完成演示',
-  set_accessory:'已调整首饰',follow_player:'已调整无声跟随',
+  set_accessory:'已调整首饰',vocal_control:'已调整演唱',follow_player:'已调整无声跟随',
   change_scene:'已换景',read_scene:'已查看状态',focus_object:'已看向物件',use_object:'已操作物件',set_light:'已调光',
   set_view:'已调整镜头',set_facing:'已转身',set_expression:'已切换表情',release_expression:'已放松表情',
   play_gesture:'已做动作',play_sequence:'已完成表演',stop_performance:'已停止表演',set_outfit:'已换装',
@@ -167,6 +167,7 @@ function controlLabel(attr,id){
 function confirmed(result){
   const label=completed[result.tool];
   if(result.tool==='search_web')return [label,result.summary].filter(Boolean).join('。');
+  if(result.tool==='vocal_control')return ({play:'正在演唱',pause:'演唱已暂停',stop:'演唱已停止'})[result.target];
   if(result.tool==='follow_player')return result.target==='stop'?'已停止跟随':'已连接 QQ 音乐，跟随播放进度';
   if(result.tool==='set_accessory')return result.jewels?'已戴上首饰':'已收起首饰';
   if(result.tool==='end_call')return '已安排在回答结束后挂断';

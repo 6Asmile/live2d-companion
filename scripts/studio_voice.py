@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import http.client
 import json
+import math
 import secrets
 import select
 import socket
@@ -161,19 +162,53 @@ def voice_error(event):
     return ServiceError('在线配音未完成，请检查语音模型权限或切换本机音色。', 'speech_provider')
 
 
-def speech_lines(value):
+def expression_gain(config):
+    return {'subtle':.62,'balanced':1.,'expressive':1.35}.get(config.get('expressionLevel'),1.)
+
+
+def strength(value, gain=1.0):
+    if type(value) not in (int,float) or not -1e6 <= value <= 1e6 or not math.isfinite(value):
+        value=.5
+    return max(.15,min(.85,value*gain))
+
+
+def delivery_for(mood,amount,previous=None):
+    """Trusted style instructions only. Never interpolate user or model text."""
+    if not isinstance(mood,str) or mood not in DELIVERY:
+        return ''
+    level=strength(amount)
+    style=('语气克制，把情绪留在句尾，重音很轻。' if level<.32 else
+           '轻柔地带出情绪，只有一个轻重音。' if level<.47 else
+           '自然交谈，随着语义调整轻重。' if level<.62 else
+           '情绪清晰，重点词稍拉长，再放松。' if level<.76 else
+           '情绪饱满，拉开轻重和快慢的反差，保持原有音色，不喊叫。')
+    if previous and previous[0] in DELIVERY:
+        prior=previous[1]
+        if previous[0]!=mood:
+            style=('从上一句的语气自然转过来，转折前稍作停顿。'+style)
+        elif abs(prior-level)>.12:
+            style=('接着前一句，语气渐强。' if prior<level else '接着前一句，慢慢放松。')+style
+        else:
+            style='延续上一句的语气，避免重新起腔。'+style
+    return DELIVERY[mood]+style
+
+
+def speech_lines(value, gain=1.0):
     """Validate all segments before opening a billable connection."""
     if isinstance(value, str):
         value = [{'text': value}]
     if not isinstance(value, list) or not 1 <= len(value) <= 6:
         raise ValueError('每次配音需要 1–6 段台词。')
     lines = []
+    previous=None
     for item in value:
         text = item.get('text') if isinstance(item, dict) else None
         if not isinstance(text, str) or not 1 <= len(text.strip()) <= 350:
             raise ValueError('每段配音需要 1–350 字。')
         mood = item.get('emotion')
-        lines.append((text.strip(), DELIVERY.get(mood, '') if isinstance(mood, str) else ''))
+        level=strength(item.get('intensity'),gain)
+        lines.append((text.strip(),delivery_for(mood,level,previous)))
+        previous=(mood,level) if isinstance(mood,str) else None
     if sum(len(t) for t, _ in lines) > 1800:
         raise ValueError('每次配音最多 1800 字。')
     return lines
@@ -291,7 +326,17 @@ def speak_lines(sock, lines, indexed, connected, config=None):
 
 
 def pcm_chunks(config, text, voice_id, connected=lambda: True):
-    lines = speech_lines(text)
+    lines = speech_lines(text,expression_gain(config))
+    if config.get('speechProvider') == 'role':
+        from role_voice import worker
+        entries = text if isinstance(text, list) else [{}]
+        prefs = speech_preferences(config)
+        tasks = [dict(text=line, direction=direction, mood=entry.get('emotion'),
+                      amount=strength(entry.get('intensity'), expression_gain(config)),
+                      style=prefs['narration'], pace=prefs['pace'])
+                 for (line, direction), entry in zip(lines, entries)]
+        yield from worker.render(tasks, voice_id, isinstance(text, list), connected)
+        return
     sock = prepare_voice(config, voice_id)
     try:
         yield from speak_lines(sock, lines, isinstance(text, list), connected, config)
@@ -328,7 +373,7 @@ def with_voice(config, packets, connected):
             if 'answer' not in event:
                 yield event
                 continue
-            lines = speech_lines(event['answer']['segments'])
+            lines = speech_lines(event['answer']['segments'],expression_gain(config))
             yield event
             if connected():
                 yield from speak_lines(job.result(), lines, True, connected, config)
@@ -445,6 +490,13 @@ def handle_studio_voice(handler):
         if handler.path == '/api/studio/speech':
             lines = data.get('segments', data.get('text'))
             cfg = scoped_config(handler)
+            # Preview may opt into local synthesis before saving. A failed local
+            # voice never falls through to an online provider.
+            source = data.get('speechProvider', cfg.get('speechProvider'))
+            if source == 'role':
+                cfg['speechProvider'] = 'role'
+            elif source == 'realtime' and cfg.get('speechProvider') == 'role':
+                cfg['speechProvider'] = 'realtime'
             cfg.update(speech_preferences(data, cfg))
             stream_reply(handler, pcm_chunks(cfg, lines, data.get('voiceId'),
                                              lambda: still_listening(handler.connection)))
