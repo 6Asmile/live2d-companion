@@ -170,7 +170,10 @@
     // Broaden the pigment hand-off only inside the solid top of the
     // crown. The thin, separated tips keep their own sharper outline.
     const blend=.012*(1-ramp(h,291,353));
-    const comb=.009*bang*ramp(h,242,297);
+    // In the narrow 45–52° exchange the original fade traverses a
+    // parting in a single frame. Spread the two OUTER edges along the
+    // fringe, keeping the inner overlap and fine tips opaque.
+    const comb=bang*(.009*ramp(h,242,297)+.014*ramp(h,265,296)*(1-ramp(h,380,422)));
     return sign>0?join*ramp(turn.t,edge-.014-blend-comb,edge+.001-blend):1-ramp(turn.t,edge-.004-blend,edge+.012+blend+comb);
   }
   const shader=`
@@ -242,7 +245,8 @@
     float edge=.18+.224*smoothstep(-187.,178.,alongHair);
     float t=abs(u_profileSweep.w);
     float blend=.012*(1.-smoothstep(291.,353.,h));
-    float comb=.009*bang*smoothstep(242.,297.,h);
+    float comb=bang*(.009*smoothstep(242.,297.,h)
+      +.014*smoothstep(265.,296.,h)*(1.-smoothstep(380.,422.,h)));
     return u_profileSweep.w>0. ? smoothstep(edge-.014-blend-comb,edge+.001-blend,t)
                                 : 1.-smoothstep(edge-.004-blend,edge+.012+blend+comb,t);
   }`;

@@ -97,7 +97,11 @@
       const a=this.face,manual=viewer.manualOverride;
       // Let both manual and spoken reactions settle through the same
       // light response. Re-drawing a pose never advances the pupil.
-      const target=pupilTarget(viewer.conversation?.emotion??viewer.activeExpr);
+      // Idle conversation state can remain mounted while the drawer or a
+      // timed command owns the eyes. Follow the visible face in that case.
+      const tone=viewer.stageExpression?.name??(viewer.conversation?.state==='idle'&&
+        viewer.activeExpr!=='conversation'?viewer.activeExpr:viewer.conversation?.emotion??viewer.activeExpr);
+      const target=pupilTarget(tone);
       this.pupilBias+=(target-this.pupilBias)*-Math.expm1(-dt*6.7);
       st.pupilBias=this.pupilBias;
       // Follow the broad phrase envelope of the already playing speech.
@@ -108,7 +112,6 @@
       const rise=clamp(this.syllable-this.phrase)*.47;
       const pause=clamp(this.phrase-this.syllable)*.53;
       const beat=(viewer.conversation?.prosody?.beat||0)*(viewer.stage?.quiet?.15:1);
-      const tone=viewer.conversation?.emotion;
       const pitch=(viewer.conversation?.prosody?.pitch||0)*(viewer.stage?.quiet?.15:1);
       const lift=beat*(tone==='curious'?.19:tone==='surprised'?.15:.084)+pitch*.22;
       if(!manual?.has('brow')){

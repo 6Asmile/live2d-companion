@@ -298,3 +298,24 @@ test('a mid-forearm grab follows a shorter arc than the palm without snapping ac
     }
   }
 });
+
+test('a manual wrist and an opposite single-arm gesture can coexist without giving up the grip',()=>{
+  for(const side of ids){
+    const {stage,arm,advance}=actor('front',side,60),other=side==='L'?'R':'L';
+    const c=press(stage,'hand',side);
+    stage.viewer.contact=c;
+    c.dx=arm.sign*.04;c.dy=-.033;
+    for(let i=0;i<50;i++)advance(1,c);
+    const start=arm.palm.slice();
+    assert.equal(stage.gesture('wave',side,'conversation'),false);
+    assert.equal(stage.gesture('cheer',other,'conversation'),false);
+    assert.equal(stage.gesture('wave',other,'conversation'),true);
+    for(let i=0;i<60;i++){
+      advance(1,c);checkBones(arm,side);
+      assert.ok(dist(arm.palm,start)<20);
+    }
+    assert.equal(stage.action?.name,'wave');
+    assert.equal(stage.action.side,other);
+    assert.ok(stage.action.weight>.8);
+  }
+});

@@ -767,3 +767,22 @@ test('an extended arm does not move the reference plate and a lifted foot casts 
   assert.ok(off.opacity<on.opacity*.2&&off.rx>on.rx&&off.ry>on.ry);
   assert.ok(toe.opacity<on.opacity&&toe.rx<on.rx);
 });
+
+test('a slow turn through the front fringe has no abrupt exposure jump on either side',()=>{
+  for(const dir of [-1,1]){
+    const previous=new Map();
+    for(let yaw=45;yaw<=52;yaw+=.25){
+      const p=pose(dir*(yaw-27)/63);
+      for(let d=5;d<=115;d+=5)for(let h=296;h<=378;h+=3){
+        const pt=[];
+        Profile.point(p,514+d*dir,h,pt,0);
+        const a=Profile.visible(p.sweep,{id:'front_hair'},...pt);
+        const b=Profile.visible(p.sweep,{profile:'cap'},...pt);
+        const k=d*1000+h,prev=previous.get(k);
+        if(prev)assert.ok(Math.max(Math.abs(a-prev[0]),Math.abs(b-prev[1]))<.2);
+        assert.ok(1-(1-a)*(1-b)>.999);
+        previous.set(k,[a,b]);
+      }
+    }
+  }
+});

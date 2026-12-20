@@ -1,17 +1,28 @@
 import {GESTURES} from '../conversation-director.mjs';
-// Anchors are in the unprojected room illustration, never the avatar atlas.
-const spots={
-  atelier:{window:[.136,.338,.08,.238],telescope:[.278,.625,.057,.061],book:[.23,.709,.066,.026]},
-  observatory:{moon:[.319,.146,.042,.054],telescope:[.192,.59,.087,.068]},
-  rain_study:{window:[.134,.34,.079,.22],book:[.229,.709,.063,.032]},
-  conservatory:{window:[.214,.45,.16,.23]}
-};
+// These hit areas use the original plate's UV coordinates. The same
+// catalog is read by Pi when planning steps in a not-yet-visible scene.
+import spots from './scene-catalog.json' with {type:'json'};
 const labels={window:'窗外',telescope:'望远镜',moon:'月亮',book:'桌上的书'};
 const $=id=>document.getElementById(id);
 const scene=()=>$('app').dataset.environment||'plain';
 const rig=()=>window.avatar;
 const revision=()=>(window.DailyPanel?.roomRevision||0)+localRevision;
 let localRevision=0,activePerformance=null;
+// Local revisions survive object spread by the agent but stay out of the
+// JSON sent to the model. Moving a camera never claims an arm or a smile.
+const controls=Symbol('manual control revisions');
+const changed=Object.create(null);
+const domains={
+  set_view:'view',set_expression:'expression',release_expression:'expression',
+  set_facing:'facing',set_outfit:'outfit',play_gesture:'gesture',focus_object:'focus',
+  change_scene:'scene',set_light:'light'
+};
+function displaced(step,stamp){
+  if(!stamp)return false;
+  const drift=key=>changed[key]!==stamp[key];
+  return drift(domains[step.tool])||step.tool==='play_gesture'&&
+    step.expression&&step.expression!=='none'&&drift('expression');
+}
 const slots={set_view:'views',set_facing:'facings',set_expression:'expressions',set_outfit:'outfits',
   change_scene:'scenes',set_light:'lights',play_gesture:'gestures'};
 const head=name=>name==='nod'||name==='tilt';
@@ -34,7 +45,7 @@ function stopCommand(v){
   if(v?.conversationGesture?.source==='command')v.conversationGesture=null;
 }
 export function cancelPerformance(){
-  activePerformance?.abort();
+  activePerformance?.withdraw();
   activePerformance=null;
   const v=rig();
   stopCommand(v);
@@ -44,7 +55,7 @@ export function roomState(){
   const v=rig(),s=v?.stage,p=s?.performance,action=v?.conversationGesture||s?.action;
   const mood=v?.conversation?.emotion;
   const preset=({neutral:'normal',happy:'joy',caring:'concerned'})[mood]||mood||'normal';
-  return {scene:scene(),light:p?.light,objects:Object.keys(spots[scene()]||{}),revision:revision(),
+  return {[controls]:{...changed},scene:scene(),light:p?.light,objects:Object.keys(spots[scene()]||{}),revision:revision(),
     view:v?.cameraMode,viewLocked:!!s?.settings?.viewLocked,facing:s?.stance?.aim,mood,
     gestureSide:action?.side==='L'?'right':action?.side==='R'?'left':'auto',
     gestureProgress:action?.duration?Math.max(0,Math.min(100,Math.round(action.t*100/action.duration))):0,
@@ -65,7 +76,7 @@ export function target(name){
   return project(img.getBoundingClientRect(),img.naturalWidth/img.naturalHeight,css.objectFit,
     css.objectPosition.split(' ').map(x=>parseFloat(x)/100),spot);
 }
-function focus(name){
+export function focus(name){
   const pos=target(name),v=rig();
   if(!pos||v.contact||v.pointer.leftDown||v.stage?.quiet)return false;
   const {u,v:y}=v.screenToCharUV(pos.x,pos.y);
@@ -86,20 +97,37 @@ export function mountRoom(){
   let press=null;
   // A direct manipulation wins even when Pi is still deciding, before an
   // actual command exists. Never synthesize DOM clicks from an agent.
-  function manual(){
-    localRevision++;
-    cancelPerformance();
+  function manual(scope){
+    if(!scope){
+      localRevision++;
+      cancelPerformance();
+      return;
+    }
+    changed[scope]=(changed[scope]||0)+1;
+    if(scope==='scene')localRevision++;
+    if(scope==='focus')rig().roomInterest=null;
+    if(scope==='gesture')rig().conversationGesture=null;
   }
-  window.addEventListener('avatar-manual-control',manual);
-  window.addEventListener('avatar-loaded',manual);
+  window.addEventListener('avatar-manual-control',e=>manual(e.detail?.scope));
+  window.addEventListener('avatar-loaded',()=>manual());
+  const actions=[
+    ['#daily-reset,[data-cue]',null],
+    ['button[data-view],#btn-reset-view,#btn-camera-mode','view'],
+    ['button[data-facing]','facing'],['button[data-gesture],#stop-gesture','gesture'],
+    ['button[data-scene],#btn-bg','scene'],['button[data-lamp]','light'],
+    ['button[data-object]','focus'],['button[data-outfit]','outfit']
+  ];
   document.addEventListener('click',e=>{
-    if(e.target.closest('button[data-view],button[data-facing],button[data-gesture],button[data-scene],button[data-lamp],button[data-object],button[data-cue],button[data-outfit],#stop-gesture,#daily-reset,#btn-reset-view'))manual();
+    for(const [selector,scope] of actions)if(e.target.closest(selector)){manual(scope);break;}
   },true);
   document.addEventListener('change',e=>{
-    if(e.target.closest('#stage-reduced,#match-scene,#daily-viewLocked,#daily-hold,#daily-slots,#base-only,#fit-check'))manual();
+    if(e.target.closest('#stage-reduced'))manual();
+    else if(e.target.closest('#match-scene'))manual('light');
+    else if(e.target.closest('#daily-viewLocked'))manual('view');
+    else if(e.target.closest('#daily-hold'))manual('gesture');
+    else if(e.target.closest('#daily-slots,#base-only,#fit-check'))manual('outfit');
   },true);
-  canvas.addEventListener('pointerdown',manual,{capture:true,passive:true});
-  canvas.addEventListener('wheel',manual,{passive:true});
+  canvas.addEventListener('wheel',()=>manual('view'),{passive:true});
 
   function refresh(){
     rig().roomInterest=null;
@@ -114,7 +142,16 @@ export function mountRoom(){
   refresh();
   canvas.addEventListener('pointerdown',e=>{
     press=null;
-    if(e.button!==0||rig().contact||rig().pointer.dragMode!=='move_char')return;
+    const v=rig(),c=v.contact;
+    if(e.button===2||v.pointer.dragMode==='move_char')manual('view');
+    if(e.button!==0)return;
+    if(c){
+      if(['crown','cheek','head'].includes(c.part)){
+        manual('facing');manual('focus');
+      }
+      return;
+    }
+    if(v.pointer.dragMode!=='move_char')return;
     for(const key of roomState().objects){
       const p=target(key);
       if(!p||Math.hypot((e.clientX-p.x)/p.rx,(e.clientY-p.y)/p.ry)>1)continue;
@@ -127,7 +164,11 @@ export function mountRoom(){
   canvas.addEventListener('pointercancel',()=>{press=null;});
   canvas.addEventListener('pointerup',e=>{
     const p=press;press=null;
-    if(p&&p.id===e.pointerId&&scene()===p.room)queueMicrotask(()=>focus(p.key));
+    if(p&&p.id===e.pointerId&&scene()===p.room)queueMicrotask(()=>{
+      if(scene()!==p.room)return;
+      focus(p.key);
+      if(p.key==='book'&&rig()?.stage?.daily)window.DailyDrawer?.select('lighting','reading');
+    });
   });
 }
 
@@ -135,25 +176,56 @@ export function mountRoom(){
 // changed layer has been seen by the running renderer, not on dispatch.
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const fail=reason=>{throw Object.assign(Error(reason),{reason});};
-function check(item,caps,nested=false){
+// Preflight the entire sequence before changing a single visible layer.
+// Each step sees the destination of its predecessor. At playback we check
+// once more against the plate and controls that actually reached the screen.
+function check(item,caps,state,nested=false){
   const {tool,target,expression,durationMs=0,side='auto',hold=false}=item||{};
   if(!Number.isInteger(durationMs)||durationMs<0||durationMs>20000||
      typeof hold!=='boolean'||!['left','right','auto'].includes(side))fail('invalid');
+  if(durationMs&&tool!=='set_expression'&&tool!=='play_gesture')fail('invalid');
+  state.total+=durationMs;
+  if(state.total>22000)fail('invalid');
   if(tool==='play_sequence'){
     if(nested||!Array.isArray(item.steps)||!item.steps.length||item.steps.length>8)fail('invalid');
-    for(const child of item.steps)check(child,caps,true);
-  }else if(tool==='set_expression'&&target==='all'){
+    for(const child of item.steps){
+      state.step++;
+      check(child,caps,state,true);
+    }
+    return;
+  }
+  if(tool==='set_expression'&&target==='all'){
     if(nested||!caps.expressions.length)fail('invalid');
   }else if(tool==='focus_object'){
-    if(!Object.hasOwn(labels,target))fail('unsupported');
+    if(!Object.hasOwn(labels,target)||!Object.hasOwn(spots[state.scene]||{},target))fail('unsupported');
   }else if(!['release_expression','stop_performance'].includes(tool)){
     if(!Object.hasOwn(slots,tool)||!caps[slots[tool]].includes(target))fail('unsupported');
     if(expression&&expression!=='none'&&!caps.expressions.includes(expression))fail('unsupported');
   }
+  if(displaced(item,state.stamp))fail('interrupted');
+  if(tool==='change_scene')state.scene=target;
+  const before=state.view;
+  const gesture=tool==='play_gesture',paired=gesture&&expression&&expression!=='none';
+  const face=tool==='set_expression'||tool==='set_facing'||gesture&&(paired||head(target));
+  if(face&&['hands','feet','fabric'].includes(state.view))state.view='bust';
+  if(tool==='set_view')state.view=target;
+  if(tool==='set_outfit'&&!['bust','fabric','full'].includes(state.view))state.view='full';
+  if(gesture&&!head(target)){
+    const feet=window.DailyMotion?.catalog[target]?.group==='feet';
+    if(feet&&!['feet','full'].includes(state.view)||!feet&&state.view==='feet')state.view='full';
+    else if(!feet&&state.view==='portrait')state.view='bust';
+  }
+  if(before!==state.view){
+    if(state.locked)fail('view_locked');
+    if(state.stamp&&state.stamp.view!==changed.view)fail('interrupted');
+  }
 }
 
 class PerformanceRun{
-  constructor(signal){
+  constructor(signal,steps,stamp){
+    this.steps=steps;
+    this.stamp=stamp;
+    this.index=0;
     this.signal=signal;
     this.v=rig();
     this.stage=this.v?.stage;
@@ -164,7 +236,15 @@ class PerformanceRun{
   ensure(){
     if(this.signal?.aborted||this.controller.signal.aborted)fail('interrupted');
     if(this.epoch!==revision()||this.v!==rig()||this.stage!==this.v?.stage)fail('stale');
+    for(let i=this.index;i<this.steps.length;i++)if(displaced(this.steps[i],this.stamp))fail('interrupted');
     if(performance.now()>this.deadline)fail('timeout');
+  }
+  withdraw(){
+    this.controller.abort();
+    // A late timer or an interrupted step may release only what it started.
+    if(this.gestureOwner&&this.gestureOwner===this.stage.action)this.stage.stopGesture();
+    if(this.gestureOwner&&this.gestureOwner===this.v.conversationGesture)this.v.conversationGesture=null;
+    if(this.faceOwner&&this.faceOwner===this.v.stageExpression)this.v.releaseStageExpression();
   }
   async wait(test,timeout=2400){
     const limit=performance.now()+timeout;
@@ -210,12 +290,16 @@ class PerformanceRun{
     const v=this.v;
     await this.faceInFrame();
     if(!v.showStageExpression(name,hold))fail('unsupported');
-    const current=v.stageExpression;
+    const current=this.faceOwner=v.stageExpression;
     await this.shown(()=>current===v.stageExpression&&v.activeExpr===name,225);
     if(sequence){
-      const end=performance.now()+ms;
-      await this.wait(()=>performance.now()>=end,ms+250);
-      if(!hold&&v.stageExpression===current)v.releaseStageExpression();
+      const duration=ms||750,end=performance.now()+duration;
+      await this.wait(()=>{
+        if(v.stageExpression!==current)fail('interrupted');
+        return performance.now()>=end;
+      },duration+250);
+      if(!hold||ms)v.releaseStageExpression();
+      this.faceOwner=null;
     }else if(!hold||ms){
       setTimeout(()=>{if(v.stageExpression===current)v.releaseStageExpression();},ms||2600);
     }
@@ -225,8 +309,10 @@ class PerformanceRun{
     const v=this.v,s=this.stage;
     const paired=expression&&expression!=='none';
     if(s.quiet)fail('quiet');
-    if(v.contact||v.pointer?.leftDown||s.motion?.active||s.performance?.cue||
-       s.action&&!['command','conversation','idle'].includes(s.action.source))fail('busy');
+    const actual=side==='right'?'L':side==='left'?'R':s.settings?.side||'R';
+    const busy=()=>((v.contact||v.pointer?.leftDown)&&!s.canShareContact?.(name,actual,v.contact))||
+      s.motion?.active||s.performance?.cue||s.action&&!['command','conversation','idle'].includes(s.action.source);
+    if(busy())fail('busy');
     if(head(name))await this.faceInFrame();
     else if(paired&&window.DailyMotion?.catalog[name]?.group==='feet'&&v.cameraMode==='feet')await this.view('full');
     else {
@@ -235,18 +321,17 @@ class PerformanceRun{
     }
     if(!head(name)&&v.canvas)await this.shown(()=>Math.abs(v.cam.zoom-v.camTarget.zoom)<.045,20);
     this.ensure();
-    if(v.contact||v.pointer?.leftDown||s.action&&!['command','conversation','idle'].includes(s.action.source))fail('busy');
+    if(busy())fail('busy');
     stopCommand(v);
     if(s.action?.source==='conversation')s.stopGesture();
     v.conversationGesture=null;
-    const actual=side==='right'?'L':side==='left'?'R':s.settings?.side||'R';
     const timed=ms>0;
     if(!v.playConversationGesture(name,.76,1.25,0,null,{side:actual,hold:hold||timed}))fail('busy');
-    const current=head(name)?v.conversationGesture:s.action;
+    const current=this.gestureOwner=head(name)?v.conversationGesture:s.action;
     if(!current&&!v.canvas)return;
     if(!current)fail('not_visible');
     if(paired&&!v.showStageExpression(expression,hold))fail('unsupported');
-    const face=paired&&v.stageExpression;
+    const face=this.faceOwner=paired&&v.stageExpression;
     const still=()=>current===(head(name)?v.conversationGesture:s.action);
     const release=()=>{
       current.hold=false;
@@ -261,11 +346,16 @@ class PerformanceRun{
         const end=performance.now()+(ms||850);
         await this.wait(()=>performance.now()>=end,ms+1100);
         if(!still())fail('interrupted');
-        if(hold&&!ms)return;
+        if(hold&&!ms){
+          this.gestureOwner=this.faceOwner=null;
+          return;
+        }
         current.hold=false;
       }
       await this.wait(()=>!still(),Math.max(3800,2300*current.duration));
+      if(current.interrupted)fail('interrupted');
       if(face&&v.stageExpression===face)v.releaseStageExpression();
+      this.gestureOwner=this.faceOwner=null;
     }else if(timed||paired&&!hold){
       setTimeout(release,ms||current.duration*1000);
     }
@@ -274,6 +364,7 @@ class PerformanceRun{
     const {tool,target:name}=item;
     const v=this.v,s=this.stage,p=window.DailyPanel;
     this.ensure();
+    check(item,abilities(v),{scene:scene(),view:v.cameraMode,locked:s.settings?.viewLocked,total:0,stamp:this.stamp},sequence);
     switch(tool){
       case 'set_view': return this.view(name);
       case 'set_facing':
@@ -281,7 +372,7 @@ class PerformanceRun{
         p.facing(name);
         return this.shown(()=>s.stance.aim===name&&Math.abs(s.stance.yaw-window.DailyStance.directions[name])<2);
       case 'set_expression':
-        return this.expression(name,item.hold,item.durationMs||(sequence?750:0),sequence);
+        return this.expression(name,item.hold,item.durationMs||0,sequence);
       case 'release_expression':
         v.releaseStageExpression();
         return this.shown(()=>!v.stageExpression);
@@ -316,19 +407,24 @@ export async function applyTool(item,snapshot,signal,onProgress){
   if(signal?.aborted||revision()!==snapshot.revision||scene()!==snapshot.scene)return result(false,'stale');
   if(item.tool==='read_scene')return result(true);
   const caps=abilities(rig());
+  const plan={scene:scene(),view:rig()?.cameraMode,locked:rig()?.stage?.settings?.viewLocked,
+    stamp:snapshot[controls]||{...changed},total:0,step:0};
   const all=item.tool==='set_expression'&&item.target==='all';
   const sequence=all||item.tool==='play_sequence';
   let run;
   try{
     if(!rig()?.stage?.daily)fail('unsupported');
-    if(rig().stage.quiet&&(sequence||item.tool==='play_gesture'))fail('quiet');
-    check(item,caps);
-    if(activePerformance)cancelPerformance();
-    run=new PerformanceRun(signal);
-    activePerformance=run.controller;
+    const staticPlan=item.tool==='play_sequence'&&Array.isArray(item.steps)&&
+      item.steps.every(s=>['change_scene','set_view','set_light','set_outfit'].includes(s?.tool));
+    if(rig().stage.quiet&&((sequence&&!staticPlan)||item.tool==='play_gesture'))fail('quiet');
+    check(item,caps,plan);
     const steps=all?caps.expressions.map(target=>({tool:'set_expression',target,durationMs:525})):
       sequence?item.steps:[item];
+    activePerformance?.withdraw();
+    run=new PerformanceRun(signal,steps,plan.stamp);
+    activePerformance=run;
     for(const step of steps){
+      run.index=done;
       run.ensure();
       if(sequence)onProgress?.({step:done+1,total:steps.length,tool:step.tool,target:step.target});
       await run.step(step,sequence);
@@ -337,9 +433,11 @@ export async function applyTool(item,snapshot,signal,onProgress){
     }
     return result(true,undefined,!sequence&&['play_gesture','set_expression'].includes(item.tool)?'visible':'completed');
   }catch(e){
-    if(run&&activePerformance===run.controller)cancelPerformance();
-    return result(false,e.reason||'invalid');
+    if(run&&activePerformance===run)run.withdraw();
+    const error=result(false,e.reason||'invalid');
+    if(sequence)error.failedStep=run?done+1:plan.step||1;
+    return error;
   }finally{
-    if(run&&activePerformance===run.controller)activePerformance=null;
+    if(run&&activePerformance===run)activePerformance=null;
   }
 }

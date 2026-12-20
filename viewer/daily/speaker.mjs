@@ -44,7 +44,7 @@ export async function* voicePackets(path,body,signal){
   }
   if(!res.ok){
     const error=await res.json().catch(()=>({}));
-    throw Object.assign(Error(error.error||'语音请求失败。'),{kind:error.kind||'service',http:res.status,upstreamStatus:error.upstreamStatus});
+    throw Object.assign(Error(error.error||'语音请求失败。'),{kind:error.kind||'service',http:res.status,upstreamStatus:error.upstreamStatus,failedStep:error.failedStep,totalSteps:error.totalSteps});
   }
   if(!res.body)throw Error('没有收到语音数据。');
   const reader=res.body.getReader(),decoder=new TextDecoder();
@@ -60,7 +60,7 @@ export async function* voicePackets(path,body,signal){
         if(!row.trim())continue;
         let packet;
         try{packet=JSON.parse(row);}catch{throw Error('语音响应不完整。');}
-        if(packet?.error)throw Object.assign(Error(packet.error),{kind:packet.kind||'service',http:packet.status||res.status,upstreamStatus:packet.upstreamStatus});
+        if(packet?.error)throw Object.assign(Error(packet.error),{kind:packet.kind||'service',http:packet.status||res.status,upstreamStatus:packet.upstreamStatus,failedStep:packet.failedStep,totalSteps:packet.totalSteps});
         yield packet;
       }
       if(done)return;

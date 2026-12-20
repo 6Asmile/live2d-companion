@@ -198,16 +198,31 @@
       v.charPosTarget.y=clamp(v.charPosTarget.y,Math.min(0,lo),Math.max(0,hi));
     }
     equip(value,save=true){return this.daily&&DailyWardrobe.equip(this,value,save);}
+    // The arm solver already blends each wrist back from its recorded
+    // grip. Preserve the other limb's clock unless both hands must meet.
+    canShareContact(name,side,c){
+      if(!this.daily||!c)return false;
+      const spec=DailyMotion.catalog[name];
+      if(!spec)return false;
+      if(['hand','wrist','elbow','upper','shoulder','forearm','sleeve'].includes(c.part)){
+        if(name==='sleeve'||name==='thinking')return false;
+        return spec.group==='feet'||(side!==c.side&&!spec.companion);
+      }
+      if(['shoe','ankle','knee','thigh','shin'].includes(c.part))return spec.group!=='feet';
+      return ['sideHair','hair','hem'].includes(c.part);
+    }
     gesture(name,side=this.settings?.side||'R',source='manual',delay=0){
       const i=names.indexOf(name);
       const custom=this.daily&&Object.hasOwn(DailyMotion.catalog,name)?DailyMotion.catalog[name]:null;
       if((i<0&&!custom)||this.motion?.active||!ids.includes(side))return false;
-      if(source==='conversation'&&((this.action&&this.action.source!=='idle')||this.viewer.contact))return false;
+      if(source==='conversation'&&((this.action&&this.action.source!=='idle')||
+         this.viewer.contact&&!this.canShareContact(name,side,this.viewer.contact)))return false;
       // An inward lift can reach the same upright forearm on either side
       // of the angle seam. Test its direction in the image.
       const stayUp=this.daily&&custom?.group==='hand'&&custom.pose[1]>102&&
         this.action?.side===side&&Math.cos(this.arms[side].beta)<Math.cos(1.84)&&delay<=0;
       if(this.action){
+        this.action.interrupted=true;
         if(this.daily)DailyMotion.interrupt(this);
         this.locomotion?.interrupt(this.action);
         for(const arm of Object.values(this.arms))arm.interrupt();
@@ -217,6 +232,7 @@
     }
     stopGesture(){
       if(this.action){
+        this.action.interrupted=true;
         if(this.daily)DailyMotion.interrupt(this);
         this.locomotion?.interrupt(this.action);
         for(const arm of Object.values(this.arms))arm.interrupt();
@@ -301,9 +317,9 @@
       }
       if(this.daily&&this.action){
         const a=this.action;
-        const otherOnly=a.source==='conversation'&&DailyMotion.catalog[a.name]&&!DailyMotion.catalog[a.name].companion;
-        for(const [side,arm] of Object.entries(this.arms)){
-          if(arm.grip?.contact.phase==='drag'&&(!otherOnly||side===a.side)){this.stopGesture();break;}
+        for(const arm of Object.values(this.arms)){
+          const contact=arm.grip?.contact;
+          if(contact?.phase==='drag'&&!this.canShareContact(a.name,a.side,contact)){this.stopGesture();break;}
         }
       }
       this.locomotion?.preview(this,dt);

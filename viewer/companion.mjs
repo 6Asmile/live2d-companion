@@ -1,5 +1,8 @@
 import {mountDiagnostics,trace,resetTrace} from './daily/diagnostics.mjs';
 import {bindSettings} from './daily/call-controls.mjs';
+import {mountReading} from './daily/reading.mjs';
+import {mountPreferences} from './daily/preferences.mjs';
+import {mountCards} from './daily/cards.mjs';
 import {mountRoom,cancelPerformance} from './daily/room.mjs';
 import {piReply,piPackets} from './daily/agent.mjs';
 import {liveExpression,mountDailyVoice} from './daily/voice.mjs';
@@ -352,7 +355,7 @@ async function send(text){
   }
 }
 function init(){
-  mountRoom();mountDiagnostics();bindSettings(()=>config);
+  mountRoom();mountReading();mountCards();mountPreferences();mountDiagnostics();bindSettings(()=>config);
   director=new ConversationDirector(window.avatar);
   dailyVoice=mountDailyVoice({director,config:()=>config,state,showState,say:message,stop:()=>stop()});
   // Sample before the rig sub-steps, in the same frame as drawing the lips.
@@ -385,7 +388,13 @@ function init(){
     cancelPerformance();dailyVoice.manual();
   });
   $('speech-replay').addEventListener('click',replaySpeech);
-  window.addEventListener('avatar-manual-control',()=>{
+  window.addEventListener('avatar-manual-control',event=>{
+    // The room owns manual pose channels. A local override must not abort
+    // a spoken reply, shut the microphone or reset unrelated joints.
+    if(event.detail?.scope){
+      trace({phase:'manual',status:'applied',reason:event.detail.scope});
+      return;
+    }
     if(dailyVoice.calling){
       trace({phase:'manual',status:'interrupted'});
       cancelPerformance();

@@ -342,7 +342,8 @@
       const c=this.grip?.c;
       const torso=c?.phase==='drag'&&trunk.includes(c.part);
       if(c?.phase==='drag'&&!this.grip.live){
-        this.handoff=null;this.grip.live=true;stage.stopGesture();
+        this.handoff=null;this.grip.live=true;
+        if(stage.action&&!stage.canShareContact?.(stage.action.name,stage.action.side,c))stage.stopGesture();
       }
       if(torso){
         const dx=1024*c.dx;

@@ -853,7 +853,7 @@
 
       this.vowel=document.getElementById('vowel');
       this.vowel.addEventListener('change',()=>{
-        window.dispatchEvent(new Event('avatar-manual-control'));
+        window.dispatchEvent(new CustomEvent('avatar-manual-control',{detail:{scope:'parameter',key:'mouth'}}));
         this.manualOverride.add('mouth');
         this.params.mouth=Math.max(.72,this.params.mouth);
       });
@@ -1286,7 +1286,7 @@
         const el = document.getElementById('param-' + key);
         if (!el) return;
         el.addEventListener('input', () => {
-          window.dispatchEvent(new Event('avatar-manual-control'));
+          window.dispatchEvent(new CustomEvent('avatar-manual-control',{detail:{scope:'parameter',key}}));
           this.params[key] = parseFloat(el.value);
           this.manualOverride.add(key);
           this.updateSliderLabel(key, this.params[key]);
@@ -1354,11 +1354,12 @@
 
     selectExpression(key) {
       if (!Object.hasOwn(EXPRESSIONS,key))return;
-      // Releasing a conversation clears its pose. Keep the actual brow
-      // and mouth offsets as the starting key of a manual cross-fade.
+      // A face selected during a call keeps its own brow and eyelid
+      // targets across speech transitions. Lip sync stays on the audio clock.
       const from=this.stage?.daily?{...this.presence.details}:null;
-      window.dispatchEvent(new Event('avatar-manual-control'));
-      this.stageExpression=null;
+      window.dispatchEvent(new CustomEvent('avatar-manual-control',{detail:{scope:'expression'}}));
+      const pin=this.stage?.daily&&key!=='normal'&&document.getElementById('call')?.classList.contains('on');
+      this.stageExpression=pin?{name:key,hold:true,prior:'normal',source:'manual'}:null;
       this.activeExpr=key;
       this.exprTarget={...EXPRESSIONS[key]};
       this.manualOverride.clear();
@@ -1371,7 +1372,8 @@
     triggerMotion(name, btnEl = null) {
       this.performancePlayer?.stop();
       this.stage?.stopGesture();
-      window.dispatchEvent(new Event('avatar-manual-control'));
+      window.dispatchEvent(name==='stop'?new Event('avatar-manual-control'):
+        new CustomEvent('avatar-manual-control',{detail:{scope:'gesture'}}));
       for (const key of ['faceX','faceY','faceZ','bodyX','bodyZ']) this.manualOverride.delete(key);
       if (this.voice) {this.voice.pause();this.voice.currentTime=0;}
       if (name==='stop') {
@@ -1464,9 +1466,11 @@
       if(!command&&(this.conversationGesture?.source==='command'||this.stage?.action?.source==='command'))return false;
       const source=command?'command':'conversation';
       const headBeat=['nod','tilt'].includes(name);
-      if(this.pointer.headDrag||this.contact&&(!headBeat||['cheek','head','crown'].includes(this.contact.part)))return false;
+      const side=command?.side||this.stage?.settings?.side||'R';
+      if(this.pointer.headDrag||this.contact&&(headBeat?['cheek','head','crown'].includes(this.contact.part):
+         !this.stage?.canShareContact?.(name,side,this.contact)))return false;
       const speechDelay=clamp(delay,0,.7);
-      if(this.stage?.gesture(name,command?.side||this.stage.settings?.side||'R',source,speechDelay)){
+      if(this.stage?.gesture(name,side,source,speechDelay)){
         Object.assign(this.stage.action,{speechClock:clock,speechDelay,hold:!!command?.hold});
         return true;
       }
@@ -2465,7 +2469,8 @@
       if(this.voice && this.motion.name==='talk')motionMouth=audioFrame?.[0] || 0;
       const narration=this.performancePlayer?.narration;
       const mouth=clamp(narration ? narration.open : voicePlaying ? (audioFrame?.[0]||0) :
-        this.conversation ? this.conversation.mouth : Math.max(this.params.mouth,motionMouth,this.react.surprise*.45),0,1);
+        this.conversation?.state==='speaking'&&!this.manualOverride.has('mouth') ? this.conversation.mouth :
+        Math.max(this.params.mouth,motionMouth,this.react.surprise*.45),0,1);
       const speechRig=this.currentChar?.speechRig;
       const speaking=Boolean(speechRig && this.rigOptions.speech && !this.manualOverride.has('mouth') &&
         (narration || voicePlaying || this.conversation?.state==='speaking'));

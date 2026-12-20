@@ -1,0 +1,27 @@
+// Preload in the test process only. No fetch ever reaches a remote endpoint.
+import assert from 'node:assert/strict';
+
+let requests=0;
+globalThis.fetch=async (_url,init)=>{
+  assert.equal(++requests,1);
+  const body=JSON.parse(init.body);
+  const get=name=>body.tools.find(t=>t.name===name);
+  assert.equal(get('focus_object'),undefined); // the initial room has no props
+  const variants=get('play_sequence').parameters.properties.steps.items.anyOf;
+  const targets=name=>variants.find(t=>t.properties.tool.enum.includes(name))?.properties.target.enum;
+  assert.deepEqual(targets('change_scene'),['observatory']);
+  assert.deepEqual(targets('focus_object').sort(),['moon','telescope']);
+  assert.equal(targets('end_call'),undefined);
+  const steps=[{tool:'change_scene',target:'observatory'},{tool:'focus_object',target:'moon'}];
+  if(process.env.PI_TEST_CASE==='bad-args')steps[1].target='not_available';
+  const calls=[{type:'function_call',id:'fc_1',call_id:'call_1',name:'play_sequence',arguments:JSON.stringify({steps})}];
+  if(process.env.PI_TEST_CASE==='two-calls')calls.push({...calls[0],id:'fc_2',call_id:'call_2'});
+  const events=[{type:'response.created',response:{id:'resp_1'}}];
+  for(const [output_index,item] of calls.entries()){
+    events.push({type:'response.output_item.added',item:{...item,arguments:''},output_index},
+      {type:'response.output_item.done',item,output_index});
+  }
+  events.push({type:'response.completed',response:{id:'resp_1',status:'completed',output:calls}});
+  return new Response(events.map(e=>'data: '+JSON.stringify(e)+'\n\n').join(''),
+    {status:200,headers:{'content-type':'text/event-stream'}});
+};

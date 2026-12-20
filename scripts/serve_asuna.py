@@ -13,7 +13,7 @@ from studio_voice import handle_studio_voice
 from companion_api import CompanionAPI, load_config, public_config
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '0.20.0'
+VERSION = '0.21.0'
 ATELIER = '?scene=atelier&look=celeste&view=bust&panel=body&focus=1'
 CHAT = '?scene=atelier&look=celeste&view=bust&focus=0&panel=closed'
 
@@ -35,7 +35,7 @@ class Handler(CompanionAPI, SimpleHTTPRequestHandler):
 
     # Do not inherit text/plain for ES modules from the Windows registry.
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map,
-                      '.mjs': 'text/javascript', '.js': 'text/javascript'}
+                      '.mjs': 'text/javascript', '.js': 'text/javascript', '.json': 'application/json'}
 
     def end_headers(self):
         if self.command == 'POST':
@@ -45,11 +45,22 @@ class Handler(CompanionAPI, SimpleHTTPRequestHandler):
         super().end_headers()
 
     def do_POST(self):
+        if self.path == '/api/studio/local-transcribe':
+            from local_asr import handle_local_asr
+            handle_local_asr(self)
+            return
         if self.path.startswith('/api/studio/'):
             return handle_studio_voice(self)
         return super().do_POST()
 
     def do_GET(self):
+        if self.path == '/api/local-asr':
+            if not self.api_allowed() or self.headers.get('Sec-Fetch-Site') in {'cross-site','same-site'}:
+                self.api_json({'error':'仅本机同源可用。'},403)
+                return
+            from local_asr import local_status
+            self.api_json(local_status())
+            return
         if self.path == '/api/config':
             if not self.api_allowed():
                 self.api_json({'error': '只接受本机同源请求。'}, 403)

@@ -27,9 +27,11 @@ async function perform(item,room,payload,signal,options){
   if(once.has(key))return {...stateOnly(roomState()),ok:false,reason:'duplicate'};
   once.add(key);
   if(once.size>96)once.delete(once.values().next().value);
-  const allowed=permits(payload.text,item.tool)&&
+  const permitted=cmd=>permits(payload.text,cmd.tool,cmd)&&
+    (!cmd.expression||cmd.expression==='none'||permits(payload.text,'set_expression'));
+  const allowed=permitted(item)&&
     (item.tool!=='play_sequence'||Array.isArray(item.steps)&&item.steps.length>0&&
-      item.steps.every(step=>step&&!['play_sequence','end_call','set_voice_style'].includes(step.tool)&&permits(payload.text,step.tool)));
+      item.steps.every(step=>step&&!['play_sequence','end_call','set_voice_style'].includes(step.tool)&&permitted(step)));
   if(!allowed)return {...stateOnly(roomState()),ok:false,reason:'not_requested'};
   if(['end_call','set_voice_style'].includes(item.tool)){
     const result=await controlCall(item,payload.text,signal,options);
@@ -59,8 +61,10 @@ export async function* piPackets(payload,signal,{delegated=false,spoken=false,tu
         const {commit,...result}=await perform(item,room,payload,signal,{turnId,delegated});
         receipt={...result,tool:item.tool,target:item.target,turnId};
         if(signal.aborted)throw new DOMException('取消','AbortError');
+        if(result.ok&&item.tool==='play_sequence'&&typeof globalThis.window?.dispatchEvent==='function')
+          window.dispatchEvent(new CustomEvent('daily-combination',{detail:item.steps}));
         trace({turnId,phase:'result',tool:item.tool,status:result.ok?(result.status||'completed'):'rejected',
-          reason:result.reason,ms:performance.now()-start,count:result.completedSteps});
+          reason:result.reason,ms:performance.now()-start,count:result.completedSteps,step:result.failedStep,total:item.steps?.length});
         // A verified request to disconnect owns its local timer. A stalled
         // receipt must not keep the microphone open. Cancellation still wins.
         commit?.();
@@ -85,7 +89,7 @@ export async function* piPackets(payload,signal,{delegated=false,spoken=false,tu
     }
   }catch(error){
     trace({turnId,phase:'agent',status:signal.aborted?'cancelled':'failed',reason:error.kind,
-      http:error.http,upstream:error.upstreamStatus,ms:performance.now()-started});
+      http:error.http,upstream:error.upstreamStatus,step:error.failedStep,total:error.totalSteps,ms:performance.now()-started});
     throw error;
   }
 }
@@ -154,7 +158,7 @@ function confirmed(result){
 }
 export function liveTasks(session,{enabled=false,timing,hint,feedback,trace,request=piReply,revision=()=>roomState().revision}={}){
   const seen=new Set(),segments=new Set(),past=[];
-  let serial=0,timer,turn=null,held=false,stopped=false;
+  let serial=0,timer,turn=null,held=false,stopped=false,probing=false;
   const wait=({low:1800,medium:920,high:550})[timing]??920;
   // Audio is already free to play. Give final ASR packets a short separate
   // grace period before making the single billable decision for this turn.
@@ -189,8 +193,8 @@ export function liveTasks(session,{enabled=false,timing,hint,feedback,trace,requ
     if(turn){
       interrupt('interrupted');
       if(turn.text.trim()){
-        const {text,reply,result,start,end,turnId}=turn;
-        past.push({text,reply,result,start,end,turnId});
+        const {text,reply,result,start,end,turnId,cut}=turn;
+        past.push({text,reply,result,start,end,turnId,cut});
         if(past.length>3)past.shift();
       }
     }
@@ -201,7 +205,10 @@ export function liveTasks(session,{enabled=false,timing,hint,feedback,trace,requ
     for(const t of past){
       history.push({role:'user',content:t.text});
       // Keep both what was heard and what the stage actually confirmed.
-      const content=[t.reply,t.result].filter(Boolean).join('\n');
+      // An interruption may have left *visible* text ahead of the audio.
+      // Only completed playout deltas can enter the spoken context.
+      const cut=t.cut?'[语音已被打断，仅记录播完的字幕片段]':'';
+      const content=[t.reply,cut,t.result].filter(Boolean).join('\n');
       if(content)history.push({role:'assistant',content});
     }
     return history;
@@ -212,12 +219,12 @@ export function liveTasks(session,{enabled=false,timing,hint,feedback,trace,requ
     // Hints drive the avatar locally. Never ask Live to speak a hint or to
     // repeat an operation it has already acknowledged on its own.
     if(!t.result&&!t.id)return;
-    const silent=!t.result||(!t.id&&(t.reply||!t.success));
+    const silent=!t.result||(!t.id&&(t.captioned||t.reply||!t.success));
     post(silent?'thinking':'commentary',t.id,t.result||'本轮仅交流。');
   }
   async function run(){
     const t=turn;
-    if(stopped||held||!enabled||!t||t.controller||t.finished)return;
+    if(stopped||held||probing||!enabled||!t||t.controller||t.finished)return;
     if(!t.text.trim()){
       if(t.id)report(t);
       return;
@@ -254,9 +261,24 @@ export function liveTasks(session,{enabled=false,timing,hint,feedback,trace,requ
   }
   function schedule(ms){
     clearTimeout(timer);
-    if(!held&&!stopped&&enabled&&turn&&!turn.controller&&!turn.finished)timer=setTimeout(run,ms);
+    if(!held&&!probing&&!stopped&&enabled&&turn&&!turn.controller&&!turn.finished)timer=setTimeout(run,ms);
   }
   return {
+    get turnId(){return turn?.turnId;},
+    // A provisional pause defers the decision without aborting a running
+    // action or changing the user/assistant turn association.
+    probe(on){
+      if(stopped||!enabled||probing===on)return;
+      probing=on;
+      if(on)clearTimeout(timer);
+      else schedule(settle);
+    },
+    caption(){
+      if(turn&&enabled)turn.captioned=true;
+    },
+    cut(){
+      if(turn&&enabled)turn.cut=true;
+    },
     cancel(){
       stopped=true;interrupt('cancelled');turn=null;past.length=0;seen.clear();segments.clear();
     },
@@ -266,8 +288,8 @@ export function liveTasks(session,{enabled=false,timing,hint,feedback,trace,requ
     },
     hold(){
       if(stopped||!enabled)return;
-      held=true;clearTimeout(timer);
-      if(!turn||turn.controller||turn.finished)fresh();
+      probing=false;held=true;clearTimeout(timer);
+      if(!turn||turn.controller||turn.finished||turn.cut)fresh();
       turn.released=false;
     },
     release(){
@@ -275,10 +297,11 @@ export function liveTasks(session,{enabled=false,timing,hint,feedback,trace,requ
       if(turn)turn.released=true;
       schedule(settle);
     },
-    output(delta){
-      if(enabled&&turn?.text)turn.reply=(turn.reply+delta).slice(-600);
+    output(delta,id){
+      if(enabled&&turn?.text&&(!id||turn.turnId===id))
+        turn.reply=combineTranscript(turn.reply,delta).slice(-600);
     },
-    input(msg){
+    input(msg,beforeNew){
       if(stopped||!msg.delta||!remember(segments,msg.event_id))return false;
       if(!enabled)return true;
       const start=Number.isFinite(msg.start_ms)?msg.start_ms:undefined;
@@ -286,7 +309,7 @@ export function liveTasks(session,{enabled=false,timing,hint,feedback,trace,requ
       const now=performance.now();
       if(end!=null&&(end<turn?.end||end<=past.at(-1)?.end))return false;
       if(!msg.event_id&&end!=null&&turn?.end===end&&turn.lastStart===start&&turn.lastDelta===msg.delta)return false;
-      if(turn?.controller||turn?.finished){
+      if(turn?.controller||turn?.finished||turn?.captioned){
         const gap=(start??end)-turn.end;
         // A trailing delta is not a new command. Never bill twice for a
         // continuation, and stop an unfinished command if its text changed.
@@ -299,6 +322,9 @@ export function liveTasks(session,{enabled=false,timing,hint,feedback,trace,requ
           }
           log(turn,'input','skipped','stale');return;
         }
+        // A late punctuation-only packet must not erase the current answer.
+        if(!/[\p{L}\p{N}]/u.test(msg.delta))return false;
+        beforeNew?.();
         fresh();
       }
       const t=turn||fresh();
