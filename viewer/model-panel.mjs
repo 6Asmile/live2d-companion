@@ -79,6 +79,16 @@ export function mountSettings(request,onChange){
     }
   };
   voice.addEventListener('change',endAudition);
+  function updateTakes(){
+    $('role-takes').hidden=source.value!=='role'||!saved.voices?.auditions?.includes(voice.value);
+    const vector=source.value==='role'&&voice.value==='IndexTTS2';
+    for(const id of ['narration','pace'])$(id).closest('label').hidden=vector;
+    if(source.value==='role'){
+      $('voice-hint').textContent=vector?'IndexTTS2 内存占用较高，生成新台词可能需要数分钟。':
+        '生成新台词可能需要数分钟。角色通话共用此音色。';
+    }
+  }
+  voice.addEventListener('change',updateTakes);
   function showVoices(select){
     endAudition();
     const s=source.value,opts=saved.voices?.[s]||[];
@@ -101,9 +111,10 @@ export function mountSettings(request,onChange){
     $('compare-voice').hidden=!neural;
     if($('gpt-test'))$('gpt-test').hidden=!neural;
     if(s!=='realtime')$('paid-speech').checked=false;
-    $('voice-hint').textContent=s==='role'?'本机生成，首次加载需要等待。角色通话共用此音色。':s==='browser'?'使用浏览器的中文合成语音。':s==='realtime'?
+    $('voice-hint').textContent=s==='role'?'生成新台词可能需要数分钟。角色通话共用此音色。':s==='browser'?'使用浏览器的中文合成语音。':s==='realtime'?
       '试听和朗读按 API 用量计费。原生 Live 通话使用独立音色。':
       saved.systemSpeech?'本机合成语音，按实际声音驱动口型。':'此设备将使用浏览器的合成语音。';
+    updateTakes();
   }
   const dictation=$('asr-provider'),localState=$('local-asr-state');
   async function checkLocal(){
@@ -172,6 +183,7 @@ export function mountSettings(request,onChange){
     fetch('/api/config',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(latest=>{
       if(!dialog.open||!Array.isArray(latest?.voices?.role)||!saved?.voices)return;
       const names=latest.voices.role;
+      saved.voices.auditions=latest.voices.auditions;updateTakes();
       if(JSON.stringify(saved.voices.role)===JSON.stringify(names))return;
       saved.voices.role=names;
       $('role-option').disabled=!names.length;

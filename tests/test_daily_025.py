@@ -81,3 +81,22 @@ class LocalRoleTest(unittest.TestCase):
         self.assertEqual(data['time'],[0,19200])
         self.assertEqual(data['phoneme'].split().count('zh_la1'),32)
         self.assertEqual(data['note_pitch'].split()[-4:],['65','60','65','0'])
+
+    def test_sample_paths_and_device_receipt(self):
+        import tempfile,json,role_voice
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as base,patch.object(role_voice,'ROOT',Path(base)):
+            self.assertIsNone(role_voice.sample_name('../other','subtle'))
+            self.assertIsNone(role_voice.sample_name('Serena','../expressive'))
+            self.assertEqual(role_voice.auditions(),[])
+            root=Path(base)/'weights/qwen'
+            exe=role_voice.interpreter('qwen')
+            exe.parent.mkdir(parents=True);exe.touch()
+            for file in role_voice.FILES['qwen']:
+                (root/file).parent.mkdir(parents=True,exist_ok=True)
+                (root/file).touch()
+            self.assertEqual(role_voice.local_voices(),[])
+            (root/'verified.json').write_text(json.dumps(dict(engine='qwen',device='cpu')))
+            self.assertIn('Serena',role_voice.local_voices())
+            (Path(base)/'device.txt').write_text('cuda')
+            self.assertEqual(role_voice.local_voices(),[])

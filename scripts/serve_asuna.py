@@ -54,6 +54,22 @@ class Handler(CompanionAPI, SimpleHTTPRequestHandler):
         return super().do_POST()
 
     def do_GET(self):
+        if self.path == '/api/role-sample':
+            if not self.api_allowed() or self.headers.get('Sec-Fetch-Site') in {'cross-site','same-site'}:
+                self.api_json({'error':'仅本机同源可用。'},403)
+                return
+            from role_voice import sample_name
+            path = sample_name(self.headers.get('X-Role-Voice'), self.headers.get('X-Role-Level'))
+            if not path or not path.is_file() or path.stat().st_size>1440000:
+                self.api_json({'error':'未找到试音。'},404)
+                return
+            body = path.read_bytes()
+            self.send_response(200)
+            self.send_header('Content-Type','application/octet-stream')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path in ('/api/round', '/api/round.wav'):
             if (not self.api_allowed() or self.headers.get('X-Daily-Player') != 'round'
                     or self.headers.get('Sec-Fetch-Site') in {'cross-site','same-site'}):

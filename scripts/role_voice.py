@@ -23,7 +23,9 @@ FILES = {
     'qwen': ('config.json', 'model.safetensors', 'speech_tokenizer/model.safetensors'),
     'cosy': ('cosyvoice3.yaml', 'flow.pt', 'llm.pt', 'hift.pt', 'speech_tokenizer_v3.onnx',
              'campplus.onnx', 'CosyVoice-BlankEN/model.safetensors'),
-    'index': ('config.yaml', 'gpt.pth', 's2mel.pth', 'bpe.model'),
+    'index': ('config.yaml', 'gpt.pth', 's2mel.pth', 'bpe.model', 'hf_cache/w2v-bert-2.0/model.safetensors',
+              'hf_cache/bigvgan/bigvgan_generator.pt', 'hf_cache/campplus_cn_common.bin',
+              'hf_cache/semantic_codec_model.safetensors'),
 }
 
 
@@ -31,8 +33,30 @@ def interpreter(engine):
     return ROOT / ('indexenv' if engine == 'index' else engine) / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
 
 
+def sample_name(voice, level):
+    if level not in ('subtle','expressive'):
+        return None
+    for engine, names in SPEAKERS.items():
+        if voice in names:
+            return ROOT/'weights'/engine/'samples'/(voice+'-'+level+'.pcm')
+    return None
+
+
+def auditions():
+    return [voice for names in SPEAKERS.values() for voice in names
+            if all(sample_name(voice, level).is_file() for level in ('subtle','expressive'))]
+
+
 def installed(engine):
-    if not interpreter(engine).is_file() or not (ROOT / 'weights' / engine / 'verified.json').is_file():
+    receipt = ROOT/'weights'/engine/'verified.json'
+    if not interpreter(engine).is_file() or not receipt.is_file():
+        return False
+    try:
+        data = json.loads(receipt.read_text(encoding='utf8'))
+        device = (ROOT/'device.txt').read_text('ascii').strip() if (ROOT/'device.txt').exists() else 'cpu'
+        if not isinstance(data,dict) or data.get('engine')!=engine or data.get('device')!=device:
+            return False
+    except (ValueError, OSError):
         return False
     if engine != 'qwen' and not (ROOT / 'reference.wav').is_file():
         return False
@@ -116,7 +140,7 @@ class Worker:
                 data = json.dumps(dict(request, speaker=speaker), ensure_ascii=False)
                 self.proc.stdin.write(data.encode('utf8')+b'\n')
                 self.proc.stdin.flush()
-                limit, size = time.monotonic()+150, 0
+                limit, size = time.monotonic()+300, 0
                 while True:
                     if not connected():
                         return
@@ -142,6 +166,8 @@ class Worker:
                     yield {'pcm': pcm, **({'segment': i} if indexed else {})}
             clean = True
             yield {'done': True}
+        except ServiceError:
+            raise
         except (OSError, KeyError, ValueError, subprocess.SubprocessError):
             raise ServiceError('本机语音进程中断，请重新试听。', 'role_failed') from None
         finally:
@@ -149,7 +175,7 @@ class Worker:
                 if not clean:
                     self.close()
                 else:
-                    self.idle = threading.Timer(120, self.expire, (self.proc,))
+                    self.idle = threading.Timer(15 if engine=='index' else 120, self.expire, (self.proc,))
                     self.idle.daemon = True
                     self.idle.start()
             finally:

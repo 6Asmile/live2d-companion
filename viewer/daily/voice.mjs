@@ -252,6 +252,8 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
   const settings=$('settings-dialog'),listen=$('gpt-test');
   const pairs=[...settings.querySelectorAll('[data-take]')];
   const compare=[...settings.querySelectorAll('[data-dynamics]')];
+  const takes=[...settings.querySelectorAll('[data-sample]')];
+  for(const take of takes)take.onclick=()=>audition(null,take);
   let sampleAbort=null;
   const role=()=>$('speech-provider').value==='role';
   const voiceLabel=()=>config()?.speechProvider==='role'?'本地角色配音':'GPT · AI 合成语音';
@@ -262,7 +264,7 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
   function endPreview(){
     if(!preview)return;
     sampleAbort?.abort();sampleAbort=null;
-    [...pairs,...compare].forEach(b=>b.setAttribute('aria-pressed','false'));
+    [...pairs,...compare,...takes].forEach(b=>b.setAttribute('aria-pressed','false'));
     ++previewId;preview=false;voice.stop();playback(false);state('idle');showPreview();
   }
   function suspend(){
@@ -379,9 +381,14 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
     }
     listen.textContent='停止试听';state('thinking');
     control?.setAttribute('aria-pressed','true');
-    const expressionLevel=control?.dataset.dynamics||$('expression-level').value;
-    const emotion=button?'happy':$('preview-mood').value;
-    const segments=[{text:(!button&&$('preview-line').value.trim())||'嗨，你回来啦。今天过得怎么样？',
+    const take=control?.dataset.sample;
+    if(take){
+      sampleAbort=new AbortController();
+      packets=samplePackets(sampleAbort.signal,[{role:$('voice-id').value,level:take}]);
+    }
+    const expressionLevel=take||control?.dataset.dynamics||$('expression-level').value;
+    const emotion=take?'surprised':button?'happy':$('preview-mood').value;
+    const segments=[{text:take?'哦，原来你还记得。我还以为，只有我把那天记在心里呢。':(!button&&$('preview-line').value.trim())||'嗨，你回来啦。今天过得怎么样？',
       emotion,intensity:.55,gesture:'none'}];
     const turn=new SpokenTurn(director,segments.map(s=>({...s,intensity:button?s.intensity:
       ({subtle:.34,balanced:.55,expressive:.74})[expressionLevel]})),()=>showState('speaking',emotion));

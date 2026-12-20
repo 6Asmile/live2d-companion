@@ -19,9 +19,30 @@ REFERENCE = '微风轻轻吹过，天边的云也慢慢散开了。'
 TEXT = '哦，原来你还记得。我还以为，只有我把那天记在心里呢。'
 
 
-def check(engine, folder, make_reference=False):
+def prepare_samples(engine, recordings):
+    # Equalize the RMS of the controlled test takes, without clipping peaks.
+    from role_voice import sample_name
+    for name in SPEAKERS[engine][:2]:
+        for level in ('subtle','expressive'):
+            with wave.open(str(recordings/(name+'-'+level+'.wav')), 'rb') as src:
+                data = array.array('h',src.readframes(src.getnframes()))
+            rms = math.sqrt(sum(x*x for x in data)/len(data))
+            gain = min(2200/max(1,rms),30700/max(1,max(map(abs,data))))
+            dst = sample_name(name, level)
+            dst.parent.mkdir(exist_ok=True)
+            dst.write_bytes(array.array('h',(round(gain*x) for x in data)).tobytes())
+
+
+def check(engine, folder, make_reference=False, accelerate=False):
     env = dict(os.environ, PYTHONUTF8='1', HF_HOME=str(ROOT/'hf'), TORCH_HOME=str(ROOT/'torch'),
                TEMP=str(ROOT/'tmp'), TMP=str(ROOT/'tmp'), HF_HUB_OFFLINE='1', TRANSFORMERS_OFFLINE='1')
+    device = (ROOT/'device.txt').read_text('ascii').strip() if (ROOT/'device.txt').exists() else 'cpu'
+    if accelerate:
+        if device != 'cuda':
+            raise ValueError('GPU inference is disabled on this machine')
+        if engine!='qwen':
+            raise ValueError('CUDA graphs are supported here only for Qwen CustomVoice')
+        env['DAILY_QWEN_GRAPH']='1'
     out = folder / engine
     out.mkdir(parents=True, exist_ok=True)
     started = time.perf_counter()
@@ -77,10 +98,16 @@ def check(engine, folder, make_reference=False):
                 if not path.exists():
                     with path.open('xb') as f:
                         f.write(wav.read_bytes())
-            result = json.dumps(dict(engine=engine, results=results, elapsed=round(time.perf_counter()-started,2)),
+            result = json.dumps(dict(engine=engine, device=device, results=results, elapsed=round(time.perf_counter()-started,2)),
                                 indent=2, ensure_ascii=False)
             (out/'result.json').write_text(result, encoding='utf8')
-            (ROOT/'weights'/engine/'verified.json').write_text(result, encoding='utf8')
+            prepare_samples(engine,out)
+            receipt = ROOT/'weights'/engine/'verified.json'
+            tmp = receipt.with_suffix('.tmp')
+            tmp.write_text(result, encoding='utf8')
+            tmp.replace(receipt)
+            if accelerate:
+                (ROOT/'weights'/engine/'streaming.json').write_text(result, encoding='utf8')
         finally:
             if proc.poll() is None:
                 proc.kill()
@@ -91,5 +118,6 @@ if __name__ == '__main__':
     parser.add_argument('engine', choices=list(SPEAKERS))
     parser.add_argument('--out', required=True, type=Path)
     parser.add_argument('--make-reference', action='store_true', help='Use only the generated Serena speech as a test reference')
+    parser.add_argument('--accelerate', action='store_true', help='Verify and enable CUDA graphs on this machine')
     args = parser.parse_args()
-    check(args.engine, args.out, args.make_reference)
+    check(args.engine, args.out, args.make_reference, args.accelerate)

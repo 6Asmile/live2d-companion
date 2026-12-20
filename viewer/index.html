@@ -483,6 +483,7 @@
             <div><button type="button" id="vocal-play" disabled>播放</button><button type="button" id="vocal-stop" disabled>停止</button><button type="button" id="vocal-clear">清除</button></div>
             <details id="vocal-options"><summary>口型校准</summary>
               <label>口型时间轴 · JSON<input id="vocal-cues" type="file" accept=".json" disabled></label>
+              <label>动作节奏 <input id="vocal-bpm" type="number" min="40" max="220" value="90" step="1"> BPM</label>
               <label>提前量（毫秒）<input id="vocal-offset" type="number" min="-500" max="500" step="10" value="0"></label>
             </details>
             <strong class="player-split">QQ 音乐 · 无声跟随</strong>
@@ -606,6 +607,11 @@
         <label class="settings-field">情感表现<select id="expression-level"><option value="subtle">含蓄</option><option value="balanced" selected>自然</option><option value="expressive">鲜明</option></select></label>
         <label class="settings-field">试听情绪<select id="preview-mood"><option value="neutral">平静</option><option value="happy" selected>开心</option><option value="caring">关心</option><option value="curious">好奇</option><option value="surprised">惊喜</option><option value="shy">害羞</option><option value="sad">低落</option></select></label>
         <label class="settings-field wide">试听台词<input id="preview-line" maxlength="120" autocomplete="off" value="嗨，你回来啦。今天过得怎么样？"></label>
+      </div>
+      <div class="compare-voice" id="role-takes" hidden>
+        <span>免等待示例</span>
+        <button type="button" data-sample="subtle" aria-pressed="false">听含蓄</button>
+        <button type="button" data-sample="expressive" aria-pressed="false">听鲜明</button>
       </div>
       <div class="compare-voice" id="compare-voice" hidden>
         <span>同句对比</span>

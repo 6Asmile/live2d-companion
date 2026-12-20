@@ -128,6 +128,6 @@ if __name__=='__main__':
     ap.add_argument('--root',type=Path,required=True)
     ap.add_argument('--out',type=Path,required=True)
     ap.add_argument('--reference',type=Path,required=True)
-    ap.add_argument('--device',choices=['cpu','cuda'],default='cuda')
+    ap.add_argument('--device',choices=['cpu','cuda'],default='cpu')
     args=ap.parse_args()
     render(args.root.resolve(),args.out.resolve(),args.device,args.reference.resolve())

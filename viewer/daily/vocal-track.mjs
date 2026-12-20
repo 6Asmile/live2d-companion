@@ -84,8 +84,8 @@ export function mountVocalTrack({release,poseAt,readCues}){
       return false;
     }
   }
-  function load(blob,timeline=[],name='本机人声'){
-    reset();cues=timeline;
+  function load(blob,timeline=[],name='本机人声',tempo=90){
+    reset();cues=timeline;$('vocal-bpm').value=tempo;
     const id=version;
     url=URL.createObjectURL(blob);audio.src=url;
     audio.onloadedmetadata=()=>{
@@ -112,7 +112,7 @@ export function mountVocalTrack({release,poseAt,readCues}){
       if(!meta.ok||!wav.ok)throw Error();
       const cues=readCues((await meta.json()).marks);
       const data=await wav.blob();
-      if(id===epoch)load(data,cues,'Frère Jacques');
+      if(id===epoch)load(data,cues,'Frère Jacques',100);
     }catch{if(id===epoch)status('清唱暂未就绪，请重新打开演唱面板。');}
     finally{sample.disabled=false;}
   };
@@ -161,7 +161,7 @@ export function mountVocalTrack({release,poseAt,readCues}){
       const t=now*1000+clamp(Number($('vocal-offset').value)||0,-500,500);
       const lips=cues.length?poseAt(cues,t):sample;
       const level=(v.stage.quiet||v.contact||v.stage.action||v.stage.performance?.cue)?0:.22+.78*sample.level;
-      const bpm=clamp(Number($('qq-tempo').value)||90,40,220);
+      const bpm=clamp(Number($('vocal-bpm').value)||90,40,220);
       v.playerPose={open:lips.open,shape:lips.shape,marked:true,phase:now*bpm*Math.PI/30,
         level,vocal:true,pitch:sample.pitch,energy:sample.level};
       return true;

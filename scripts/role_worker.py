@@ -23,17 +23,45 @@ def reply(**data):
 
 
 def load(engine):
+    device = (root/'device.txt').read_text('ascii').strip() if (root/'device.txt').exists() else 'cpu'
+    if device != 'cuda':
+        os.environ['CUDA_VISIBLE_DEVICES']='-1'
     import torch
     import soundfile as sf
     torch.set_num_threads(min(4, os.cpu_count() or 2))
-    gpu = torch.cuda.is_available()
+    gpu = device == 'cuda' and torch.cuda.is_available()
     folder = str(root / 'weights' / engine)
     ref = str(root / 'reference.wav')
-    if engine == 'qwen':
+    if engine == 'qwen' and gpu and (os.environ.get('DAILY_QWEN_GRAPH') == '1'
+                             or (Path(folder)/'streaming.json').is_file()):
+        # Same CustomVoice weights, with a static KV cache and CUDA graphs.
+        from faster_qwen3_tts import FasterQwen3TTS
+        tts = FasterQwen3TTS.from_pretrained(folder, device='cuda', dtype=torch.bfloat16,
+                                           attn_implementation='sdpa', local_files_only=True,
+                                           max_seq_len=2048)
+
+        def synth(job, direction):
+            for samples, rate, _ in tts.generate_custom_voice_streaming(
+                text=job['text'], speaker=job['speaker'], language='Auto', instruct=direction,
+                max_new_tokens=min(1220, max(96,len(job['text'])*9+60)), chunk_size=6):
+                yield samples, rate
+    elif engine == 'qwen':
         from qwen_tts import Qwen3TTSModel
         tts = Qwen3TTSModel.from_pretrained(
-            folder, device_map='cuda:0' if gpu else 'cpu', dtype=torch.float16 if gpu else torch.float32,
+            folder, device_map='cuda:0' if gpu else 'cpu', dtype=torch.float16,
             attn_implementation='sdpa', local_files_only=True)
+
+        if not gpu:
+            # Convert one block at a time. Avoid keeping a full 32-bit copy of
+            # the 1.7B model while packing the CPU linear weights.
+            for stack in (tts.model.talker.model, tts.model.talker.code_predictor.model):
+                for block in stack.layers:
+                    torch.ao.quantization.quantize_dynamic(
+                        block.float(), {torch.nn.Linear}, dtype=torch.qint8, inplace=True)
+            tts.model.float()
+            codec=tts.model.speech_tokenizer.model
+            codec.encoder=None
+            codec.float()
 
         def synth(job, direction):
             with torch.inference_mode():
@@ -43,19 +71,50 @@ def load(engine):
             yield wavs[0], rate
     elif engine == 'cosy':
         sys.path[:0] = [str(root/'CosyVoice'), str(root/'CosyVoice/third_party/Matcha-TTS')]
-        from cosyvoice.cli.cosyvoice import AutoModel
-        tts = AutoModel(model_dir=folder, fp16=gpu)
+        from cosyvoice.cli import cosyvoice
+        # The training sections of the upstream YAML import PyWorld and
+        # parquet readers, neither is used by the inference graph.
+        from io import StringIO
+        loader = cosyvoice.load_hyperpyyaml
+        def inference_yaml(stream, **kwargs):
+            data = stream.read()
+            text = (data[:data.index('\nmel_spec_transform1:')]
+                    + data[data.index('\nget_tokenizer:'):data.index('\ntokenize:')]
+                    + data[data.index('\nfeat_extractor:'):data.index('\ncompute_fbank:')])
+            return loader(StringIO(text), **kwargs)
+        cosyvoice.load_hyperpyyaml = inference_yaml
+        try:
+            tts = cosyvoice.AutoModel(model_dir=folder, fp16=gpu)
+        finally:
+            cosyvoice.load_hyperpyyaml = loader
 
         def synth(job, direction):
             prompt = 'You are a helpful assistant. '+direction+'<|endofprompt|>'
-            for block in tts.inference_instruct2(job['text'], prompt, ref, stream=True, text_frontend=False):
+            for block in tts.inference_instruct2(job['text'], prompt, ref, stream=gpu, text_frontend=False):
                 yield block['tts_speech'].detach().float().cpu().numpy().reshape(-1), tts.sample_rate
     elif engine == 'index':
         sys.path.insert(0, str(root/'Index'))
         os.chdir(root/'Index')
-        from indextts.infer_v2 import IndexTTS2
-        tts = IndexTTS2(cfg_path=str(Path(folder)/'config.yaml'), model_dir=folder,
-                        use_fp16=gpu, use_cuda_kernel=False, use_deepspeed=False, use_qwen_emo=False)
+        from indextts import infer_v2
+        if not gpu:
+            # Keep only one copy of the large GPT checkpoint in this process.
+            # The regular loader first allocates a whole random model.
+            from accelerate import init_empty_weights
+            model_cls = infer_v2.UnifiedVoice
+            def without_random_weights(**options):
+                with init_empty_weights():
+                    return model_cls(**options)
+
+            def assign_checkpoint(model, path):
+                state = torch.load(path, map_location='cpu', weights_only=True, mmap=True)
+                model.load_state_dict(state.get('model',state), strict=False, assign=True)
+                if any(p.is_meta for p in model.parameters()):
+                    raise RuntimeError('Incomplete IndexTTS2 checkpoint')
+            infer_v2.UnifiedVoice = without_random_weights
+            infer_v2.load_checkpoint = assign_checkpoint
+        tts = infer_v2.IndexTTS2(cfg_path=str(Path(folder)/'config.yaml'), model_dir=folder,
+                                 device='cuda:0' if gpu else 'cpu', use_fp16=gpu, use_cuda_kernel=False,
+                                 use_deepspeed=False, use_qwen_emo=False)
 
         def synth(job, direction):
             level = job['amount']

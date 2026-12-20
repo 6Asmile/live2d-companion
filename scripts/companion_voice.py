@@ -108,8 +108,8 @@ def capability():
 
 
 def voice_options():
-    from role_voice import local_voices
-    return {'system': windows_voices(), 'realtime': CLOUD_VOICES, 'role': local_voices(),
+    from role_voice import local_voices, auditions
+    return {'system': windows_voices(), 'realtime': CLOUD_VOICES, 'role': local_voices(), 'auditions': auditions(),
             'live': LIVE_VOICES, 'systemLabels': windows_voice_labels()}
 
 
