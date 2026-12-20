@@ -36,6 +36,7 @@ try{
     change_scene:'更换背景。画室 atelier，观星台 observatory，书房 rain_study，花房 conservatory，露台 balcony，教室 classroom，纯色 plain。',
     set_light:'切换光照。auto 恢复随景变化。',
     focus_object:'只看向当前场景内存在的物件。无法拿起、移动或看见真实世界物品。',
+    use_object:'只在明确要求操作虚拟物件时调用。开关窗 open_window/close_window，使用或收起望远镜 use_telescope/close_telescope，打开书 open_book，向后或向前翻一页 next_page/previous_page。询问状态用 read_scene，注视用 focus_object。不能控制现实设备。',
     set_outfit:'切换当前衣橱中的整套搭配。白银骑士 knight，星海学院 sailor，晴空运动 sport，琥珀花庭 amber，月下鸢尾 iris，杏仁奶霜 pearl，丁香微星 lilac，珍珠蔷薇 satin，月白开衫 celeste，月白吊带 silk，青瓷玉兰 jade。',
     set_voice_style:'改变通话语调 quiet、natural 或 lively。保持当前语气用 current。仅明确要求跨会话保存才设 remember。',
     end_call:'仅限用户明确要求立刻挂断当前这通电话。告别、提问、假设、引述、复述、改口、犹豫或不确定时绝不调用。',
@@ -48,6 +49,8 @@ try{
     const allowed={...targets};
     const objects=[...new Set([...(targets.focus_object||[]),...Object.values(sceneObjects).flat()])];
     if(objects.length)allowed.focus_object=objects;
+    const uses=[...new Set([...(targets.use_object||[]),...Object.values(cfg.sceneActions||{}).flat()])];
+    if(uses.length)allowed.use_object=uses;
     const steps=[];
     for(const [name,values] of Object.entries(allowed)){
       if(['read_scene','play_sequence','set_voice_style','end_call'].includes(name))continue;
@@ -92,7 +95,7 @@ try{
     '\n用户明确请你操作页面或查询时调用合适工具，每轮只调用一个。组合需求用 play_sequence，动作配表情用 play_gesture。'+
     '结合上文理解口语、省略、指代和语音转写误差，以最后的改口为准。只判断最新一句，不重做历史指令。'+
     '按目标分别理解否定和授权，只执行明确要求且没有撤回的部分。查询当前状态用 read_scene。复述、引用、设想、意图不清或闲聊不要操作。绝不猜测未列出的目标。'+
-    '当前可见物件以当前场景信息 objects 为准。序列中的每次 change_scene 都会更新可见物件。换景后的物件清单 '+JSON.stringify(sceneObjects)+'。'+
+    '当前可见物件以当前场景信息 objects 为准。序列中的每次 change_scene 都会更新可见物件。换景后的物件清单 '+JSON.stringify(sceneObjects)+'，对应的 use_object 操作 '+JSON.stringify(cfg.sceneActions||{})+'。'+
     '只有工具返回 ok 为真才能说明已确认的部分。visible 表示动作已入镜，scheduled 表示等待收尾，均未结束。若部分完成只确认 completedSteps 步并说明停止原因。未收到 remembered 为真不能声称已记住。收到结果后直接回答，不再调用工具。'+
     '当前场景信息 '+JSON.stringify(cfg.room);
   agent=new Agent({initialState:{model,systemPrompt,messages,tools,thinkingLevel:'off'},toolExecution:'sequential',

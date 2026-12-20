@@ -11,8 +11,11 @@ globalThis.fetch=async (_url,init)=>{
   const targets=name=>variants.find(t=>t.properties.tool.enum.includes(name))?.properties.target.enum;
   assert.deepEqual(targets('change_scene'),['observatory']);
   assert.deepEqual(targets('focus_object').sort(),['moon','telescope']);
+  assert.equal(get('use_object'),undefined);
+  assert.deepEqual(targets('use_object').sort(),['close_telescope','use_telescope']);
   assert.equal(targets('end_call'),undefined);
   const steps=[{tool:'change_scene',target:'observatory'},{tool:'focus_object',target:'moon'}];
+  if(process.env.PI_TEST_CASE==='scope')steps[1]={tool:'use_object',target:'use_telescope'};
   if(process.env.PI_TEST_CASE==='bad-args')steps[1].target='not_available';
   const calls=[{type:'function_call',id:'fc_1',call_id:'call_1',name:'play_sequence',arguments:JSON.stringify({steps})}];
   if(process.env.PI_TEST_CASE==='two-calls')calls.push({...calls[0],id:'fc_2',call_id:'call_2'});

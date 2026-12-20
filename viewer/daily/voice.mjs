@@ -82,14 +82,14 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
     settle=now+750;
   }
   const isHead=name=>name==='nod'||name==='tilt';
-  function queueGesture(name,now){
+  function queueGesture(name,now,fallback=false){
     if(!name||name==='none'||beats.blocked||(isHead(name)?headBeat:acted))return;
-    if(pending&&!isHead(pending.name)&&isHead(name))return;
-    pending={name,at:now,voiced:0};
+    if(pending&&!pending.fallback&&!isHead(pending.name)&&isHead(name))return;
+    pending={name,at:now,voiced:0,fallback};
   }
-  let pending=null,previous='',lastFace=-Infinity,targetLevel=.42,lastOutput=-Infinity;
+  let pending=null,previous='',lastFace=-Infinity,targetLevel=.42,lastOutput=-Infinity,lastMeaning=-Infinity;
   function clearTurn(){
-    beats.reset();acted=headBeat=false;direction=null;
+    beats.reset();acted=headBeat=false;direction=null;lastMeaning=-Infinity;
     listeningMood=spokenMood='neutral';expires=0;pending=null;previous='';lastOutput=lastFace=-Infinity;targetLevel=.42;
   }
   const note=text=>{$('daily-voice-note').textContent=text;};
@@ -130,7 +130,7 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
       if(!speaking&&now-lastOutput>1800&&Number.isFinite(lastOutput))return;
       const level=Math.min(.85,cue.intensity*(callState().voiceStyle==='quiet'?.8:1));
       direction={mood:cue.emotion,gesture:cue.gesture,level};
-      spokenMood=cue.emotion;targetLevel=level;
+      spokenMood=cue.emotion;targetLevel=level;lastMeaning=now;
       queueGesture(cue.gesture,now);
     },
     isSpeaking(){return speaking;},
@@ -141,7 +141,7 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
       const cue=spokenCue(text,input,callState().voiceStyle);
       if(input){
         if(fresh||now-lastOutput>480){
-          beats.reset();pending=null;previous='';spokenMood='neutral';direction=null;acted=headBeat=false;lastOutput=-Infinity;
+          beats.reset();pending=null;previous='';spokenMood='neutral';direction=null;acted=headBeat=false;lastOutput=lastMeaning=-Infinity;
         }
         if(!listenSince){listenSince=now;listenerBeat=false;}
         const mood=cue?.mood??(fresh?affect.listen(now).mood:listeningMood);
@@ -171,6 +171,7 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
         queueGesture(direction?.gesture,now);
       }
       if(!cue)return;
+      lastMeaning=now;
       spokenMood=cue.mood;targetLevel=cue.level;
       if(previous!==cue.gesture){
         if(cue.mood==='neutral'&&cue.gesture==='none')pending=null;
@@ -193,20 +194,25 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
       if(level>.054){
         if(!opened){mark('mouth');opened=true;}
         if(!speaking&&now>expires)clearTurn();
-        const mood=spokenMood==='neutral'&&!previous?listeningMood:spokenMood;
         if(!speaking){pulse=new SpeechPulse();liveStart=now;listenSince=settle=0;}
-        const changed=director.emotion!==mood||Math.abs(director.intensity-targetLevel)>.18;
+        // Clear a stale semantic cue inside a long answer, even when its
+        // subtitles never start a new bubble. An explicit neutral cue wins.
+        const age=now-lastMeaning;
+        const carry=age>(spokenMood==='surprised'?780:1850)?affect.continuation(now):null;
+        const mood=carry?.mood??spokenMood;
+        const levelTarget=carry?.level??targetLevel;
+        const changed=director.emotion!==mood||Math.abs(director.intensity-levelTarget)>.12;
         if(!speaking||(changed&&(director.emotion==='neutral'||now-lastFace>=245))){
-          state('speaking',mood,targetLevel);speaking=true;lastFace=now;
-          if(spokenMood!=='neutral')affect.remember(mood,targetLevel,now);
+          state('speaking',mood,levelTarget);speaking=true;lastFace=now;
+          if(!carry&&spokenMood!=='neutral')affect.remember(mood,targetLevel,now);
         }
         pulse.step((now-liveStart)/1000,level);
         // Fallback for unscripted speech. Use voiced emphasis, not a list of
         // trigger phrases. No large movement in quiet mode or over a user pose.
         if(!acted&&!pending&&!previous&&!direction&&callState().voiceStyle!=='quiet'&&
-           pulse.time>.32&&pulse.time<2.5&&pulse.beat>.22){
+           pulse.time>.58&&pulse.time<2.5&&pulse.beat>.22){
           const name=director.lastGestureName==='present'?'nod':'present';
-          queueGesture(name,now);
+          queueGesture(name,now,true);
         }
         // A slow first audio packet must not consume the gesture's lifetime.
         if(pending&&!pending.voiced)pending.voiced=now;

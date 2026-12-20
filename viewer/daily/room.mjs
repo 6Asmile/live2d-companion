@@ -2,6 +2,18 @@ import {GESTURES} from '../conversation-director.mjs';
 // These hit areas use the original plate's UV coordinates. The same
 // catalog is read by Pi when planning steps in a not-yet-visible scene.
 import spots from './scene-catalog.json' with {type:'json'};
+import actions from './object-actions.json' with {type:'json'};
+const handlers=new Map();
+export function registerObject(name,operate,status){
+  if(!Object.hasOwn(actions,name))throw new Error('Unknown scene object');
+  handlers.set(name,{operate,status});
+}
+export function operations(sceneId){
+  return Object.fromEntries(Object.keys(spots[sceneId]||{}).flatMap(name=>Object.entries(actions[name]||{})));
+}
+function objectFor(sceneId,op){
+  return Object.keys(spots[sceneId]||{}).find(key=>Object.hasOwn(actions[key]||{},op));
+}
 const labels={window:'窗外',telescope:'望远镜',moon:'月亮',book:'桌上的书'};
 const $=id=>document.getElementById(id);
 const scene=()=>$('app').dataset.environment||'plain';
@@ -14,7 +26,7 @@ const controls=Symbol('manual control revisions');
 const changed=Object.create(null);
 const domains={
   set_view:'view',set_expression:'expression',release_expression:'expression',
-  set_facing:'facing',set_outfit:'outfit',play_gesture:'gesture',focus_object:'focus',
+  set_facing:'facing',set_outfit:'outfit',play_gesture:'gesture',focus_object:'focus',use_object:'object',
   change_scene:'scene',set_light:'light'
 };
 function displaced(step,stamp){
@@ -55,7 +67,9 @@ export function roomState(){
   const v=rig(),s=v?.stage,p=s?.performance,action=v?.conversationGesture||s?.action;
   const mood=v?.conversation?.emotion;
   const preset=({neutral:'normal',happy:'joy',caring:'concerned'})[mood]||mood||'normal';
-  return {[controls]:{...changed},scene:scene(),light:p?.light,objects:Object.keys(spots[scene()]||{}),revision:revision(),
+  const status={};
+  for(const key of Object.keys(spots[scene()]||{}))Object.assign(status,handlers.get(key)?.status());
+  return {[controls]:{...changed},...status,scene:scene(),light:p?.light,objects:Object.keys(spots[scene()]||{}),revision:revision(),
     view:v?.cameraMode,viewLocked:!!s?.settings?.viewLocked,facing:s?.stance?.aim,mood,
     gestureSide:action?.side==='L'?'right':action?.side==='R'?'left':'auto',
     gestureProgress:action?.duration?Math.max(0,Math.min(100,Math.round(action.t*100/action.duration))):0,
@@ -115,6 +129,7 @@ export function mountRoom(){
     ['button[data-view],#btn-reset-view,#btn-camera-mode','view'],
     ['button[data-facing]','facing'],['button[data-gesture],#stop-gesture','gesture'],
     ['button[data-scene],#btn-bg','scene'],['button[data-lamp]','light'],
+    ['#window-air,#through-lens,#detail-reading button,[data-detail=reading]','object'],
     ['button[data-object]','focus'],['button[data-outfit]','outfit']
   ];
   document.addEventListener('click',e=>{
@@ -196,6 +211,8 @@ function check(item,caps,state,nested=false){
   }
   if(tool==='set_expression'&&target==='all'){
     if(nested||!caps.expressions.length)fail('invalid');
+  }else if(tool==='use_object'){
+    if(typeof target!=='string'||!handlers.has(objectFor(state.scene,target)))fail('unsupported');
   }else if(tool==='focus_object'){
     if(!Object.hasOwn(labels,target)||!Object.hasOwn(spots[state.scene]||{},target))fail('unsupported');
   }else if(!['release_expression','stop_performance'].includes(tool)){
@@ -387,6 +404,13 @@ class PerformanceRun{
         if(name==='auto')p.matchScene(true);else p.lamp(name);
         this.epoch=revision();
         return this.shown(()=>name==='auto'?s.performance.autoLight:s.performance.light===name);
+      case 'use_object':{
+        if(v.contact||v.pointer.leftDown)fail('busy');
+        const verify=handlers.get(objectFor(scene(),name)).operate(name);
+        if(!verify)fail('unsupported');
+        this.epoch=revision();
+        return this.shown(verify,170);
+      }
       case 'focus_object':
         if(!focus(name))fail('not_visible');
         this.epoch=revision();
@@ -416,7 +440,7 @@ export async function applyTool(item,snapshot,signal,onProgress){
     if(!rig()?.stage?.daily)fail('unsupported');
     const staticPlan=item.tool==='play_sequence'&&Array.isArray(item.steps)&&
       item.steps.every(s=>['change_scene','set_view','set_light','set_outfit'].includes(s?.tool));
-    if(rig().stage.quiet&&((sequence&&!staticPlan)||item.tool==='play_gesture'))fail('quiet');
+    if(rig().stage.quiet&&((sequence&&!staticPlan)||item.tool==='play_gesture'||item.tool==='use_object'))fail('quiet');
     check(item,caps,plan);
     const steps=all?caps.expressions.map(target=>({tool:'set_expression',target,durationMs:525})):
       sequence?item.steps:[item];

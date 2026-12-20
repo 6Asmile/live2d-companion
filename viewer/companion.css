@@ -159,3 +159,6 @@ dialog p{font-size:12px;color:var(--text-dim);line-height:1.8;margin-bottom:18px
 #pending-end,#show-progress{font-size:12px;color:#ffdcd5;padding:5px 0}
 #pending-end button{margin-left:auto}
 #pending-end[hidden],#show-progress[hidden]{display:none}
+
+#rtc-quality:empty{display:none}
+#rtc-quality{display:block;margin:.65rem 0;color:#e8d6ca;font-variant-numeric:tabular-nums;line-height:1.7;font-size:12px}

@@ -10,6 +10,14 @@ export class Affect {
     this.strength=Math.max(.15,Math.min(.85,strength));
     this.at=now;
   }
+  // Carry expression through a breath and let an unmarked continuation
+  // fade back naturally. Listening and speaking share a clock, not a
+  // transcript or a permanent classification of the user.
+  continuation(now){
+    const {mood,level}=this.listen(now);
+    if(mood==='neutral')return {mood,level:.39};
+    return {mood,level:Math.min(.54,level)};
+  }
   listen(now){
     const age=Math.max(0,now-this.at);
     const decay=this.mood==='surprised'?440:this.mood==='caring'?4800:2600;

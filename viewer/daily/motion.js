@@ -101,6 +101,10 @@
     if(a.name==='cheer'||a.name==='thumb')y+=4.2*sin(PI*t*6)*f;
     if(a.name==='walk'){x+=3*sin(PI*t*8);z+=2*sin(PI*t*8+.6);}
     if(a.name==='thinking')x+=4*sin(PI*t*3);
+    if(a.pageTurn){
+      const track=fade((t-.36)/.26)*2-1;
+      x=15+a.pageTurn*track*3;y=-13+2*sin(PI*t);z=3;r=5;
+    }
     return {w:f,x:s*x,y,z:s*z,bx:s*r,bz:s*(r*.6-z*.38),gx:s*clamp(x/26,-.82,.82),gy:clamp(y/18,-.72,.56)};
   }
   // Cut only the contribution of the old gesture. Preserve live blink,
@@ -268,6 +272,17 @@
     if(stage.viewer.cameraMode==='bust'){
       if(n==='wave'){a-=12;z1+=19;z2+=7;}
       else if(n==='open_arms'||n==='point'||n==='present'){a-=14;z1+=24;z2+=29;}
+    }
+    if(primary&&act.pageTurn){
+      // Elbow leads, index lands flat, sweeps across the crease and
+      // lifts off. Keep the wrist close to the forearm throughout.
+      const q=fade((t-.355)/.274),sweep=(2*q-1)*act.pageTurn;
+      const arc=sin(Math.PI*q);
+      a=-4+8*sweep;
+      b=83.4+4.6*arc+2.8*sweep;
+      g=b-16-5*arc;
+      z1=24;z2=49-7*sweep;raise=4;
+      shape='point';
     }
     const via=sin(v*PI);
     // Change the fingers while the forearm turns. A sign with curled

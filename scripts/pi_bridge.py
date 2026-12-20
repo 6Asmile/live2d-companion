@@ -21,6 +21,13 @@ ROOT = Path(__file__).resolve().parent / 'daily-pi'
 CATALOG = ROOT.parents[1] / 'viewer' / 'daily' / 'scene-catalog.json'
 SCENE_OBJECTS = {name: tuple(objects) for name,objects in json.loads(CATALOG.read_text('utf-8')).items()}
 SCENES = tuple(SCENE_OBJECTS)
+OPERATIONS = json.loads(CATALOG.with_name('object-actions.json').read_text('utf-8'))
+
+
+def operations(objects):
+    return [key for obj in objects for key in OPERATIONS.get(obj, ())]
+
+
 LIGHTS = ('dusk','moon','candle','original','auto')
 VIEWS = ('full','bust','portrait','hands','feet','fabric')
 FACINGS = ('left','right','front','oblique-left','oblique-right','profile-left','profile-right')
@@ -32,7 +39,7 @@ TOOLS = {'change_scene':('scenes',SCENES), 'set_view':('views',VIEWS), 'set_ligh
          'set_facing':('facings',FACINGS), 'set_outfit':('outfits',OUTFITS),
          'set_expression':('expressions',EXPRESSIONS)}
 STEPS = ('change_scene','set_light','set_view','set_facing','set_outfit','play_gesture',
-         'set_expression','release_expression','focus_object','stop_performance')
+         'set_expression','release_expression','focus_object','use_object','stop_performance')
 TURN = re.compile(r'[A-Za-z0-9_.:-]{1,96}')
 LOCK = threading.Lock()
 PENDING = {}
@@ -80,6 +87,11 @@ def room(data):
     for key in ('autoLight','calling','quiet','held','viewLocked'):
         if isinstance(data.get(key),bool):
             info[key]=data[key]
+    for key, obj in [('windowOpen','window'),('telescopeOpen','telescope')]:
+        if obj in info['objects'] and isinstance(data.get(key),bool):
+            info[key]=data[key]
+    if 'book' in info['objects'] and type(data.get('bookPage')) is int and 1<=data['bookPage']<=999:
+        info['bookPage']=data['bookPage']
     if type(data.get('revision')) is int:
         info['revision']=data['revision']
     return info
@@ -101,6 +113,8 @@ def targets(data, delegated):
         choices.pop('play_sequence', None)
         choices.pop('play_gesture', None)
         choices.pop('focus_object', None)
+    if 'focus_object' in choices:
+        choices['use_object']=operations(choices['focus_object'])
     if delegated and data.get('calling') is True:
         choices['end_call']=['current']
     return {k:v for k,v in choices.items() if v}
@@ -135,6 +149,7 @@ def sequence(steps, choices):
             raise InvalidStep(index,len(steps),'连续表演的总时长不能超过 22 秒。')
         if cmd['tool']=='change_scene':
             current['focus_object']=SCENE_OBJECTS[cmd['target']]
+            current['use_object']=operations(current['focus_object'])
         plan.append(cmd)
     return plan
 
@@ -142,6 +157,8 @@ def sequence(steps, choices):
 def action(event, choices, nested=False):
     name=event.get('tool') if isinstance(event,dict) else None
     invalid=ServiceError('动作或目标不在当前可用列表中。','invalid_tool')
+    if name=='use_object' and event.get('target') not in choices.get(name,()):
+        raise ServiceError('当前场景没有可执行这项操作的物件。','invalid_tool')
     if name=='focus_object' and event.get('target') not in choices.get(name,()):
         raise ServiceError('这个场景里没有可注视的目标。','invalid_tool')
     if not isinstance(name,str) or name not in choices or nested and name not in STEPS:
@@ -329,7 +346,8 @@ def events(config, data, scope, connected):
                 output.put(None)
         threading.Thread(target=read_lines,daemon=True).start()
         send(proc,dict(text=text,history=context,model=config['model'],token=config['apiKey'],
-                       instructions=SYSTEM,room=snapshot,targets=choices,sceneObjects=destinations,delegated=delegated))
+                       instructions=SYSTEM,room=snapshot,targets=choices,sceneObjects=destinations,
+                       sceneActions={k:operations(v) for k,v in destinations.items()},delegated=delegated))
         deadline=time.monotonic()+48
         http=0
         while connected():

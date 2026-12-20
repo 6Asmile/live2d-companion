@@ -6,7 +6,7 @@ export class LiveCaptions {
   constructor({show,played,observed=true}){
     this.show=show;this.played=played;this.observed=observed;
     this.queue=[];this.seen=new Set();
-    this.floor=-Infinity;
+    this.floor=-Infinity;this.receiverDelay=0;
     this.reset();
   }
   reset(){
@@ -14,7 +14,7 @@ export class LiveCaptions {
     this.queue.length=0;
     this.lag=0;this.probe=0;
     this.active=false;this.holding=false;
-    this.firstAt=null;
+    this.firstAt=null;this.anchor=null;this.quietAt=null;
   }
   get interrupted(){
     return this.active||this.queue.some(item=>item.shown);
@@ -54,6 +54,8 @@ export class LiveCaptions {
     this.lag=delay;
     const gap=now()-this.pausedAt;
     if(this.firstAt!==null)this.firstAt+=gap;
+    if(this.quietAt!==null)this.quietAt+=gap;
+    if(this.anchor)this.anchor.at+=gap;
     for(const item of this.queue){
       if(item.shown)item.due+=gap;
       else item.lag=delay;
@@ -61,12 +63,26 @@ export class LiveCaptions {
     this.flush();
   }
   playing(){
+    // A distinct onset after silence starts a fresh playout anchor.
+    if(!this.active){
+      if(this.quietAt!==null){
+        const gap=now()-this.quietAt;
+        for(const item of this.queue){
+          if(!item.shown||item.due<=this.quietAt)continue;
+          // The silent interval is not evidence that the missing words
+          // were spoken. Wait for the rest of that fragment after resume.
+          if(gap>=1800)item.expired=true;
+          else item.due+=gap;
+        }
+      }
+      this.firstAt=this.anchor=this.quietAt=null;
+    }
     this.active=true;
     this.firstAt??=now();
     this.flush();
   }
   quiet(){
-    this.active=false;
+    this.quietAt=now();this.active=false;
     this.flush();
   }
   flush(){
@@ -78,16 +94,27 @@ export class LiveCaptions {
     // to avoid treating a whole visible delta as already pronounced.
     for(const item of this.queue){
       if(item.shown)continue;
-      const due=item.arrived+item.lag;
+      let due=item.arrived+item.lag;
+      const offset=item.msg.start_ms;
+      // Deltas delivered together after a network stall are not all
+      // spoken at the first frame. Anchor only a contiguous provider
+      // timeline and never add the local hold delay twice.
+      if(this.anchor&&Number.isFinite(offset)){
+        const intended=this.anchor.at+offset-this.anchor.offset;
+        if(intended-due>2400||intended<due-950)this.anchor=null;
+        else due=Math.max(due,intended);
+      }
       if(due>t){next=due;break;}
       if(this.observed&&!this.active){
         // Late or orphan caption without matching playout. Do not let
         // it appear with a reply from the following turn.
-        if(t<due+1800){next=due+1800;break;}
+        const grace=1800+Math.min(1300,Math.max(0,this.receiverDelay-130));
+        if(t<due+grace){next=due+grace;break;}
         item.expired=true;continue;
       }
       item.shown=true;
       const start=Math.max(due,this.firstAt??due);
+      if(!this.anchor&&Number.isFinite(offset))this.anchor={at:start,offset};
       item.due=start+item.duration;
       this.show(item.msg);
     }
@@ -96,6 +123,12 @@ export class LiveCaptions {
       if(first.expired){this.queue.shift();continue;}
       if(!first.shown)break;
       if(first.due>t){next=Math.min(next,first.due);break;}
+      // An unfinished long caption must not advance into Pi's memory
+      // through a silent network gap.
+      if(this.observed&&!this.active&&first.due>this.quietAt){
+        if(t<this.quietAt+1800){next=Math.min(next,this.quietAt+1800);break;}
+        this.queue.shift();continue;
+      }
       this.queue.shift();
       if(this.observed)this.played(first.msg);
     }

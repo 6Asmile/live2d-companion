@@ -1,5 +1,6 @@
 import {mountDiagnostics,trace,resetTrace} from './daily/diagnostics.mjs';
 import {bindSettings} from './daily/call-controls.mjs';
+import {mountRoomTools} from './daily/room-tools.mjs';
 import {mountReading} from './daily/reading.mjs';
 import {mountPreferences} from './daily/preferences.mjs';
 import {mountCards} from './daily/cards.mjs';
@@ -355,7 +356,7 @@ async function send(text){
   }
 }
 function init(){
-  mountRoom();mountReading();mountCards();mountPreferences();mountDiagnostics();bindSettings(()=>config);
+  mountRoom();mountRoomTools();mountReading();mountCards();mountPreferences();mountDiagnostics();bindSettings(()=>config);
   director=new ConversationDirector(window.avatar);
   dailyVoice=mountDailyVoice({director,config:()=>config,state,showState,say:message,stop:()=>stop()});
   // Sample before the rig sub-steps, in the same frame as drawing the lips.

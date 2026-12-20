@@ -1,5 +1,5 @@
 export const toolNames=Object.freeze({
-  change_scene:'切换场景',read_scene:'查看状态',focus_object:'注视物件',set_light:'调光',set_facing:'转身',
+  change_scene:'切换场景',read_scene:'查看状态',focus_object:'注视物件',use_object:'操作物件',set_light:'调光',set_facing:'转身',
   set_view:'调整镜头',set_expression:'表情',release_expression:'放松表情',play_gesture:'动作',
   play_sequence:'连续表演',stop_performance:'停止表演',set_outfit:'换装',set_voice_style:'语气',end_call:'挂断'
 });
@@ -18,7 +18,7 @@ const names={
   busy:'正忙',not_live:'通话未连接',save_failed:'保存失败',style_unconfirmed:'语气未确认',
   accepted:'已接收',stale:'已过期',network:'连接异常',upstream:'模型服务',model:'模型不可用',
   expression:'表情',parameter:'参数',gesture:'姿势',resume:'继续播放',resumed:'已恢复',muted:'暂缓',
-  tentative:'疑似插话',drained:'已播完',speech:'已转写',sustained:'持续说话',overflow:'暂存耗尽',
+  checking:'边播边确认',continued:'保持播放',tentative:'疑似插话',drained:'已播完',speech:'已转写',sustained:'持续说话',overflow:'暂存耗尽',
   suspect:'可能插话',confirmed:'已确认',cleared:'已清除',voice:'声音',onset:'开始播放',caption:'字幕',mouth:'口型',
   protocol:'格式异常',refused:'已拒绝',quiet:'已减弱动作',interrupted:'已打断',waiting:'等待',
   aborted:'中断',playing:'播放中',skipped:'已跳过',applied:'已应用',degraded:'已降级',duplicate:'忽略重复'

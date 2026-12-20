@@ -104,7 +104,7 @@ export async function piReply(payload,signal,delegated=false,options={}){
 // Live can delegate before or after the transcript. Bind both to the same
 // turn, even when Live has already started speaking independently.
 const completed={
-  change_scene:'已换景',read_scene:'已查看状态',focus_object:'已看向物件',set_light:'已调光',
+  change_scene:'已换景',read_scene:'已查看状态',focus_object:'已看向物件',use_object:'已操作物件',set_light:'已调光',
   set_view:'已调整镜头',set_facing:'已转身',set_expression:'已切换表情',release_expression:'已放松表情',
   play_gesture:'已做动作',play_sequence:'已完成表演',stop_performance:'已停止表演',set_outfit:'已换装',
   set_voice_style:'已调整语气',end_call:'等待通话收尾'
@@ -144,11 +144,17 @@ function confirmed(result){
     const face=controlLabel('expr',result.expression)||moods[result.expression]||moods[result.mood];
     const clothes=outfit(result.outfit),action=gesture(result.gesture);
     return [room?'当前在'+room:label,lights[result.light],view&&view+'镜头',result.viewLocked&&'取景已锁定',facing,face&&face+'表情',
-      clothes&&'穿着'+clothes,action&&'正在'+action,result.held&&'正在保持',spots&&'可以看向'+spots].filter(Boolean).join('，');
+      clothes&&'穿着'+clothes,action&&'正在'+action,result.held&&'正在保持',
+      result.windowOpen!=null&&(result.windowOpen?'窗户已打开':'窗户已关上'),
+      result.telescopeOpen&&'正在使用望远镜',result.bookPage&&'书签在第 '+result.bookPage+' 页',
+      spots&&'可以看向'+spots].filter(Boolean).join('，');
   }
   const id=result.target;
   if(result.tool==='play_gesture'&&gesture(id))return '正在'+gesture(id);
   if(result.tool==='set_outfit'&&outfit(id))return '已换上'+outfit(id);
+  if(result.tool==='use_object')return ({
+    open_window:'已开窗',close_window:'已关窗',use_telescope:'已打开望远镜',close_telescope:'已收起望远镜'
+  })[id]||(result.bookPage?'已翻到第 '+result.bookPage+' 页':label);
   if(result.tool==='focus_object'&&objects[id])return '已看向'+objects[id];
   if(result.tool==='set_light'&&lights[id])return '已切换到'+lights[id];
   const attr=({set_view:'view',set_facing:'facing',set_expression:'expr'})[result.tool];

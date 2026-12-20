@@ -326,7 +326,10 @@
       shoulder:ramp(t,.246,.464)*(1-ramp(t,.476,.679))*(s.gear?.sleeves==='celeste'?62:41),
       settle:1-ramp(t,.456,.94),orbit:1-ramp(t,0,.97),
       // Blend weights are per pose, not per hair, nose or eyelid vertex.
-      back:ramp(t,.015,.71),blade:(s.stance?.deep||0)*ramp(t,.259,.74),
+      back:ramp(t,.015,.71),
+      rollBack:s.quiet||s.viewer?.rigOptions?.cloth===false?0:s.stance?.followHair||0,
+      shoulderLift:clamp((s.arms?.[dir>0?'L':'R']?.control?.lift||0)/44),
+      blade:(s.stance?.deep||0)*ramp(t,.259,.74),
       tie:ramp(t,.106,.291)*(1-ramp(t,.55,.86)),
       fringe:ramp(t,0,.735),
       sideNear:ramp(t,0,.705),sideFar:ramp(t,0,.65),farWidth:.66-.23*ramp(t,.21,.51),
@@ -614,7 +617,17 @@
       // root, far nape, braid and independent chain displacement stay fixed.
       if(p.blade){
         const lay=ramp(srcY,506,760)*(1-ramp(srcY,807,1284));
-        x-=dir*p.blade*lay*(19+33*ramp(dir*(514-srcX),0,214));
+        const outward=ramp(dir*(514-srcX),0,214);
+        const shoulder=p.blade*lay;
+        // The near arm lifts the curtain over the sleeve. Its roots
+        // stay registered to the ear while the free ends trail the turn.
+        x-=dir*shoulder*(19+33*outward+p.shoulderLift*(8+14*outward));
+        y-=shoulder*p.shoulderLift*(9+14*outward);
+      }
+      if(p.rollBack){
+        const lag=ramp(srcY,490,1120)*p.back*p.rollBack;
+        x+=lag*(31+16*ramp(dir*(514-srcX),-112,178));
+        y-=lag*dir*6;
       }
       f=1;
     }else if(kind==='front_hair'){

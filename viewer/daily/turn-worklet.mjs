@@ -59,41 +59,50 @@ export class TurnGate {
       peak=Math.max(peak,Math.abs(remote?.[i]||0));
     }
     const rms=Math.sqrt(power/n);
-    const tau=rms>this.noise?3.5:.12;
-    this.noise+=(rms-this.noise)*Math.min(1,n/(this.rate*tau));
-    const active=rms>Math.max(.007,this.noise*3);
+    // Do not learn the speaker's own voice as the room floor. A long
+    // vowel used to cross the rising threshold in the middle of a word.
+    const active=rms>Math.max(.007,this.noise*(this.attack>0?2.1:3));
+    if(!active){
+      const tau=rms>this.noise?3.5:.12;
+      this.noise+=(rms-this.noise)*Math.min(1,n/(this.rate*tau));
+    }
     this.attack=Math.max(0,Math.min(this.rate*.085,this.attack+(active?n:-n*.55)));
     const voiced=active&&this.attack>=this.rate*.032;
     // Capture the old state before this block's incoming audio. A new
     // answer at the start of a pause must not look like a previous tail.
-    if(voiced&&!this.pending&&(this.size||this.playing)&&
-       this.ring.length-this.size>this.rate*.44){
+    if(voiced&&!this.pending&&(this.size||this.playing)){
+      // When previous false starts have already filled the delay line,
+      // continue playout while gathering evidence. A full queue cannot
+      // make a click into an interruption. Never grow the buffer here.
+      this.passProbe=this.ring.length-this.size<this.rate*.44+n;
       this.pending=++this.serial;
       this.gap=this.quiet;
       this.evidence=0;this.pause=0;this.paused=0;
-      this.observe?.('tentative',0,this.pending);
+      this.observe?.(this.passProbe?'checking':'tentative',0,this.pending);
     }
     if(peak>.004)this.lastRemote=this.time;
     if(this.pending){
       if(active){this.evidence+=n;this.pause=0;}else this.pause+=n;
       this.paused+=n;
-      if(this.evidence>=this.rate*.14||this.paused>this.rate*.43||this.size+n>this.ring.length){
+      if(this.evidence>=this.rate*.14||this.paused>this.rate*.43){
         // 32 ms attack + 140 ms of additional speech, or the probe's
         // bounded budget. Treat sustained speech as a real interruption.
-        this.confirm(this.pending,this.size+n>this.ring.length?'overflow':'sustained');
+        this.confirm(this.pending,'sustained');
       }else if(this.pause<this.rate*.19){
-        this.enqueue(remote,n);
-        this.quiet+=n;
-        out.fill(0);return;
+        if(!this.passProbe){
+          this.enqueue(remote,n);
+          this.quiet+=n;
+          out.fill(0);return;
+        }
       }else{
         // No transcript and no sustained activity. Resume the exact sample
         // at which we paused. Leave the original 1.8 s breath timer alone.
         const id=this.pending;
         this.pending=0;
-        this.observe?.('resumed',this.size/this.rate,id);
+        this.observe?.(this.passProbe?'continued':'resumed',this.size/this.rate,id);
       }
     }
-    if(voiced){
+    if(voiced&&!this.pending){
       if(!this.listening||this.quiet>this.rate*.22||this.size)this.begin(this.quiet,'sustained');
       this.quiet=0;
       this.tail=this.lastRemote>this.time-this.rate*.045?this.rate*.045:0;
@@ -132,7 +141,7 @@ export class TurnGate {
   }
   step(remote,mic,out){
     this.sample(remote,mic,out);
-    if(this.pending||this.listening)return;
+    if(this.pending&&!this.passProbe||this.listening)return;
     let peak=0;
     for(let i=0;i<out.length;i++)peak=Math.max(peak,Math.abs(out[i]));
     if(peak>.008){

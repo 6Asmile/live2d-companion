@@ -2395,7 +2395,10 @@
       const dBodyZ = (this.params.bodyZ - this.prevState.bodyZ) / Math.max(safeDt, 1e-4);
       const dBreath = (breathVal - this.prevState.breathVal) / Math.max(safeDt, 1e-4);
 
-      const effWind = clamp(this.params.wind + motionWindBoost, 0, 2.2);
+      const freshAir=this.stage?.daily&&!this.stage.quiet&&this.roomBreeze?
+        .67+.15*Math.sin(this.time*1.1)+.09*Math.cos(this.time*2.35):0;
+      this.windowWind=lerp(this.windowWind||0,freshAir,-Math.expm1(-dt*(freshAir?3.6:2.4)));
+      const effWind = clamp(this.params.wind + motionWindBoost + this.windowWind, 0, 2.2);
       const windGust = effWind * (0.65 + 0.35 * Math.sin(this.time * 2.1) + 0.18 * Math.sin(this.time * 4.7));
       const pMaster = this.toggles.physics ? this.params.physMaster : 0;
 
@@ -3540,6 +3543,7 @@
       let st;
       for(let i=0;i<steps;i++)st=this.updateSimulation(dt/steps);
       this.render(st);
+      this.onRoomFrame?.();
       if(this.stage?.performance){
         DailyPanel.finished();
         if(this.stage.performance.labels)DailyPanel.trace(this,st);

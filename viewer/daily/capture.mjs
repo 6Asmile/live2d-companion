@@ -1,4 +1,5 @@
 import {dictationMode,localPCM} from './dictation.mjs';
+import {monitorReceiver} from './rtc-health.mjs';
 import {ReplyReview} from './review.mjs';
 import {LiveCaptions} from './live-captions.mjs';
 import {liveTasks,combineTranscript} from './agent.mjs';
@@ -59,6 +60,7 @@ async function installGate(session,ctx,onEvent,gateMic){
   gate.port.onmessage=({data})=>onEvent(data);
 }
 function closeGate(s){
+  s.stopMonitor?.();s.stopMonitor=null;
   s.clearCaptions?.();
   s.micNode?.disconnect();
   if(s.gate){
@@ -278,11 +280,16 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
       }
       function gateEvent({type,delay=0,id:probe,reason}){
         if(s!==live||s.closing)return;
-        if(type==='tentative'){
+        if(type==='checking'){
+          s.checking=probe;s.tasks?.probe(true);s.controls?.cancelEnd();
+        }else if(type==='continued'){
+          s.checking=0;s.tasks?.probe(false);
+        }else if(type==='tentative'){
           captions.pause(probe);s.tasks?.probe(true);s.controls?.cancelEnd();host.pause?.(true);
         }else if(type==='resumed'){
           host.pause?.(false);captions.resume(probe,delay*1000);s.tasks?.probe(false);
         }else if(type==='hold'||type==='discard'){
+          s.checking=0;
           s.controls?.cancelEnd();
           if(captions.interrupted)s.tasks?.cut();
           if(!automatic&&!captions.holding)directTurn=crypto.randomUUID();
@@ -314,9 +321,10 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
         const media=e.streams[0]||new MediaStream([e.track]);
         monitor.srcObject=media;monitor.play().catch(()=>{});
         s.remote=voice.ctx.createMediaStreamSource(media);
-        if(e.receiver&&'jitterBufferTarget' in e.receiver){
-          try{e.receiver.jitterBufferTarget=({smooth:140,balanced:95,fast:50})[settings.buffering]??95;}catch{}
-        }
+        s.stopMonitor?.();
+        s.stopMonitor=monitorReceiver(e.receiver,settings.buffering,$('rtc-quality'),point=>{
+          if(Number.isFinite(point.measured))captions.receiverDelay=point.measured;
+        });
         if(s.gate)s.remote.connect(s.gate,0,0);
         const audible=s.gate||s.remote;
         audible.connect(voice.amp);voice.live=true;
@@ -358,7 +366,7 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
           if(msg.type==='session.input_transcript.delta'){
             if(s.tasks.input(msg,()=>{
               if(captions.interrupted)s.tasks.cut();
-              if(captions.probe){
+              if(captions.probe||s.checking){
                 // The next transcript can beat the Worklet's confirmation.
                 // Do not cut the newly created user turn a second time.
                 captions.queue.length=0;captions.active=false;captions.firstAt=null;
@@ -366,7 +374,7 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
             })===false)return;
             if(/[\p{L}\p{N}]/u.test(msg.delta)){
               s.controls?.cancelEnd();
-              if(captions.probe)s.gate?.port.postMessage({type:'confirm',id:captions.probe});
+              if(captions.probe||s.checking)s.gate?.port.postMessage({type:'confirm',id:captions.probe||s.checking});
               if(Number.isFinite(msg.start_ms))captions.floor=Math.max(captions.floor,msg.start_ms);
             }
             if(!automatic&&(!directTurn||s.lastRole==='assistant'&&!captions.holding))directTurn=crypto.randomUUID();

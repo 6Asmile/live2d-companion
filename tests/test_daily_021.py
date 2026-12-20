@@ -99,6 +99,28 @@ class Daily021(unittest.TestCase):
             self.assertTrue(pi.receive(preflight,'s'))
             self.assertEqual(result.get_nowait()['failedStep'],2)
 
+    def test_operate_only_present_objects_after_every_scene_change(self):
+        choices=options('classroom')
+        self.assertNotIn('use_object',choices)
+        self.assertNotIn('use_object',options('atelier',quiet=True))
+        self.assertEqual(options('atelier',objects=['window'])['use_object'],['open_window','close_window'])
+        for scene,objects in pi.SCENE_OBJECTS.items():
+            for obj,operations in pi.OPERATIONS.items():
+                for target in operations:
+                    use={'tool':'use_object','target':target}
+                    plan=sequence(change('atelier'),change(scene),use)
+                    if obj in objects:
+                        self.assertEqual(pi.action(plan,choices)['steps'][-1],use)
+                    else:
+                        with self.assertRaises(pi.InvalidStep) as exc:
+                            pi.action(plan,choices)
+                        self.assertEqual(exc.exception.index,3)
+        sample=pi.room(dict(scene='rain_study',objects=['window','book'],windowOpen=True,
+                            telescopeOpen=True,bookPage=2))
+        self.assertTrue(sample['windowOpen'])
+        self.assertEqual(sample['bookPage'],2)
+        self.assertNotIn('telescopeOpen',sample)
+
     def test_installed_pi_single_decision_and_multi_call_refusal(self):
         if not pi.runtime():
             self.skipTest('Pi SDK and Node 22.19+ are optional')
@@ -108,16 +130,17 @@ class Daily021(unittest.TestCase):
                     model='gpt-4.1-mini',apiKey='synthetic-offline')
         room=dict(scene='classroom',objects=[],capabilities={'scenes':['observatory']})
         payload=dict(delegated=True,room=room,text='测试',turnId='demo')
-        for case in ('route','two-calls','bad-args'):
+        for case in ('route','scope','two-calls','bad-args'):
             def offline(argv,**kw):
                 kw['env']['PI_TEST_CASE']=case
                 return start([argv[0],'--import',fixture,*argv[1:]],**kw)
             with self.subTest(case=case), patch.object(pi.subprocess,'Popen',offline):
                 events=pi.events(config,payload,'local',lambda:True)
                 try:
-                    if case=='route':
+                    if case in ('route','scope'):
                         row=next(events)
-                        self.assertEqual(row['steps'],[change('observatory'),look('moon')])
+                        second=look('moon') if case=='route' else dict(tool='use_object',target='use_telescope')
+                        self.assertEqual(row['steps'],[change('observatory'),second])
                         self.assertTrue(pi.receive(dict(ticket=row['ticket'],turnId='demo',ok=True,
                                                         completedSteps=2,scene='observatory'),'local'))
                         self.assertEqual(list(events),[dict(completed=True,turnId='demo')])

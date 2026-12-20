@@ -1,10 +1,10 @@
 import spots from './scene-catalog.json' with {type:'json'};
-import {roomState,applyTool} from './room.mjs';
+import {roomState,applyTool,operations} from './room.mjs';
 import {toolNames,trace} from './diagnostics.mjs';
 
 const storageKey='daily.choreography.1';
 const types={play_gesture:'动作',set_expression:'表情',set_view:'取景',set_facing:'转身',change_scene:'场景',
-  focus_object:'看向',set_light:'光线',set_outfit:'服装',release_expression:'放松表情',stop_performance:'收势'};
+  focus_object:'看向',use_object:'操作物件',set_light:'光线',set_outfit:'服装',release_expression:'放松表情',stop_performance:'收势'};
 const fields={play_gesture:'gestures',set_expression:'expressions',set_view:'views',set_facing:'facings',
   change_scene:'scenes',set_outfit:'outfits',set_light:'lights'};
 const labels={moon:'月亮',window:'窗外',telescope:'望远镜',book:'书本',tilt:'歪头',nod:'点头'};
@@ -29,7 +29,7 @@ export function cardData(value){
   const steps=value.steps.map(entry=>{
     if(!entry||typeof entry.tool!=='string'||!Object.hasOwn(types,entry.tool))reject();
     const s={tool:entry.tool,target:entry.target??''};
-    if((fields[s.tool]||s.tool==='focus_object')&&!s.target)reject();
+    if((fields[s.tool]||['focus_object','use_object'].includes(s.tool))&&!s.target)reject();
     if(typeof s.target!=='string'||!/^[a-z0-9_-]{0,40}$/.test(s.target)||s.target==='all')reject();
     if(['play_gesture','set_expression'].includes(s.tool)){
       if(entry.durationMs!=null&&(!Number.isInteger(entry.durationMs)||entry.durationMs<0||entry.durationMs>20000))reject();
@@ -69,6 +69,7 @@ function picker(title,options,value,change){
   return el;
 }
 function options(tool,caps,scene){
+  if(tool==='use_object')return operations(scene);
   if(tool==='focus_object')return Object.fromEntries(Object.keys(spots[scene]||{}).map(k=>[k,labels[k]]));
   const attr={set_expression:'expr',set_view:'view',set_facing:'facing'}[tool];
   const buttons=attr?[...document.querySelectorAll('button[data-'+attr+']')]:[];
@@ -109,7 +110,7 @@ export function mountCards(){
       const here=at,choices=options(step.tool,caps,here);
       row(picker('步骤类型',types,step.tool,tool=>{
         steps[i]={tool,target:Object.keys(options(tool,caps,here))[0]||''};render();
-      }),...(fields[step.tool]||step.tool==='focus_object'?[picker('动作目标',choices,step.target,t=>{
+      }),...(fields[step.tool]||['focus_object','use_object'].includes(step.tool)?[picker('动作目标',choices,step.target,t=>{
         step.target=t;if(step.tool==='change_scene')render();
       })]:[]));
       if(step.tool==='change_scene')at=step.target;

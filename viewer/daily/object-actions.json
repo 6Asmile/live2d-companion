@@ -1,0 +1,5 @@
+{
+  "window": {"open_window": "开窗通风", "close_window": "关窗"},
+  "telescope": {"use_telescope": "透过望远镜", "close_telescope": "收起镜筒"},
+  "book": {"open_book": "打开书本", "next_page": "翻到下一页", "previous_page": "翻到上一页"}
+}

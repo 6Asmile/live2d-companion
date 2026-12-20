@@ -9,7 +9,8 @@ const scope={
   play_gesture:/动作|手|臂|步|膝|腿|点头|摇头|腰|gesture|wave/i,
   set_outfit:/衣|装|裙|穿|outfit/i,
   set_facing:/转身|朝向|侧身|侧脸|侧面|turn around/i,
-  change_scene:/换景|场景|背景|房间|去|移步|地方|环境|scene|room/i,
+  change_scene:/换景|换到|切到|转到|场景|背景|房间|书房|去|移步|地方|环境|scene|room/i,
+  use_object:/窗|通风|望远镜|镜筒|书(?!房)|翻页|[上下]一页|window|telescope|book|page/i,
   focus_object:/看向|望向|盯着|look at/i,
   set_voice_style:/声调|语气|口吻|语调|说话|声线|tone|voice/i
 };
@@ -47,6 +48,11 @@ export function permits(text,name,item={}){
   if(!clauses.length)return false;
   if(/^(?:算了|取消|停下|先停|停止|别了|别动|不用了|不必了|cancel|stop)(?:吧|了)?$/i.test(clauses.at(-1)))
     return name==='stop_performance';
+  if(name==='use_object'){
+    const question=/请问|告诉我|是不是|有没有|是否|第几页|什么状态|哪一页|还是关|如何|怎么用|能用吗|\b(?:is|are|was|which|how|what)\b/iu;
+    const asking=/(?:请|帮我|麻烦|能否|能不能|可以帮|could you|would you|can you|please)/iu;
+    if(question.test(line)||/(?:吗|[?？])$/u.test(line.trim())&&!asking.test(line))return false;
+  }
   if(name==='play_sequence')return true; // Each step is separately checked.
   if(name==='read_scene')return clauses.some(c=>!deny.test(c)&&recall.test(c))||!clauses.some(c=>deny.test(c));
   // Questions about the current state never imply permission to change it.

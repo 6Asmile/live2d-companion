@@ -340,6 +340,14 @@
     }
     preview(stage,dt){
       const c=this.grip?.c;
+      // Capture the heading at toe-off. Let a change of mind reach
+      // the eyes first, and release the pelvis on the first loaded frame.
+      const floating=Math.max(this.pose.L.lift,this.pose.R.lift)>.7;
+      if(stage.stance){
+        if(floating&&!this.inFlight)this.departure={yaw:stage.stance.yaw,hip:stage.stance.hip,intent:stage.stance.intent};
+        this.inFlight=floating;
+        stage.stance.support=floating?this.departure:null;
+      }
       const torso=c?.phase==='drag'&&trunk.includes(c.part);
       if(c?.phase==='drag'&&!this.grip.live){
         this.handoff=null;this.grip.live=true;

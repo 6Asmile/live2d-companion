@@ -1,4 +1,5 @@
-import {focus,roomState,target} from './room.mjs';
+import {BookProp} from './book-prop.mjs';
+import {focus,roomState,target,registerObject} from './room.mjs';
 
 // Only a page number is stored. The illustrations are existing scene plates.
 const books={
@@ -28,6 +29,7 @@ function bookmark(id){
 export function mountReading(){
   const link=document.querySelector('[data-detail=reading]'),leaf=$('detail-reading');
   const page=$('book-page'),next=$('book-next'),prev=$('book-prev'),auto=$('book-auto');
+  const prop=new BookProp(),carry=$('book-carry');
   const tell=value=>$('book-note').textContent=value;
   let scene,book,index,timer,hand,look,down,showing=false;
   function available(){
@@ -42,7 +44,8 @@ export function mountReading(){
     const v=window.avatar;
     if(hand&&hand===v?.stage?.action)v.stage.stopGesture();
     if(look&&look===v?.roomInterest)v.roomInterest=null;
-    hand=look=null;
+    prop.stop();hand=look=null;
+    carry.textContent='托起书本';carry.setAttribute('aria-pressed','false');
     auto.textContent='一起翻阅';auto.setAttribute('aria-pressed','false');
     tell(reason);
   }
@@ -66,20 +69,48 @@ export function mountReading(){
         {transform:'none',opacity:1}],{duration:330,easing:'ease-out'});
     }
   }
-  function follow(gesture){
+  function follow(gesture,dir=1){
     if(!available()||!focus('book'))return;
     const v=window.avatar;
     look=v.roomInterest;
     const spot=target('book');
     if(gesture&&spot&&!v.stage.action&&['full','bust'].includes(v.cameraMode)){
       const side=v.screenToCharUV(spot.x,spot.y).u<.5?'L':'R';
-      if(v.stage.gesture('present',side,'conversation'))hand=v.stage.action;
+      if(v.stage.gesture('present',side,'conversation')){
+        hand=v.stage.action;
+        if(Math.abs(v.stage.stance.yaw)<32&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+          hand.pageTurn=dir;
+          prop.open(v,hand,spot,book.pages[index][0]);
+        }
+      }
     }
   }
+  carry.onclick=()=>{
+    if(hand?.carryBook){
+      hand.hold=false;
+      carry.setAttribute('aria-pressed','false');carry.textContent='托起书本';
+      tell('已松手，正在放回');return;
+    }
+    pause();
+    const v=window.avatar,stage=v.stage;
+    if(!available()||!['full','bust'].includes(v.cameraMode)||Math.abs(stage.stance.yaw)>=32)
+      return tell('请先回到正面半身或全身，空闲时再试');
+    const spot=target('book');
+    if(!spot||!focus('book'))return tell('请稍候再试');
+    const side=v.screenToCharUV(spot.x,spot.y).u<.5?'L':'R';
+    if(!stage.gesture('present',side,'command'))return tell('请稍候再试');
+    hand=stage.action;hand.carryBook=hand.hold=true;look=v.roomInterest;
+    prop.open(v,hand,spot,book.pages[index][0],()=>{
+      if(hand?.carryBook){
+        hand=look=null;carry.setAttribute('aria-pressed','false');carry.textContent='托起书本';tell('');
+      }
+    });
+    carry.textContent='放回桌上';carry.setAttribute('aria-pressed','true');tell('翻页或开始聊天时会放下书本');
+  };
   function advance(dir,automatic=false){
     if(!book||!book.pages[index+dir])return;
     if(!automatic)pause();
-    index+=dir;draw(dir);follow(true);
+    index+=dir;draw(dir);follow(true,dir);
     if(automatic)schedule();
   }
   function schedule(){
@@ -105,6 +136,17 @@ export function mountReading(){
     if(!leaf.hidden&&book){showing=true;draw();follow(false);}
     else if(showing){showing=false;pause();}
   }
+  registerObject('book',name=>{
+    const dir=name==='next_page'?1:name==='previous_page'?-1:0;
+    const dest=index+dir;
+    if(!book?.pages[dest])return;
+    // A spoken request may open the reader while talking. During speech
+    // the page can move, but the hand stays with the ongoing conversation.
+    pause();window.DailyDrawer.select('lighting','reading');
+    refresh();
+    if(dir)advance(dir);
+    return ()=>showing&&index===dest&&page.getClientRects().length>0;
+  },()=>book?{bookPage:index+1}:{});
   const changed=new MutationObserver(refresh);
   changed.observe(leaf,{attributes:true,attributeFilter:['hidden']});
   changed.observe($('app'),{attributes:true,attributeFilter:['data-environment']});
@@ -119,6 +161,7 @@ export function mountReading(){
   prev.onclick=()=>advance(-1);next.onclick=()=>advance(1);
   auto.onclick=()=>{
     if(timer)return pause('已暂停，书签已保留');
+    if(hand?.carryBook)pause();
     if(!available())return tell('可先手动翻页，空闲时再一起读');
     if(next.disabled){index=0;draw(-1);}
     follow(false);schedule();
