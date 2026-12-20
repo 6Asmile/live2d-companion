@@ -1,5 +1,5 @@
 import {dictationMode,localPCM} from './dictation.mjs';
-import {monitorReceiver} from './rtc-health.mjs';
+import {monitorReceiver,prepareRecovery} from './rtc-health.mjs';
 import {ReplyReview} from './review.mjs';
 import {LiveCaptions} from './live-captions.mjs';
 import {liveTasks,combineTranscript} from './agent.mjs';
@@ -61,6 +61,7 @@ async function installGate(session,ctx,onEvent,gateMic){
 }
 function closeGate(s){
   s.stopMonitor?.();s.stopMonitor=null;
+  s.recovery?.close();s.recovery=null;
   s.clearCaptions?.();
   s.micNode?.disconnect();
   if(s.gate){
@@ -278,8 +279,13 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
         host.transcript(caption.text,caption.input,caption.fresh);
         const list=$('chat-messages');list.scrollTop=list.scrollHeight;
       }
-      function gateEvent({type,delay=0,id:probe,reason}){
+      function gateEvent({type,delay=0,id:probe,reason,on}){
         if(s!==live||s.closing)return;
+        if(type==='recovery'){
+          if(s.recovery)s.recovery.active=on;
+          captions.receiverDelay=on?s.recovery?.lead||0:0;
+          return;
+        }
         if(type==='checking'){
           s.checking=probe;s.tasks?.probe(true);s.controls?.cancelEnd();
         }else if(type==='continued'){
@@ -312,6 +318,7 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
       catch{closeGate(s);modules.delete(voice.ctx);}
       if(s!==live||s.closing)return;
       captions.observed=!!s.gate;
+      s.recovery=prepareRecovery(s.gate,settings.buffering);
       const pc=s.pc=new RTCPeerConnection();
       const dc=s.dc=pc.createDataChannel('oai-events');
       const monitor=s.monitor=new Audio();
@@ -321,10 +328,11 @@ export function mountVoiceInput({host,voice,status,err,stop,config,say}){
         const media=e.streams[0]||new MediaStream([e.track]);
         monitor.srcObject=media;monitor.play().catch(()=>{});
         s.remote=voice.ctx.createMediaStreamSource(media);
+        if(e.receiver)s.recovery?.attach(e.receiver);
         s.stopMonitor?.();
         s.stopMonitor=monitorReceiver(e.receiver,settings.buffering,$('rtc-quality'),point=>{
-          if(Number.isFinite(point.measured))captions.receiverDelay=point.measured;
-        });
+          if(!s.recovery?.active&&Number.isFinite(point.measured))captions.receiverDelay=point.measured;
+        },s.recovery);
         if(s.gate)s.remote.connect(s.gate,0,0);
         const audible=s.gate||s.remote;
         audible.connect(voice.amp);voice.live=true;

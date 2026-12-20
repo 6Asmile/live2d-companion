@@ -90,6 +90,12 @@ GPT 自然配音使用 [Realtime 音频](https://developers.openai.com/api/docs/
 
 快速、均衡档在连接稳定时交给浏览器调节。持续丢包或抖动时，支持的浏览器会收到增大缓冲的建议。平稳档从 140 毫秒开始。「目标」和「实测」可能不同，特别是对端静音时停止发包又恢复的情况。实现参考 [WebRTC 接收统计](https://developer.mozilla.org/en-US/docs/Web/API/RTCInboundRtpStreamStats) 和 [浏览器的缓冲目标](https://developer.mozilla.org/en-US/docs/Web/API/RTCRtpReceiver/jitterBufferTarget)。
 
+如果通话中显示 **断续恢复中**，说明浏览器已连续发现两次异常。对端在句间停了一段时间，恢复发送时音频时间却几乎没有前进。此时看「起播目标」即可。「原生缓冲」仍显示浏览器原来那条通路的统计值，和实际开口时间可能相差很大。
+
+恢复只针对收到的 Opus 语音，快速、均衡、平稳三个档位分别预留 60、80、140 毫秒。正常的停顿、单次卡顿或普通丢包不会触发。设备需要支持 [WebRTC 编码帧处理](https://developer.mozilla.org/en-US/docs/Web/API/RTCRtpScriptTransform) 和 [AudioDecoder](https://developer.mozilla.org/en-US/docs/Web/API/AudioDecoder)。无法使用时继续由浏览器原生播放。恢复通路在本机运行，不额外发送语音。
+
+**长回复里的动作** 会跟随实际说出的重音和分句变化。将 **说话风格** 设为 **舒缓** 可以减少手势。手动控制角色时，当前回复的自动动作会让位。实时通话里的语气指令会影响模型演绎，实际声音还取决于选择的音色和模型。
+
 ### 可选的 Pi Agent
 
 先选 **模型与语音 → 通话 → 动作与场景 → Pi 自动联动**。可以用自己的话告诉她想看什么，也可以直接用侧栏。镜头与背景分开控制。

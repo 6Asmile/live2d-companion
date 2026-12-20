@@ -82,10 +82,10 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
     settle=now+750;
   }
   const isHead=name=>name==='nod'||name==='tilt';
-  function queueGesture(name,now,fallback=false){
-    if(!name||name==='none'||beats.blocked||(isHead(name)?headBeat:acted))return;
+  function queueGesture(name,now,fallback=false,accent=false){
+    if(!name||name==='none'||beats.blocked||(!accent&&(isHead(name)?headBeat:acted)))return;
     if(pending&&!pending.fallback&&!isHead(pending.name)&&isHead(name))return;
-    pending={name,at:now,voiced:0,fallback};
+    pending={name,at:now,voiced:0,fallback,accent};
   }
   let pending=null,previous='',lastFace=-Infinity,targetLevel=.42,lastOutput=-Infinity,lastMeaning=-Infinity;
   function clearTurn(){
@@ -207,20 +207,28 @@ export function mountDailyVoice({director,config,state,showState,say,stop}){
           if(!carry&&spokenMood!=='neutral')affect.remember(mood,targetLevel,now);
         }
         pulse.step((now-liveStart)/1000,level);
+        pulse.pitch=pitch;
+        const style=callState().voiceStyle,rig=director.rig;
+        const free=!pending&&!rig.contact&&!rig.pointer?.headDrag&&!rig.stage?.quiet&&
+          !rig.stage?.action&&!rig.conversationGesture&&!rig.stageExpression&&direction?.gesture!=='none';
+        const accent=beats.accent(now,pulse,mood,style,free);
+        if(accent)queueGesture(accent,now,true,true);
         // Fallback for unscripted speech. Use voiced emphasis, not a list of
         // trigger phrases. No large movement in quiet mode or over a user pose.
-        if(!acted&&!pending&&!previous&&!direction&&callState().voiceStyle!=='quiet'&&
+        if(!acted&&!pending&&!previous&&!direction&&style!=='quiet'&&
            pulse.time>.58&&pulse.time<2.5&&pulse.beat>.22){
           const name=director.lastGestureName==='present'?'nod':'present';
           queueGesture(name,now,true);
         }
         // A slow first audio packet must not consume the gesture's lifetime.
         if(pending&&!pending.voiced)pending.voiced=now;
-        if(pending&&now-pending.voiced>2300)pending=null;
+        if(pending&&(now-pending.voiced>(pending.accent?580:2300)||
+          pending.accent&&(rig.contact||rig.stage?.action||rig.conversationGesture||style==='quiet')))pending=null;
         if(pending&&beats.ready(pending,now,pulse)&&!director.rig.stage?.quiet){
           const source=pulse,offset=source.time;
           const clock={get time(){return source.time-offset},get ended(){return source.ended}};
-          if(director.gesture({gesture:pending.name,intensity:targetLevel,duration:1.14,clock,live:true})){
+          const intensity=pending.accent?Math.min(.57,levelTarget*(style==='lively'?1:.8)):targetLevel;
+          if(director.gesture({gesture:pending.name,intensity,duration:pending.accent?.94:1.14,clock,live:true})){
             beats.played(director.lastGestureName,now);
             if(isHead(director.lastGestureName))headBeat=true;
             else acted=true;

@@ -43,10 +43,16 @@ export class BookProp {
     const svg=node.firstElementChild;
     const post=svg.querySelector('[data-post]'),base=svg.querySelector('[data-base]');
     const leaf=svg.querySelector('[data-leaf]'),fold=svg.querySelector('[data-fold]');
+    const shade=svg.querySelector('[data-shadow]'),tip=svg.querySelector('[data-tip]');
+    const ribbon=svg.querySelector('[data-ribbon]'),glaze=svg.querySelector('[data-glaze]');
+    const environment=document.getElementById('app').dataset.environment;
+    const light=v.stage.performance?.light;
+    node.dataset.light=light==='original'&&environment==='rain_study'?'moon':light||'original';
     svg.querySelector('image').setAttribute('href','assets/asuna/daily/scenes/thumb_'+image+'.webp');
     node.id='open-volume';
     if(hand.carryBook){
-      svg.querySelector('g').remove();leaf.remove();fold.remove();
+      svg.querySelector('[data-stand]').remove();
+      for(const layer of [leaf,fold,shade,tip,glaze])layer.remove();
     }
     document.getElementById('stage-frame').before(node);
     const side=hand.side,sign=side==='L'?-1:1;
@@ -67,6 +73,9 @@ export class BookProp {
       const x=mix(spot.x,cx,lift),y=mix(spot.y,cy,lift);
       node.style.transform='translate('+(x-160*scale)+'px,'+(y-82*scale)+'px) scale('+scale+')';
       node.style.opacity=String(fade(lift*1.65));
+      // Bookmark trails the cover as the hand rises. Lighting treats the
+      // pages, cover and stand as one prop throughout the transition.
+      ribbon.setAttribute('transform','rotate('+(sign*8*Math.sin(p*Math.PI*2)*lift)+' 111 111)');
       if(hand.carryBook)return;
       const ground=82+2376-shoulder[1]-392;
       post.setAttribute('transform','translate(0 138) scale(1 '+Math.max(.1,(ground-150)/100)+')');
@@ -81,8 +90,18 @@ export class BookProp {
       const bend=Math.sin(u*Math.PI);
       const roll=(a+160)*.5+dir*31*bend;
       const crown=Math.min(35,b-46)-14*bend;
-      leaf.setAttribute('d','M160 35 Q'+roll+' '+crown+' '+a+' '+(b-46)+' L'+a+' '+b+' Q'+roll+' '+(b+12)+' 160 124Z');
-      leaf.setAttribute('fill',u<.5?'url(#paper-lit)':'url(#paper-shade)');
+      const outline='M160 35 Q'+roll+' '+crown+' '+a+' '+(b-46)+' L'+a+' '+b+' Q'+roll+' '+(b+12)+' 160 124Z';
+      leaf.setAttribute('d',outline);
+      // One face rolls into shade. Swapping fills at the halfway point
+      // used to flash a dark edge across the sheet.
+      const turn=fade((u-.2)/.62);
+      shade.setAttribute('d',outline);
+      glaze.setAttribute('d',outline);
+      glaze.setAttribute('opacity',.54*turn);
+      shade.setAttribute('transform','translate('+(dir*bend*12)+' '+(bend*11)+')');
+      shade.setAttribute('opacity',.12+.23*bend);
+      tip.setAttribute('cx',a+2);tip.setAttribute('cy',b+5);
+      tip.setAttribute('opacity',.48*touch);
       fold.setAttribute('d','M160 124 Q'+roll+' '+(b+12)+' '+a+' '+b);
       this.contact=touch===1?{x:a,y:b,phase:p,side,tip:at}:null;
     };
@@ -94,10 +113,17 @@ const paper=`<svg width="320" height="180" viewBox="0 0 320 180" style="overflow
     <linearGradient id="paper-lit" x2="0" y2="1"><stop stop-color="#fff3d0"/><stop offset="1" stop-color="#e1bc8c"/></linearGradient>
     <linearGradient id="paper-shade"><stop stop-color="#a47453"/><stop offset=".32" stop-color="#f1cf9e"/><stop offset=".87" stop-color="#fae4bd"/><stop offset="1" stop-color="#c3966d"/></linearGradient>
     <radialGradient id="desk-shade"><stop stop-color="#220f09" stop-opacity=".67"/><stop offset="1" stop-color="#220f09" stop-opacity="0"/></radialGradient>
+    <linearGradient id="gutter">
+      <stop stop-color="#60341c" stop-opacity="0"/><stop offset=".49" stop-color="#5c351f" stop-opacity=".38"/>
+      <stop offset=".56" stop-color="#57311b" stop-opacity=".26"/><stop offset="1" stop-color="#a06533" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="gold-edge" x2="0" y2="1">
+      <stop stop-color="#985c2f"/><stop offset=".55" stop-color="#f0cf82"/><stop offset="1" stop-color="#965731"/>
+    </linearGradient>
     <pattern id="ink-row" width="100" height="13" patternUnits="userSpaceOnUse"><path d="M4 3h84M4 8h62m4 0h19" stroke="#79543d" stroke-width="1.4" opacity=".62"/></pattern>
   </defs>
   <ellipse fill="url(#desk-shade)" cx="157" cy="126" rx="176" ry="49"/>
-  <g stroke="#3b241a" stroke-width="2">
+  <g data-stand="" stroke="#3b241a" stroke-width="2">
     <g data-post="" stroke="none">
       <rect x="145" width="30" height="100" fill="#312017"/>
       <rect x="149" width="19" height="100" fill="#65422c"/>
@@ -114,13 +140,24 @@ const paper=`<svg width="320" height="180" viewBox="0 0 320 180" style="overflow
     <circle cx="159" cy="142" r="5" fill="#e1b569"/>
   </g>
   <path fill="#59372b" stroke="#2b1c16" stroke-width="3" d="M31 43L289 43L314 133Q235 126 175 144Q160 152 145 144Q78 128 6 133Z"/>
-  <path fill="#ad7d58" stroke="#533a2f" stroke-width="2" d="M10 111L310 111L310 128Q210 121 160 140Q90 119 10 128Z"/>
-  <path fill="url(#paper-lit)" stroke="#876345" stroke-width="2" d="M12 115L34 25Q110 12 160 35Q211 12 286 25L308 115Q216 103 160 124Q94 103 12 115Z"/>
-  <path d="M160 35V124" stroke="#98724e" stroke-width="4"/>
+  <path fill="url(#gold-edge)" stroke="#533a2f" stroke-width="2" d="M10 111L310 111L310 128Q210 121 160 140Q90 119 10 128Z"/>
+  <path d="M11 119Q90 111 160 130Q230 111 309 119M11 123Q84 115 160 135Q225 115 309 123" stroke="#693616" fill="none" opacity=".6"/>
+  <path fill="url(#paper-lit)" stroke="#876345"  stroke-width="2" d="M12 115L34 25Q110 12 160 35Q211 12 286 25L308 115Q216 103 160 124Q94 103 12 115Z"/>
+  <path d="M127 26Q141 28 160 35Q178 28 193 26L199 115Q179 118 160 124Q142 118 121 115Z" fill="url(#gutter)"/>
+  <path d="M160 35V124" stroke="#7c4e2b" stroke-width="2"/>
+  <path d="M165 35L164 119M17 111Q100 101 153 118M167 118Q250 101 302 111" fill="none" stroke="#fff7df" opacity=".83" stroke-width="2"/>
   <path d="M40 37Q96 28 147 45M175 45Q219 30 278 37" stroke="#a97436" stroke-width="2" fill="none"/>
   <path d="M40 42L139 49L143 102L28 95Z" fill="url(#ink-row)"/>
-  <image x="176" y="46" width="100" height="49" preserveAspectRatio="xMidYMid slice" opacity=".78"/>
-  <path d="M109 110L104 151L116 144L126 153L124 112Z" fill="#8a2d26" stroke="#551926"/>
+  <path d="M173 43H279V98H173Z" stroke="#b17a3c" fill="#855335"/>
+  <path d="M176 102H272M202 106H246M56 100H114" stroke="#87542f" opacity=".7"/>
+  <image x="176"  y="46" width="100" height="49" preserveAspectRatio="xMidYMid slice" opacity=".78"/>
+  <g data-ribbon=""><path d="M109 110L104 151L116 144L126 153L124 112Z" fill="#8a2d26" stroke="#551926"/>
+    <path d="M112 112L108 146L116 140L123 147L121 113" stroke="#d39c60" fill="none"/>
+    <path d="M116 122l3 5-3 5-3-5Z" fill="#f0c67e"/>
+  </g>
+  <path data-shadow="" fill="#57341d"/>
   <path data-leaf="" fill="url(#paper-lit)" stroke="#936d4c" stroke-width="1.4"/>
+  <path data-glaze="" fill="url(#paper-shade)"/>
+  <ellipse data-tip="" rx="23" ry="10" fill="url(#desk-shade)"/>
   <path data-fold="" fill="none" stroke="#fff7d4" stroke-width="2"/>
 </svg>`;

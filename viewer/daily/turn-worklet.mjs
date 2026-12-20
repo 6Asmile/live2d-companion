@@ -1,3 +1,5 @@
+import {RecoveryQueue} from './packet-clock.mjs';
+
 // Input 0 is the remote reply. Input 1 is measured for local activity
 // only. The ring stores remote samples only. No microphone audio ever
 // leaves this processor via either its output or its message port.
@@ -160,7 +162,14 @@ if(typeof registerProcessor==='function'){
     constructor(options){
       super();
       this.port.onmessage=({data})=>{
-        if(data==='stop')this.gate=null;
+        if(data==='stop'){this.gate=null;this.link?.close();}
+        else if(data?.type==='recovery'){
+          this.link=data.port;
+          this.restore=new RecoveryQueue(sampleRate,on=>this.port.postMessage({type:'recovery',on}),data.lead);
+          this.link.onmessage=e=>e.data?this.restore.push(e.data):this.restore.fallback();
+          this.block=new Float32Array(128);
+        }else if(data?.type==='native')this.restore?.fallback();
+        else if(data?.type==='native-delay'&&this.restore)this.restore.nativeDelay=data.ms;
         else if(data?.type==='confirm')this.gate?.confirm(data.id);
       };
       const notify=(type,delay=0,id=0,reason)=>this.port.postMessage({type,delay,id,reason});
@@ -168,7 +177,9 @@ if(typeof registerProcessor==='function'){
     }
     process(inputs,outputs){
       if(!this.gate)return false;
-      this.gate.step(inputs[0]?.[0],inputs[1]?.[0],outputs[0][0]);
+      const native=inputs[0]?.[0],out=outputs[0][0];
+      if(this.restore&&this.block.length!==out.length)this.block=new Float32Array(out.length);
+      this.gate.step(this.restore?this.restore.render(native,this.block):native,inputs[1]?.[0],out);
       return true;
     }
   }

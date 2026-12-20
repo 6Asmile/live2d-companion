@@ -71,3 +71,7 @@ body:not(.stage-enabled) #stage-dock [data-detail="cards"]{display:none}
   background:radial-gradient(closest-side at 30% 17%,#ecffff30,transparent),
   linear-gradient(90deg,transparent 49.7%,#fff8d890 50%,transparent 50.3%),
   linear-gradient(0deg,transparent 49.7%,#fff8d890 50%,transparent 50.3%)}
+
+#open-volume[data-light="moon"] { filter:brightness(.86) saturate(.74) hue-rotate(-15deg); }
+#open-volume[data-light="candle"] { filter:brightness(.94) sepia(.24) saturate(1.18); }
+#open-volume[data-light="dusk"] { filter:brightness(.97) saturate(1.08) hue-rotate(-9deg); }
