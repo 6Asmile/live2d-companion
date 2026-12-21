@@ -1,0 +1,14 @@
+{
+  "title": "晚风敲窗",
+  "bpm": 100,
+  "lines": [
+    {"text":"晚风轻轻敲纱窗","pinyin":"wan3 feng1 qing1 qing1 qiao1 sha1 chuang1",
+     "midi":[60,64,67,65,67,69,67],"eighths":[2,2,2,1,1,2,5],"rest":1},
+    {"text":"一颗星落在书上","pinyin":"yi4 ke1 xing1 luo4 zai4 shu1 shang4",
+     "midi":[62,65,69,67,64,62,60],"eighths":[1,1,4,2,1,2,3],"rest":2},
+    {"text":"我把那一页折好","pinyin":"wo3 ba3 na4 yi2 ye4 zhe2 hao3",
+     "midi":[64,67,69,71,72,69,67],"eighths":[1,1,2,2,3,1,5],"rest":1},
+    {"text":"等你来读下一行","pinyin":"deng3 ni3 lai2 du2 xia4 yi4 hang2",
+     "midi":[65,64,62,67,64,62,60],"eighths":[2,2,2,1,1,2,4],"rest":2}
+  ]
+}

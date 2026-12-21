@@ -13,7 +13,7 @@ from studio_voice import handle_studio_voice
 from companion_api import CompanionAPI, load_config, public_config
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '0.24.0'
+VERSION = '0.25.1'
 ATELIER = '?scene=atelier&look=celeste&view=bust&panel=body&focus=1'
 CHAT = '?scene=atelier&look=celeste&view=bust&focus=0&panel=closed'
 
@@ -54,6 +54,57 @@ class Handler(CompanionAPI, SimpleHTTPRequestHandler):
         return super().do_POST()
 
     def do_GET(self):
+        if self.path in ('/api/song','/api/song/demo'):
+            if (not self.api_allowed() or self.headers.get('X-Daily-Player') != 'song'
+                    or self.headers.get('Sec-Fetch-Site') in {'cross-site','same-site'}):
+                self.api_json({'error':'仅本机同源可用。'},403)
+                return
+            from render_song import describe, load_sample
+            try:
+                self.api_json(describe() if self.path == '/api/song' else load_sample())
+            except (OSError, ValueError):
+                self.api_json({'error':'未找到本机短歌。'},404)
+            return
+        if self.path == '/api/role-sample':
+            if not self.api_allowed() or self.headers.get('Sec-Fetch-Site') in {'cross-site','same-site'}:
+                self.api_json({'error':'仅本机同源可用。'},403)
+                return
+            from role_voice import sample_name
+            path = sample_name(self.headers.get('X-Role-Voice'), self.headers.get('X-Role-Level'))
+            if not path or not path.is_file() or path.stat().st_size>1440000:
+                self.api_json({'error':'未找到试音。'},404)
+                return
+            body = path.read_bytes()
+            self.send_response(200)
+            self.send_header('Content-Type','application/octet-stream')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path in ('/api/round', '/api/round.wav'):
+            if (not self.api_allowed() or self.headers.get('X-Daily-Player') != 'round'
+                    or self.headers.get('Sec-Fetch-Site') in {'cross-site','same-site'}):
+                self.api_json({'error':'仅本机同源可用。'},403)
+                return
+            from role_voice import ROOT as models
+            track = models / 'round' / 'round.wav'
+            cues = track.with_suffix('.json')
+            try:
+                if not (track.is_file() and cues.is_file() and 0 < track.stat().st_size < 2000000
+                        and 0 < cues.stat().st_size < 200000):
+                    raise ValueError()
+                if self.path == '/api/round':
+                    self.api_json({'ready': True, 'marks': json.loads(cues.read_text('utf8'))})
+                else:
+                    body = track.read_bytes()
+                    self.send_response(200)
+                    self.send_header('Content-Type','audio/wav')
+                    self.send_header('Content-Length',str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+            except (ValueError, OSError):
+                self.api_json({'ready': False}, 200 if self.path == '/api/round' else 404)
+            return
         if self.path == '/api/qq-timeline':
             if (not self.api_allowed() or self.headers.get('X-Daily-Player') != 'timeline'
                     or self.headers.get('Sec-Fetch-Site') in {'cross-site','same-site'}):

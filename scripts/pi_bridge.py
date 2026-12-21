@@ -125,6 +125,11 @@ def targets(data, delegated):
                    set_voice_style=[*STYLES,'current'],play_sequence=[''])
     if isinstance(caps,dict) and caps.get('player') is True:
         choices['follow_player']=['start','stop']
+        vocal=caps.get('vocal')
+        if not delegated and not data.get('calling') and vocal in ('paused','playing'):
+            choices['vocal_control']=['pause','stop'] if vocal=='playing' else ['play','stop']
+        elif not delegated and not data.get('calling') and vocal == 'empty':
+            choices['vocal_control']=subset(caps.get('songPicks'), ['song_zh','song_round'])
     if data.get('quiet') is True:
         choices.pop('demonstrate',None)
         choices.pop('play_sequence', None)

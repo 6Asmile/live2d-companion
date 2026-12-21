@@ -137,6 +137,14 @@
     const old=stage.poseBlend;
     const face={smile:0,blush:0,browLiftL:0,browLiftR:0,eyeL:1,eyeR:1};
     if(stage.action)face.smile=(stage.action.weight||0)*.27;
+    const music=stage.viewer?.playerPose;
+    if(music?.phrase&&music.level&&!stage.action&&!stage.quiet&&!stage.viewer.stageExpression){
+      const {arc,sustain,inhale}=music.phrase;
+      const weight=music.level;
+      face.smile+=weight*(.18*arc+.09*sustain);
+      face.browLiftL=face.browLiftR=weight*(.19*sustain+.14*inhale);
+      face.eyeL=face.eyeR=1-weight*(.25*sustain+.15*inhale);
+    }
     applyExpression(stage,face);
     if(old?.expression){
       const u=fade(old.age);
@@ -186,6 +194,16 @@
         const lift=w*(.5+.5*sin(r*.25+.75*s-.28));
         relaxed.a+=lift*6;relaxed.b+=lift*16;
         relaxed.g+=lift*13+w*3.2*sin(r-.44);
+        if(music.vocal){
+          const phrase=w*(.7+.3*music.pitch)*(id==='R'?1:.52);
+          relaxed.b+=phrase*22;relaxed.g+=phrase*18;
+          if(music.phrase){
+            const {arc,side,sustain}=music.phrase;
+            const reach=w*arc*(side===s?1:.25);
+            relaxed.a+=reach*6;relaxed.b+=reach*(12+6*sustain);
+            relaxed.g+=reach*(10+5*sustain);relaxed.spread+=reach*.15;
+          }
+        }
         relaxed.raise+=lift*3;relaxed.spread+=lift*.12;
       }
       // Counterbalance a lifted leg before it swings across the hand.

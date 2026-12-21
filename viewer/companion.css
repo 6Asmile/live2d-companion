@@ -128,7 +128,13 @@ dialog p{font-size:12px;color:var(--text-dim);line-height:1.8;margin-bottom:18px
 #settings-dialog #live-prefs{margin:0;padding:0;border:0;background:none}
 #settings-dialog #live-prefs select{font-size:13px}
 #settings-dialog #live-prefs #engine-hint{margin:10px 0 14px}
-#settings-dialog .settings-save{position:sticky;bottom:0;z-index:1}
+#settings-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
+#model-settings{display:flex;flex-direction:column;min-height:0}
+#model-settings>div{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding-inline:2px 7px}
+#model-settings>.settings-save,#model-settings>.settings-error{flex-shrink:0}
+#model-settings>.settings-error:not(:empty){max-height:14dvh;overflow:auto}
+#settings-dialog #role-takes{background:#ffffff06;border-radius:11px;padding:8px 10px}
+@media(max-width:380px){#role-takes button{padding-inline:8px}#role-takes span{max-width:6em}}
 #settings-dialog #asr-prefs{border:0;margin:0}
 @media(max-width:430px){
   #settings-sections button{font-size:12px}
@@ -162,3 +168,8 @@ dialog p{font-size:12px;color:var(--text-dim);line-height:1.8;margin-bottom:18px
 
 #rtc-quality:empty{display:none}
 #rtc-quality{display:block;margin:.65rem 0;color:#e8d6ca;font-variant-numeric:tabular-nums;line-height:1.7;font-size:12px}
+
+.compare-voice{display:flex;align-items:center;gap:7px;margin:12px 0;font-size:12px;color:var(--text-dim)}
+.compare-voice span{margin-right:auto}
+.compare-voice button{font:inherit;background:#ffffff08;border:1px solid #ffffff1a;border-radius:9px;padding:7px 15px;color:var(--text-main);cursor:pointer}
+.compare-voice button:is(:hover,[aria-pressed=true]){background:#f2beb320;color:#ffd4c8;border-color:#ffcec25e}

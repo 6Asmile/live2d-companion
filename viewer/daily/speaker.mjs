@@ -215,11 +215,11 @@ export class Speaker{
     await this.drain(serial);
   }
   async cloud(segments,serial,signal,voiceId,stream,options){
-    const lines=segments.map(({text,emotion})=>({text,emotion}));
+    const lines=segments.map(({text,emotion,intensity})=>({text,emotion,intensity}));
     const packets=stream||voicePackets('/api/studio/speech',{...options,segments:lines,confirm:true,voiceId},signal);
     let index=0,recording=[],samples=0;
     let workMs=0,batch=0;
-    const invalid=()=>Error('GPT 配音分段不完整。');
+    const invalid=()=>Error('配音分段不完整。');
     for await(const chunk of packets){
       if(serial!==this.serial)throw aborted();
       if(!chunk)throw invalid();

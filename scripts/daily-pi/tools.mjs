@@ -1,6 +1,6 @@
 import {canJoin} from '../../viewer/daily/plan.mjs';
 
-const solo=['end_call','set_voice_style','play_sequence','read_scene','follow_player','stop_performance'];
+const solo=['end_call','set_voice_style','play_sequence','read_scene','follow_player','vocal_control','stop_performance'];
 export function planCalls(calls){
   const names=calls.map(c=>c.name);
   if(!names.length||names.length>8||names.some(n=>solo.includes(n))&&names.length>1||

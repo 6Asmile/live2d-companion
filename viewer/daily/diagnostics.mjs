@@ -1,5 +1,5 @@
 export const toolNames=Object.freeze({
-  search_web:'联网查证',show_card:'展示卡片',follow_player:'音乐跟随',demonstrate:'演示',set_accessory:'首饰',
+  search_web:'联网查证',show_card:'展示卡片',vocal_control:'演唱',follow_player:'音乐跟随',demonstrate:'演示',set_accessory:'首饰',
   change_scene:'切换场景',read_scene:'查看状态',focus_object:'注视物件',use_object:'操作物件',set_light:'调光',set_facing:'转身',
   set_view:'调整镜头',set_expression:'表情',release_expression:'放松表情',play_gesture:'动作',
   play_sequence:'连续表演',stop_performance:'停止表演',set_outfit:'换装',set_voice_style:'语气',end_call:'挂断'

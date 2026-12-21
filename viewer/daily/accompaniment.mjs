@@ -1,4 +1,5 @@
-// The player is the only clock. Nothing here requests or decodes audio.
+import {mountVocalTrack} from './vocal-track.mjs';
+// QQ supplies only a clock. A separate browser-local player handles imported vocals.
 // Optional user timing marks are local and scoped to this attachment.
 export function mediaTime(snapshot,elapsed){
   if(snapshot?.state!=='playing'||elapsed<0||elapsed>1800)return null;
@@ -14,8 +15,21 @@ export function sampleCues(cues,t){
   }
   const c=cues[lo-1];
   if(t==null||!c||t>=c.end)return {open:0,shape:0};
-  const k=Math.min(1,(t-c.start)/55,(c.end-t)/80);
-  return {open:c.open*Math.max(0,k),shape:c.shape};
+  // Blend only across shared boundaries. A real rest always closes the
+  // mouth, and a closed consonant keeps its own central hold.
+  const a=cues[lo-2],b=cues[lo];
+  const blend=(from,to)=>{
+    const span=Math.min(52,(from.end-from.start)*.38,(to.end-to.start)*.38);
+    const x=Math.min(1,Math.max(0,.5+(t-to.start)/(2*span)));
+    const k=x*x*(3-2*x);
+    return {open:from.open+(to.open-from.open)*k,shape:from.shape+(to.shape-from.shape)*k};
+  };
+  const left=a?.end===c.start,right=b?.start===c.end;
+  if(left&&t-c.start<Math.min(52,(c.end-c.start)*.38))return blend(a,c);
+  if(right&&c.end-t<Math.min(52,(c.end-c.start)*.38))return blend(c,b);
+  const k=Math.min(1,left?1:(t-c.start)/Math.min(55,(c.end-c.start)*.38),
+    right?1:(c.end-t)/Math.min(80,(c.end-c.start)*.38));
+  return {open:c.open*k,shape:c.shape};
 }
 export function timeline(data){
   if(!Array.isArray(data)||!data.length||data.length>12000)throw Error('invalid');
@@ -34,6 +48,7 @@ const demo=timeline([
 export function mountPlayer(){
   const $=id=>document.getElementById(id);
   const button=$('qq-follow'),note=$('qq-status'),file=$('qq-cues'),preview=$('qq-preview');
+  const vocal=mountVocalTrack({release:()=>end('已切换到演唱'),poseAt:sampleCues,readCues:timeline});
   let epoch=0,clock=null,at=0,timer,controller,marks=[],testing=false,active=false;
   function clear(){
     ++epoch;clearTimeout(timer);controller?.abort();clock=null;active=testing=false;
@@ -77,6 +92,7 @@ export function mountPlayer(){
   }
   async function follow(on,signal){
     if(!on){end();return true;}
+    vocal.pause();
     if(signal?.aborted)return false;
     clear();
     const stamp=epoch;
@@ -93,7 +109,7 @@ export function mountPlayer(){
   preview.onclick=()=>{
     manual();
     if(testing){end('已停止试演');return;}
-    clear();testing=true;at=performance.now();
+    vocal.pause();clear();testing=true;at=performance.now();
     note.textContent='8 秒无声试演 · 使用示例口型';preview.textContent='停止试演';
     $('player-menu').classList.add('following');
   };
@@ -107,10 +123,12 @@ export function mountPlayer(){
     }catch{if(stamp===epoch){marks=[];note.textContent='标记无效，请检查起止毫秒与重叠区间';}}
   };
   window.addEventListener('pagehide',()=>end());
-  window.addEventListener('avatar-loaded',()=>end('仅跟随播放进度'));
+  window.addEventListener('avatar-loaded',()=>{vocal.pause();end('仅跟随播放进度');});
   return {
+    vocal,
     get state(){return clock?.state||'stopped';},follow,
     tick(v){
+      if(vocal.tick(v))return;
       const elapsed=performance.now()-at;
       if(testing&&elapsed>=8000){end('试演结束');return;}
       const t=testing?elapsed:mediaTime(clock,elapsed);
