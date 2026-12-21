@@ -51,9 +51,13 @@
 
 准备好 **Python 3.10+** 和支持 **WebGL 2** 的浏览器。内置动作、换装、示例对话和口型试听都可以离线体验，无需 API Key。
 
-**Windows**　[下载源码](https://github.com/6Asmile/live2d-companion/archive/refs/heads/main.zip)，解压后双击 `start-chat.cmd`。
+### Windows
 
-**从终端启动**　已有源码时，在项目根目录执行最后一行即可。macOS 和 Linux 可用 `python3` 代替 `python`。
+[下载源码](https://github.com/6Asmile/live2d-companion/archive/refs/heads/main.zip)，解压后双击 `start-chat.cmd`。
+
+### 从终端启动
+
+已有源码时，在项目根目录执行最后一行即可。macOS 和 Linux 可用 `python3` 代替 `python`。
 
 ```bash
 git clone https://github.com/6Asmile/live2d-companion.git
