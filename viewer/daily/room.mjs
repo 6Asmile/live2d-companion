@@ -49,6 +49,7 @@ function abilities(v){
     demos:daily&&!s.quiet&&controls?.demonstrate?['hair','volume','posture',...(!s.baseOnly?['jewels']:[])]:[],
     player:!!(daily&&window.dailyPlayer),
     vocal:daily&&window.dailyPlayer?.vocal?.state||'empty',
+    songPicks:daily&&window.dailyPlayer?.vocal?.picks||[],
     views:daily?domList('view'):[],
     facings:daily&&s.stance?Object.keys(window.DailyStance?.directions||{}):[],
     expressions:daily?domList('expr'):[],
@@ -141,6 +142,7 @@ export function mountRoom(){
   window.addEventListener('avatar-loaded',()=>manual());
   const actions=[
     ['#daily-reset,[data-cue]',null],
+    ['#song-allow,#song-load,#round-load,#vocal-play,#vocal-stop,#vocal-clear,#vocal-badge,#vocal-seek,#vocal-file,#vocal-cues,#song-render','player'],
     ['button[data-view],#btn-reset-view,#btn-camera-mode','view'],
     ['button[data-facing]','facing'],['button[data-gesture],#stop-gesture','gesture'],
     ['button[data-scene],#btn-bg','scene'],['button[data-lamp]','light'],
@@ -228,7 +230,7 @@ function check(item,caps,state,nested=false){
   if(tool==='set_expression'&&target==='all'){
     if(nested||!caps.expressions.length)fail('invalid');
   }else if(tool==='vocal_control'){
-    if(nested||!(caps.vocal==='playing'?['pause','stop']:caps.vocal==='paused'?['play','stop']:[]).includes(target))fail('unsupported');
+    if(nested||!(caps.vocal==='playing'?['pause','stop']:caps.vocal==='paused'?['play','stop']:caps.songPicks||[]).includes(target))fail('unsupported');
   }else if(tool==='follow_player'){
     if(nested||!caps.player||!['start','stop'].includes(target))fail('unsupported');
   }else if(tool==='use_object'){
@@ -416,9 +418,11 @@ class PerformanceRun{
     switch(tool){
       case 'vocal_control':{
         const vocal=window.dailyPlayer.vocal;
-        if(!await vocal.command(name))fail('player_missing');
+        const signal=this.signal?AbortSignal.any([this.signal,this.controller.signal]):this.controller.signal;
+        if(!await vocal.command(name,signal))fail(signal.aborted?'interrupted':'load_failed');
         this.ensure();
-        return this.shown(()=>vocal.state===(name==='play'?'playing':'paused'));
+        const expected=['pause','stop'].includes(name)?'paused':'playing';
+        return this.shown(()=>vocal.state===expected);
       }
       case 'follow_player':{
         const ok=await window.dailyPlayer.follow(name==='start',this.signal);

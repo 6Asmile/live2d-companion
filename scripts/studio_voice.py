@@ -464,6 +464,12 @@ def handle_studio_voice(handler):
         if handler.path=='/api/studio/agent' and isinstance(data.get('turnId'),str) and pi_bridge.TURN.fullmatch(data['turnId']):
             turn={'turnId':data['turnId']}
         local = handler.path == '/api/studio/local-speech'
+        if handler.path == '/api/studio/song':
+            if data.get('confirm') is not True:
+                raise ValueError('请先确认使用这份词曲在本机试唱。')
+            from render_song import ROOT, render
+            stream_reply(handler, render(ROOT, data.get('score'), lambda: still_listening(handler.connection)))
+            return
         if not local and data.get('confirm') is not True:
             raise ValueError('需要先启用在线语音。')
         if handler.path == '/api/studio/agent':

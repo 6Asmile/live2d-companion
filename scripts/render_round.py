@@ -61,8 +61,7 @@ def prompt(words, wav):
     return metadata(notes)
 
 
-def align(root, path, text):
-    import textgrid
+def alignment_command(root, path, text):
     folder = path.parent
     path.with_suffix('.lab').write_text(text, encoding='utf8')
     ckpt = next((root/'SOFA'/'chinese').rglob('*.ckpt'))
@@ -71,9 +70,17 @@ def align(root, path, text):
     launch = ("import runpy,importlib;"
               "importlib.import_module('modules.utils.load_wav').installed_torchaudio=False;"
               "runpy.run_path('infer.py',run_name='__main__')")
-    subprocess.run([sys.executable,'-B','-c',launch,'-c',str(ckpt),'-f',str(folder),'-of','textgrid',
-                    '--ap_detector','None','-sc'],cwd=root/'SOFA',check=True,timeout=420)
-    grid = textgrid.TextGrid.fromFile(str(folder/'TextGrid'/(path.stem+'.TextGrid')))
+    return ['-B','-c',launch,'-c',str(ckpt),'-f',str(folder),'-of','textgrid','--ap_detector','None','-sc']
+
+
+def align(root, path, text):
+    subprocess.run([sys.executable,*alignment_command(root,path,text)],cwd=root/'SOFA',check=True,timeout=420)
+    return alignment_result(path)
+
+
+def alignment_result(path):
+    import textgrid
+    grid = textgrid.TextGrid.fromFile(str(path.parent/'TextGrid'/(path.stem+'.TextGrid')))
     def marks(tier):
         return [(round(w.minTime*1000),round(w.maxTime*1000),w.mark) for w in grid.getFirst(tier)
                 if w.mark and w.mark not in ('AP','SP','sil')]
@@ -87,6 +94,9 @@ def write(file, data):
 def render(root, out, device, reference):
     if not reference.is_file():
         raise FileNotFoundError('Run verify_role.py qwen --make-reference first.')
+    if device == 'cpu':
+        # The alignment trainer otherwise selects its own accelerator.
+        os.environ['CUDA_VISIBLE_DEVICES'] = '-1'
     ref = out/'prompt'/'reference.wav'
     song = out/'vocal'/'generated.wav'
     for file in (ref,song):

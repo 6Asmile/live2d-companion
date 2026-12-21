@@ -13,7 +13,7 @@ from studio_voice import handle_studio_voice
 from companion_api import CompanionAPI, load_config, public_config
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '0.25.0'
+VERSION = '0.25.1'
 ATELIER = '?scene=atelier&look=celeste&view=bust&panel=body&focus=1'
 CHAT = '?scene=atelier&look=celeste&view=bust&focus=0&panel=closed'
 
@@ -54,6 +54,17 @@ class Handler(CompanionAPI, SimpleHTTPRequestHandler):
         return super().do_POST()
 
     def do_GET(self):
+        if self.path in ('/api/song','/api/song/demo'):
+            if (not self.api_allowed() or self.headers.get('X-Daily-Player') != 'song'
+                    or self.headers.get('Sec-Fetch-Site') in {'cross-site','same-site'}):
+                self.api_json({'error':'仅本机同源可用。'},403)
+                return
+            from render_song import describe, load_sample
+            try:
+                self.api_json(describe() if self.path == '/api/song' else load_sample())
+            except (OSError, ValueError):
+                self.api_json({'error':'未找到本机短歌。'},404)
+            return
         if self.path == '/api/role-sample':
             if not self.api_allowed() or self.headers.get('Sec-Fetch-Site') in {'cross-site','same-site'}:
                 self.api_json({'error':'仅本机同源可用。'},403)

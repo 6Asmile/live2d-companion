@@ -15,8 +15,21 @@ export function sampleCues(cues,t){
   }
   const c=cues[lo-1];
   if(t==null||!c||t>=c.end)return {open:0,shape:0};
-  const k=Math.min(1,(t-c.start)/55,(c.end-t)/80);
-  return {open:c.open*Math.max(0,k),shape:c.shape};
+  // Blend only across shared boundaries. A real rest always closes the
+  // mouth, and a closed consonant keeps its own central hold.
+  const a=cues[lo-2],b=cues[lo];
+  const blend=(from,to)=>{
+    const span=Math.min(52,(from.end-from.start)*.38,(to.end-to.start)*.38);
+    const x=Math.min(1,Math.max(0,.5+(t-to.start)/(2*span)));
+    const k=x*x*(3-2*x);
+    return {open:from.open+(to.open-from.open)*k,shape:from.shape+(to.shape-from.shape)*k};
+  };
+  const left=a?.end===c.start,right=b?.start===c.end;
+  if(left&&t-c.start<Math.min(52,(c.end-c.start)*.38))return blend(a,c);
+  if(right&&c.end-t<Math.min(52,(c.end-c.start)*.38))return blend(c,b);
+  const k=Math.min(1,left?1:(t-c.start)/Math.min(55,(c.end-c.start)*.38),
+    right?1:(c.end-t)/Math.min(80,(c.end-c.start)*.38));
+  return {open:c.open*k,shape:c.shape};
 }
 export function timeline(data){
   if(!Array.isArray(data)||!data.length||data.length>12000)throw Error('invalid');

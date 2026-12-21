@@ -128,6 +128,8 @@ def targets(data, delegated):
         vocal=caps.get('vocal')
         if not delegated and not data.get('calling') and vocal in ('paused','playing'):
             choices['vocal_control']=['pause','stop'] if vocal=='playing' else ['play','stop']
+        elif not delegated and not data.get('calling') and vocal == 'empty':
+            choices['vocal_control']=subset(caps.get('songPicks'), ['song_zh','song_round'])
     if data.get('quiet') is True:
         choices.pop('demonstrate',None)
         choices.pop('play_sequence', None)

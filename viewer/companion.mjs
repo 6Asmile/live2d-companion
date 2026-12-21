@@ -273,7 +273,8 @@ async function send(text,fromCall=false){
   const payload={text,history:history.slice(-12)};
   const sent=performance.now();
   const usePi=config?.chatEngine==='pi'&&config.provider==='openai';
-  const narrated=voiceEnabled&&config?.speechProvider==='realtime'&&config.spokenReply&&window.dailyPlayer?.vocal?.state==='empty';
+  const narrated=voiceEnabled&&config?.speechProvider==='realtime'&&config.spokenReply&&window.dailyPlayer?.vocal?.state==='empty'&&
+    !(usePi&&window.dailyPlayer?.vocal?.picks?.length);
   const stream=!narrated?null:usePi?piPackets(payload,signal,{spoken:true}):
     voicePackets('/api/studio/dialogue',{...payload,confirm:true},signal);
   try{

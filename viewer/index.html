@@ -20,6 +20,7 @@
     <div id="daily-environment" aria-hidden="true"></div>
     <canvas id="daily-ground" aria-hidden="true" hidden></canvas>
     <div id="stage-frame"><canvas id="gl-canvas"></canvas></div>
+    <div id="song-lyrics" hidden></div>
     <svg id="daily-points" aria-hidden="true"></svg>
     <!-- 顶部工具栏 -->
     <header class="top-bar">
@@ -474,13 +475,34 @@
         <details id="player-menu">
           <summary>演唱与音乐</summary>
           <section>
-            <strong>演唱</strong>
-            <button type="button" id="round-load" hidden>载入清唱 · Frère Jacques</button>
-            <small id="round-note" hidden>1870 年谱 · 前 16 小节 · SoulX-Singer 和 SOFA</small>
-            <output id="vocal-label" role="status">导入人声干声，跟随音量和音高自动开口。</output>
-            <label class="vocal-pick">导入人声<input id="vocal-file" type="file" accept="audio/*"></label>
+            <strong>清唱</strong>
+            <div id="song-picks">
+              <button type="button" id="song-load" hidden>晚风敲窗<small>中文 · 逐字歌词</small></button>
+              <button type="button" id="round-load" hidden>Frère Jacques<small id="round-note" hidden>1870 年谱 · 哼唱</small></button>
+            </div>
+            <label id="song-opt-in"><input id="song-allow" type="checkbox" autocomplete="off"> 未载入歌曲时允许 Pi 点唱示例</label>
+            <output id="vocal-label" role="status">选择曲目，或导入人声。</output>
             <div class="vocal-clock"><input type="range" id="vocal-seek" min="0" max="0" value="0" step=".01" aria-label="演唱进度" disabled><span id="vocal-time">0:00 / 0:00</span></div>
             <div><button type="button" id="vocal-play" disabled>播放</button><button type="button" id="vocal-stop" disabled>停止</button><button type="button" id="vocal-clear">清除</button></div>
+            <div id="song-tools" hidden>
+              <label><input type="checkbox" id="song-show" checked> 歌词</label>
+              <button type="button" id="song-save">保存干声</button>
+              <button type="button" id="song-timing">保存时间轴</button>
+            </div>
+            <details id="song-editor" hidden>
+              <summary>填词试唱</summary>
+              <p id="song-guide"></p>
+              <textarea id="song-text" aria-label="试唱歌词" rows="4" maxlength="240" spellcheck="false"></textarea>
+              <div><label>速度 <input id="song-tempo" type="number" min="50" max="160" step="1"> BPM</label>
+                <button id="song-reset" type="button">恢复原谱</button></div>
+              <label>导入曲谱<input id="song-file" type="file" accept=".json,application/json"></label>
+              <p>仅在本机用 CPU 合成，可能需要几分钟。</p>
+              <div><button id="song-render" type="button">生成清唱</button>
+                <button type="button" id="song-cancel" hidden>取消生成</button>
+                <button id="song-export" type="button">导出曲谱</button></div>
+              <output id="song-progress" role="status"></output>
+            </details>
+            <label class="vocal-pick">导入人声<input id="vocal-file" type="file" accept="audio/*"></label>
             <details id="vocal-options"><summary>口型校准</summary>
               <label>口型时间轴 · JSON<input id="vocal-cues" type="file" accept=".json" disabled></label>
               <label>动作节奏 <input id="vocal-bpm" type="number" min="40" max="220" value="90" step="1"> BPM</label>

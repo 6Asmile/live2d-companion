@@ -43,4 +43,39 @@ $root = $env:DAILY_VOICE_HOME
 & "$root\align\Scripts\python.exe" -B scripts/render_round.py --root $root --out "$root\round" --reference "$out\qwen\reference.wav"
 ~~~
 
-合成结果在 round/round.wav，口型在 round/round.json。打开 **演唱与音乐 → 载入清唱**，点播放即可。也可以直接导入自己有权播放和同步的干声。播放位置控制口型，音量和音高驱动姿势。暂停、跳转、开始通话或切到其他标签页都会更新播放状态。
+合成结果在 round/round.wav，口型在 round/round.json。打开 **演唱与音乐 → Frère Jacques**，点播放即可。也可以直接导入自己有权播放和同步的干声。播放位置控制口型，音量和音高驱动姿势。暂停、跳转、开始通话或切到其他标签页都会更新播放状态。
+
+## 填词试唱
+
+在日常页的 **演唱与音乐** 里选《晚风敲窗》，点 **播放** 听四句中文清唱。随时可以拖动进度或关闭歌词。浅金色标出正在唱的字，粉色是已经唱过的部分。展开 **填词试唱**，按每行字数替换歌词，调整速度，再点 **生成清唱**。标点和空格不占音符。只有生成成功后才会替换已载入的音轨，合成过程中可以取消。
+
+**保存干声** 下载 WAV，**保存时间轴** 下载 JSON。要重听时先导入人声，再在 **口型校准** 里选择同一段录音的时间轴。播放已有文件不需要模型。没有保存的试唱结果会随标签页关闭而丢失。
+
+### 在另一台电脑启用
+
+先完成上面的公版清唱配置，保留 round/prompt/reference.wav 和 round/prompt.json。中文歌曲沿用这段合成测试声线，朗读音色不会改变歌声。请在 align 环境安装 pypinyin，用于给改动过的歌词标注读音。soul 环境须支持 PyTorch 的文件映射加载，并装有 accelerate。
+
+~~~powershell
+$env:DAILY_VOICE_HOME = 'E:\Live2D-Models'
+uv pip install --python "$env:DAILY_VOICE_HOME\align\Scripts\python.exe" pypinyin==0.55.0
+python -B scripts/render_song.py
+~~~
+
+首次运行会在模型目录下创建 songs/window/song.wav 和 song.json。再次运行请用 --out 指定新的输出目录。没有安装本地模型时，可以将已有的两份成品按上面的名称放入 songs/window，在日常页直接选曲。源码包不含权重和生成录音。
+
+新歌词只会送到本机的日常版服务。试唱使用 CPU，先由 SoulX-Singer 按谱合成，再由 SOFA 标记每个字和音素。生成需要一些时间，这期间本地朗读会等待模型释放或提示繁忙。Pi 可以控制已载入音轨的播放、暂停和停止。勾选 **未载入歌曲时允许 Pi 点唱示例** 后，清空播放器，在文字聊天里说「给我唱首歌」或「请唱《晚风敲窗》」。Pi 只能从本机已就绪的示例中选择，不能读取私人录音、试唱歌词或触发新合成。刷新页面会关闭授权。
+
+### 换一段旋律
+
+下载[示例曲谱](scores/window.json)，或在填词面板点 **导出曲谱**。编辑后用 **导入曲谱** 打开。曲谱为单声部，每个汉字对应一个音符，支持 1 至 16 行，每行 1 至 14 字，总长 1 至 28 秒。
+
+| 字段 | 怎么写 |
+| --- | --- |
+| title、bpm | 曲名与每分钟的四分音符数，速度为 50 到 160 的整数 |
+| lines[].text | 一行汉字，曲谱文件中省略标点 |
+| lines[].pinyin | 可选。多音字用带声调数字的拼音手动校正，轻声写 5，如 hang2。编辑一行歌词会重新推断该行读音 |
+| lines[].midi | 每个字的 MIDI 音高，范围 45 到 84，中央 C 为 60 |
+| lines[].eighths | 每个字持续几个八分音符，范围 1 到 12 |
+| lines[].rest | 句末留白，范围 0 到 8 个八分音符 |
+
+也可以执行 `python -B scripts/render_song.py --score my-score.json --out my-take`，将新曲保存在指定的空路径。自动读音和对齐仍可能有偏差，尤其是多音字和连读。导出曲谱修正拼音后再生成即可。

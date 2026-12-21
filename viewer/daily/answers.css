@@ -47,9 +47,49 @@ body.stage-enabled:not(.acts-open):has(#companion-chat.compact-call){--right:0px
 
 #player-menu section .player-split{border-top:1px solid var(--daily-line);padding-top:12px}
 #player-menu .vocal-clock{align-items:center;gap:12px;font-variant-numeric:tabular-nums}
-#player-menu #vocal-seek{min-width:0;flex:1;padding:0;cursor:pointer}
+#player-menu #vocal-seek{min-width:0;flex:1;padding:0;cursor:pointer;height:22px;
+ background:linear-gradient(90deg,var(--daily-trim) var(--played,0%),#63566c var(--played,0%)) center/100% 4px no-repeat}
+#player-menu #vocal-seek:focus-visible{outline:2px solid var(--daily-trim);outline-offset:3px}
+#player-menu #vocal-seek:disabled{opacity:.45}
+#player-menu section{scrollbar-width:thin;scrollbar-color:#756679 transparent;overscroll-behavior:contain}
 #vocal-options label{margin-top:10px}
 #vocal-badge{font:inherit;background:transparent;color:var(--daily-trim);border:0;cursor:pointer}
 .conversation-options{flex-wrap:wrap;row-gap:0}
 #player-menu #vocal-play:enabled{background:#f4b7b3;color:#39212c}
 #player-menu button:disabled{opacity:.48;cursor:default}
+
+#player-menu [hidden],#player-menu #song-picks:not(:has(button:not([hidden]))){display:none}
+#player-menu #song-picks:not(:has(button:not([hidden])))+#song-opt-in{display:none}
+#player-menu #song-picks{gap:8px}
+#player-menu #song-picks button{flex:1;text-align:left;font-size:13px;font-weight:600;padding:11px}
+#song-picks small{display:block;margin-top:4px;color:var(--daily-low);font-weight:400;font-size:11px}
+#player-menu #song-picks button[aria-pressed=true]{border-color:#efaba3a6;background:#ffbcbd14}
+#player-menu #song-tools,#song-editor div{align-items:center;flex-wrap:wrap;justify-content:space-between}
+#player-menu #song-editor[open]{display:grid;gap:0;padding:12px;background:#130f193d;border-radius:10px}
+#song-editor summary{font-size:13px;font-weight:600}
+#song-editor[open]>:not(summary){margin-top:8px}
+#song-editor output{display:block;overflow-wrap:anywhere}
+#player-menu #song-editor[open] summary::after{transform:rotate(180deg)}
+#song-editor textarea{background:#18141e;border:1px solid var(--daily-line);border-radius:8px;font:inherit;
+ line-height:1.8;letter-spacing:.06em;color:var(--daily-ink);padding:8px 10px;width:100%;resize:vertical}
+#player-menu #song-render:enabled{background:var(--daily-trim);color:#39212c}
+#song-progress:empty{display:none}
+#player-menu section,#song-editor{grid-template-columns:minmax(0,1fr)}
+#player-menu section input[type=file]{width:100%}
+#player-menu section button{min-height:31px}
+#player-menu section .vocal-clock{padding:2px 0}
+#song-lyrics{position:fixed;pointer-events:none;z-index:8;left:var(--middle,50%);bottom:88px;
+ transform:translateX(-50%);max-width:calc(100vw - 32px);font-size:clamp(16px,1.5vw,24px);line-height:1.55;
+ font-weight:600;letter-spacing:.08em;white-space:nowrap;text-align:center;color:#f9f0ec;
+ background:linear-gradient(90deg,transparent,#1e172ac9 15% 85%,transparent);padding:6px 48px;
+ text-shadow:0 2px 5px #1e1228,0 1px 3px #211329}
+#song-lyrics span{display:inline-block;transition:color .1s,transform .13s}
+#song-lyrics span.sung{color:#ffc1b4}
+#song-lyrics span.current{color:#ffe4a1;transform:translateY(-.13em)}
+@media(max-width:680px){
+ #song-lyrics{bottom:calc(100dvh - var(--view-h,100dvh) + 58px);left:50%;font-size:clamp(14px,4.3vw,18px);padding:5px 18px}
+}
+@media(prefers-reduced-motion:reduce){
+ #song-lyrics span{transition:none}
+ #song-lyrics span.current{transform:none}
+}

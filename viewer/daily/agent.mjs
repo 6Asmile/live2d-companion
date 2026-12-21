@@ -167,7 +167,7 @@ function controlLabel(attr,id){
 function confirmed(result){
   const label=completed[result.tool];
   if(result.tool==='search_web')return [label,result.summary].filter(Boolean).join('。');
-  if(result.tool==='vocal_control')return ({play:'正在演唱',pause:'演唱已暂停',stop:'演唱已停止'})[result.target];
+  if(result.tool==='vocal_control')return ({play:'正在演唱',song_zh:'正在演唱《晚风敲窗》',song_round:'正在哼唱 Frère Jacques',pause:'演唱已暂停',stop:'演唱已停止'})[result.target];
   if(result.tool==='follow_player')return result.target==='stop'?'已停止跟随':'已连接 QQ 音乐，跟随播放进度';
   if(result.tool==='set_accessory')return result.jewels?'已戴上首饰':'已收起首饰';
   if(result.tool==='end_call')return '已安排在回答结束后挂断';
